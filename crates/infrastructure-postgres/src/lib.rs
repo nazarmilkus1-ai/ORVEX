@@ -1,0 +1,167 @@
+//! PostgreSQL adapters for ORVEX application ports.
+
+use async_trait::async_trait;
+use orvex_application::{RepositoryError, ServerRepository};
+use orvex_domain::{AccountId, ConnectionState, Server, ServerId, ServerName};
+use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
+use uuid::Uuid;
+
+/// PostgreSQL-backed implementation of the server repository.
+#[derive(Clone, Debug)]
+pub struct PostgresServerRepository {
+    pool: PgPool,
+}
+
+#[derive(FromRow)]
+struct ServerRow {
+    id: Uuid,
+    account_id: Uuid,
+    name: String,
+    connection_state: String,
+}
+
+impl PostgresServerRepository {
+    /// Creates a connection pool for the supplied PostgreSQL URL.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when PostgreSQL cannot be reached or the pool cannot be created.
+    pub async fn connect(database_url: &str, max_connections: u32) -> Result<Self, sqlx::Error> {
+        let pool = PgPoolOptions::new()
+            .max_connections(max_connections)
+            .connect(database_url)
+            .await?;
+
+        Ok(Self { pool })
+    }
+
+    /// Creates a repository from an existing pool.
+    #[must_use]
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    /// Applies all embedded database migrations.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a migration fails.
+    pub async fn migrate(&self) -> Result<(), sqlx::migrate::MigrateError> {
+        sqlx::migrate!("./migrations").run(&self.pool).await
+    }
+
+    fn map_row(row: ServerRow) -> Result<Server, RepositoryError> {
+        let name = ServerName::new(row.name).map_err(|_| RepositoryError::Unavailable)?;
+        let mut server = Server::new(
+            AccountId(row.account_id),
+            ServerId(row.id),
+            name,
+        );
+
+        let state = match row.connection_state.as_str() {
+            "offline" => ConnectionState::Offline,
+            "reconnecting" => ConnectionState::Reconnecting,
+            "online" => ConnectionState::Online,
+            "error" => ConnectionState::Error,
+            "stale" => ConnectionState::Stale,
+            _ => return Err(RepositoryError::Unavailable),
+        };
+
+        match state {
+            ConnectionState::Offline => {}
+            ConnectionState::Reconnecting => {
+                server.transition_connection(ConnectionState::Reconnecting)
+                    .map_err(|_| RepositoryError::Unavailable)?;
+            }
+            ConnectionState::Online => {
+                server.transition_connection(ConnectionState::Online)
+                    .map_err(|_| RepositoryError::Unavailable)?;
+            }
+            ConnectionState::Error => {
+                server.transition_connection(ConnectionState::Error)
+                    .map_err(|_| RepositoryError::Unavailable)?;
+            }
+            ConnectionState::Stale => {
+                server.transition_connection(ConnectionState::Reconnecting)
+                    .map_err(|_| RepositoryError::Unavailable)?;
+                server.transition_connection(ConnectionState::Stale)
+                    .map_err(|_| RepositoryError::Unavailable)?;
+            }
+        }
+
+        Ok(server)
+    }
+
+    fn state_as_str(state: ConnectionState) -> &'static str {
+        match state {
+            ConnectionState::Offline => "offline",
+            ConnectionState::Reconnecting => "reconnecting",
+            ConnectionState::Online => "online",
+            ConnectionState::Error => "error",
+            ConnectionState::Stale => "stale",
+        }
+    }
+}
+
+#[async_trait]
+impl ServerRepository for PostgresServerRepository {
+    async fn insert(
+        &self,
+        account_id: AccountId,
+        server: Server,
+    ) -> Result<(), RepositoryError> {
+        let result = sqlx::query(
+            "INSERT INTO servers (id, account_id, name, connection_state) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(server.id().0)
+        .bind(account_id.0)
+        .bind(server.name().as_str())
+        .bind(Self::state_as_str(server.connection_state()))
+        .execute(&self.pool)
+        .await;
+
+        match result {
+            Ok(_) => Ok(()),
+            Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+                Err(RepositoryError::Duplicate)
+            }
+            Err(_) => Err(RepositoryError::Unavailable),
+        }
+    }
+
+    async fn find_by_id(
+        &self,
+        account_id: AccountId,
+        server_id: ServerId,
+    ) -> Result<Option<Server>, RepositoryError> {
+        let row = sqlx::query_as::<_, ServerRow>(
+            "SELECT id, account_id, name, connection_state FROM servers WHERE account_id = $1 AND id = $2",
+        )
+        .bind(account_id.0)
+        .bind(server_id.0)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| RepositoryError::Unavailable)?;
+
+        row.map(Self::map_row).transpose()
+    }
+
+    async fn save(&self, account_id: AccountId, server: Server) -> Result<(), RepositoryError> {
+        let result = sqlx::query(
+            "UPDATE servers SET name = $3, connection_state = $4, updated_at = NOW() WHERE account_id = $1 AND id = $2",
+        )
+        .bind(account_id.0)
+        .bind(server.id().0)
+        .bind(server.name().as_str())
+        .bind(Self::state_as_str(server.connection_state()))
+        .execute(&self.pool)
+        .await
+        .map_err(|_| RepositoryError::Unavailable)?;
+
+        if result.rows_affected() == 0 {
+            return Err(RepositoryError::Conflict);
+        }
+
+        Ok(())
+    }
+}
