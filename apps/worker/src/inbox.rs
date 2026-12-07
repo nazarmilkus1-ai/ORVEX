@@ -165,7 +165,7 @@ impl InboxDispatcher {
         message: &InboxMessage,
         token: Uuid,
     ) -> Result<HandleAttempt, InboxWorkerError> {
-        let mut renewal = interval(Duration::from_secs((self.lease_seconds / 3).max(1) as u64));
+        let mut renewal = interval(Duration::from_secs((self.lease_seconds / 3).max(1).unsigned_abs()));
         renewal.set_missed_tick_behavior(MissedTickBehavior::Delay);
         renewal.tick().await;
 
