@@ -21,10 +21,17 @@ pub struct InboxMessage {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum InboxInsertResult { Inserted, Duplicate }
+pub enum InboxInsertResult {
+    Inserted,
+    Duplicate,
+}
 
 #[derive(Debug)]
-pub enum InboxError { InvalidInput, IdempotencyConflict, Database(sqlx::Error) }
+pub enum InboxError {
+    InvalidInput,
+    IdempotencyConflict,
+    Database(sqlx::Error),
+}
 
 impl std::fmt::Display for InboxError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -35,47 +42,80 @@ impl std::fmt::Display for InboxError {
         }
     }
 }
+
 impl std::error::Error for InboxError {}
+
 impl From<sqlx::Error> for InboxError {
-    fn from(error: sqlx::Error) -> Self { Self::Database(error) }
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
 }
 
 #[derive(Clone, Debug)]
-pub struct PostgresInboxRepository { pool: PgPool }
+pub struct PostgresInboxRepository {
+    pool: PgPool,
+}
 
 impl PostgresInboxRepository {
     #[must_use]
-    pub const fn new(pool: PgPool) -> Self { Self { pool } }
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
 
     /// Durably accepts an event and deduplicates by consumer name and event ID.
     ///
     /// # Errors
     /// Returns InvalidInput, IdempotencyConflict, or Database on failure.
     pub async fn accept(
-        &self, consumer_name: &str, event_id: Uuid, aggregate_id: Uuid,
-        event_type: &str, payload: serde_json::Value,
+        &self,
+        consumer_name: &str,
+        event_id: Uuid,
+        aggregate_id: Uuid,
+        event_type: &str,
+        payload: serde_json::Value,
     ) -> Result<InboxInsertResult, InboxError> {
-        if consumer_name.trim().is_empty() || consumer_name.len() > 128
-            || event_type.trim().is_empty() || event_type.len() > 128 {
+        if consumer_name.trim().is_empty()
+            || consumer_name.len() > 128
+            || event_type.trim().is_empty()
+            || event_type.len() > 128
+        {
             return Err(InboxError::InvalidInput);
         }
+
         let inserted = sqlx::query(
             "INSERT INTO inbox_events (consumer_name, event_id, aggregate_id, event_type, payload)
              VALUES ($1, $2, $3, $4, $5)
-             ON CONFLICT (consumer_name, event_id) DO NOTHING"
-        ).bind(consumer_name).bind(event_id).bind(aggregate_id).bind(event_type)
-         .bind(sqlx::types::Json(payload.clone())).execute(&self.pool).await?;
-        if inserted.rows_affected() == 1 { return Ok(InboxInsertResult::Inserted); }
+             ON CONFLICT (consumer_name, event_id) DO NOTHING",
+        )
+        .bind(consumer_name)
+        .bind(event_id)
+        .bind(aggregate_id)
+        .bind(event_type)
+        .bind(sqlx::types::Json(payload.clone()))
+        .execute(&self.pool)
+        .await?;
+
+        if inserted.rows_affected() == 1 {
+            return Ok(InboxInsertResult::Inserted);
+        }
 
         let existing = sqlx::query_as::<_, InboxMessage>(
             "SELECT consumer_name, event_id, aggregate_id, event_type, payload, received_at,
                     available_at, attempts, locked_by, lock_token, locked_until, processed_at, last_error
-             FROM inbox_events WHERE consumer_name = $1 AND event_id = $2"
-        ).bind(consumer_name).bind(event_id).fetch_one(&self.pool).await?;
-        if existing.aggregate_id != aggregate_id || existing.event_type != event_type
-            || existing.payload.0 != payload {
+             FROM inbox_events WHERE consumer_name = $1 AND event_id = $2",
+        )
+        .bind(consumer_name)
+        .bind(event_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        if existing.aggregate_id != aggregate_id
+            || existing.event_type != event_type
+            || existing.payload.0 != payload
+        {
             return Err(InboxError::IdempotencyConflict);
         }
+
         Ok(InboxInsertResult::Duplicate)
     }
 
@@ -84,13 +124,22 @@ impl PostgresInboxRepository {
     /// # Errors
     /// Returns InvalidInput for invalid parameters or Database on PostgreSQL failure.
     pub async fn claim(
-        &self, consumer_name: &str, worker_id: &str, limit: i64, lease_seconds: i64,
+        &self,
+        consumer_name: &str,
+        worker_id: &str,
+        limit: i64,
+        lease_seconds: i64,
     ) -> Result<Vec<InboxMessage>, InboxError> {
-        if consumer_name.trim().is_empty() || consumer_name.len() > 128
-            || worker_id.trim().is_empty() || worker_id.len() > 128
-            || !(1..=100).contains(&limit) || !(1..=3600).contains(&lease_seconds) {
+        if consumer_name.trim().is_empty()
+            || consumer_name.len() > 128
+            || worker_id.trim().is_empty()
+            || worker_id.len() > 128
+            || !(1..=100).contains(&limit)
+            || !(1..=3600).contains(&lease_seconds)
+        {
             return Err(InboxError::InvalidInput);
         }
+
         let mut tx = self.pool.begin().await?;
         let rows = sqlx::query_as::<_, InboxMessage>(
             "WITH candidates AS (
@@ -108,9 +157,15 @@ impl PostgresInboxRepository {
              WHERE e.consumer_name = c.consumer_name AND e.event_id = c.event_id
              RETURNING e.consumer_name, e.event_id, e.aggregate_id, e.event_type, e.payload,
                        e.received_at, e.available_at, e.attempts, e.locked_by, e.lock_token,
-                       e.locked_until, e.processed_at, e.last_error"
-        ).bind(consumer_name).bind(limit).bind(worker_id).bind(lease_seconds)
-         .fetch_all(&mut *tx).await?;
+                       e.locked_until, e.processed_at, e.last_error",
+        )
+        .bind(consumer_name)
+        .bind(limit)
+        .bind(worker_id)
+        .bind(lease_seconds)
+        .fetch_all(&mut *tx)
+        .await?;
+
         tx.commit().await?;
         Ok(rows)
     }
@@ -120,14 +175,23 @@ impl PostgresInboxRepository {
     /// # Errors
     /// Returns Database when PostgreSQL rejects the operation.
     pub async fn mark_processed(
-        &self, consumer: &str, event_id: Uuid, token: Uuid,
+        &self,
+        consumer: &str,
+        event_id: Uuid,
+        token: Uuid,
     ) -> Result<bool, InboxError> {
         let result = sqlx::query(
             "UPDATE inbox_events SET processed_at = NOW(), locked_by = NULL,
                     lock_token = NULL, locked_until = NULL, last_error = NULL
              WHERE consumer_name = $1 AND event_id = $2 AND processed_at IS NULL
-               AND lock_token = $3 AND locked_until > NOW()"
-        ).bind(consumer).bind(event_id).bind(token).execute(&self.pool).await?;
+               AND lock_token = $3 AND locked_until > NOW()",
+        )
+        .bind(consumer)
+        .bind(event_id)
+        .bind(token)
+        .execute(&self.pool)
+        .await?;
+
         Ok(result.rows_affected() == 1)
     }
 
@@ -136,15 +200,28 @@ impl PostgresInboxRepository {
     /// # Errors
     /// Returns InvalidInput for an invalid duration or Database on PostgreSQL failure.
     pub async fn extend_lease(
-        &self, consumer: &str, event_id: Uuid, token: Uuid, seconds: i64,
+        &self,
+        consumer: &str,
+        event_id: Uuid,
+        token: Uuid,
+        seconds: i64,
     ) -> Result<bool, InboxError> {
-        if !(5..=3600).contains(&seconds) { return Err(InboxError::InvalidInput); }
+        if !(5..=3600).contains(&seconds) {
+            return Err(InboxError::InvalidInput);
+        }
+
         let result = sqlx::query(
             "UPDATE inbox_events SET locked_until = NOW() + ($4 * INTERVAL '1 second')
              WHERE consumer_name = $1 AND event_id = $2 AND processed_at IS NULL
-               AND lock_token = $3 AND locked_until > NOW()"
-        ).bind(consumer).bind(event_id).bind(token).bind(seconds)
-         .execute(&self.pool).await?;
+               AND lock_token = $3 AND locked_until > NOW()",
+        )
+        .bind(consumer)
+        .bind(event_id)
+        .bind(token)
+        .bind(seconds)
+        .execute(&self.pool)
+        .await?;
+
         Ok(result.rows_affected() == 1)
     }
 
@@ -153,19 +230,31 @@ impl PostgresInboxRepository {
     /// # Errors
     /// Returns InvalidInput for invalid retry data or Database on PostgreSQL failure.
     pub async fn retry(
-        &self, consumer: &str, event_id: Uuid, token: Uuid,
-        retry_seconds: i64, error: &str,
+        &self,
+        consumer: &str,
+        event_id: Uuid,
+        token: Uuid,
+        retry_seconds: i64,
+        error: &str,
     ) -> Result<bool, InboxError> {
         if !(0..=86_400).contains(&retry_seconds) || error.len() > 2_000 {
             return Err(InboxError::InvalidInput);
         }
+
         let result = sqlx::query(
             "UPDATE inbox_events SET available_at = NOW() + ($4 * INTERVAL '1 second'),
                     locked_by = NULL, lock_token = NULL, locked_until = NULL, last_error = $5
              WHERE consumer_name = $1 AND event_id = $2 AND processed_at IS NULL
-               AND lock_token = $3 AND locked_until > NOW()"
-        ).bind(consumer).bind(event_id).bind(token).bind(retry_seconds).bind(error)
-         .execute(&self.pool).await?;
+               AND lock_token = $3 AND locked_until > NOW()",
+        )
+        .bind(consumer)
+        .bind(event_id)
+        .bind(token)
+        .bind(retry_seconds)
+        .bind(error)
+        .execute(&self.pool)
+        .await?;
+
         Ok(result.rows_affected() == 1)
     }
 }
