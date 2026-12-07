@@ -109,14 +109,16 @@ impl InboxDispatcher {
 
             let Some(handler) = self.handlers.get(&message.event_type) else {
                 report.unhandled += 1;
-                self.schedule_retry(&message, "no handler registered for event type", &mut report)
-                    .await?;
+                self.schedule_retry(
+                    &message,
+                    "no handler registered for event type",
+                    &mut report,
+                )
+                .await?;
                 continue;
             };
 
-            let token = message
-                .lock_token
-                .ok_or(InboxWorkerError::InvalidLease)?;
+            let token = message.lock_token.ok_or(InboxWorkerError::InvalidLease)?;
             let event = IncomingEvent::new(
                 message.event_id,
                 message.aggregate_id,
@@ -125,13 +127,17 @@ impl InboxDispatcher {
             )
             .map_err(|_| InboxWorkerError::InvalidEvent)?;
 
-            match self.handle_with_lease_renewal(handler.clone(), &event, &message, token).await? {
+            match self
+                .handle_with_lease_renewal(handler.clone(), &event, &message, token)
+                .await?
+            {
                 HandleAttempt::LeaseLost => {
                     report.lease_lost += 1;
                     tracing::warn!(event_id = %message.event_id, "inbox lease lost while handling event");
                 }
                 HandleAttempt::Completed(Ok(())) => {
-                    if self.repository
+                    if self
+                        .repository
                         .mark_processed(&self.consumer_name, message.event_id, token)
                         .await
                         .map_err(InboxWorkerError::Repository)?
@@ -143,7 +149,8 @@ impl InboxDispatcher {
                     }
                 }
                 HandleAttempt::Completed(Err(error)) => {
-                    self.schedule_retry(&message, error.message(), &mut report).await?;
+                    self.schedule_retry(&message, error.message(), &mut report)
+                        .await?;
                 }
             }
         }
@@ -197,8 +204,15 @@ impl InboxDispatcher {
         let token = message.lock_token.ok_or(InboxWorkerError::InvalidLease)?;
         let delay = inbox_retry_delay_seconds(message.attempts);
         let diagnostic: String = diagnostic.chars().take(2000).collect();
-        if self.repository
-            .retry(&self.consumer_name, message.event_id, token, delay, &diagnostic)
+        if self
+            .repository
+            .retry(
+                &self.consumer_name,
+                message.event_id,
+                token,
+                delay,
+                &diagnostic,
+            )
             .await
             .map_err(InboxWorkerError::Repository)?
         {
