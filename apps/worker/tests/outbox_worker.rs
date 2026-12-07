@@ -204,3 +204,49 @@ async fn worker_schedules_retry_when_delivery_times_out(pool: PgPool) {
         Some("delivery exceeded its configured timeout")
     );
 }
+
+#[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+async fn replacement_worker_recovers_event_after_previous_worker_stops(pool: PgPool) {
+    let repository = PostgresServerRepository::new(pool.clone());
+    let event_id = enqueue_event(&repository).await;
+
+    let abandoned_claim = repository
+        .claim_outbox_events("crashed-worker", 1, 30)
+        .await
+        .expect("first worker should claim event");
+    assert_eq!(abandoned_claim.len(), 1);
+
+    sqlx::query(
+        "UPDATE outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1",
+    )
+    .bind(event_id)
+    .execute(&pool)
+    .await
+    .expect("test should expire abandoned lease");
+
+    let worker = OutboxWorker::new(
+        repository,
+        TestPublisher { should_fail: false },
+        "replacement-worker".to_owned(),
+        1,
+        30,
+    )
+    .expect("replacement worker configuration should be valid");
+
+    let report = worker.process_batch().await.expect("replacement should process event");
+
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.published, 1);
+    assert_eq!(report.retried, 0);
+    assert_eq!(report.lease_lost, 0);
+
+    let row = sqlx::query_as::<_, (i32, Option<chrono::DateTime<chrono::Utc>>)>(
+        "SELECT attempts, published_at FROM outbox_events WHERE id = $1",
+    )
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("recovered event should remain inspectable");
+    assert_eq!(row.0, 2);
+    assert!(row.1.is_some());
+}
