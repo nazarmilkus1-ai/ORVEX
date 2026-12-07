@@ -1,6 +1,6 @@
-pub mod inbox;
-
 //! PostgreSQL adapters for ORVEX application ports.
+
+pub mod inbox;
 
 use async_trait::async_trait;
 use orvex_application::{RepositoryError, ServerRepository};
