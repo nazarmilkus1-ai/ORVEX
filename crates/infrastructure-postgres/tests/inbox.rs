@@ -139,7 +139,6 @@ async fn claims_are_scoped_and_stale_fencing_token_cannot_process(pool: PgPool) 
     );
 }
 
-
 #[sqlx::test(migrations = "./migrations")]
 async fn expired_lease_is_reclaimed_and_old_fencing_token_is_rejected(pool: PgPool) {
     let repository = PostgresInboxRepository::new(pool.clone());
