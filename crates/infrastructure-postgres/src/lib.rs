@@ -13,7 +13,7 @@ pub struct OutboxMessage {
     pub id: Uuid,
     pub aggregate_id: Uuid,
     pub event_type: String,
-    pub payload: serde_json::Value,
+    pub payload: sqlx::types::Json<serde_json::Value>,
     pub attempts: i32,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub available_at: chrono::DateTime<chrono::Utc>,
@@ -116,7 +116,7 @@ impl PostgresServerRepository {
         .bind(event_id)
         .bind(server_id)
         .bind(event_type)
-        .bind(payload)
+        .bind(sqlx::types::Json(payload))
         .execute(&mut *transaction)
         .await;
 
@@ -154,7 +154,7 @@ impl PostgresServerRepository {
         .bind(id)
         .bind(aggregate_id)
         .bind(event_type)
-        .bind(payload)
+        .bind(sqlx::types::Json(payload))
         .execute(&self.pool)
         .await
         .map_err(|_| RepositoryError::Unavailable)?;
@@ -455,6 +455,48 @@ mod tests {
             .await
             .expect("completed event should not be claimable");
         assert!(completed_claim.is_empty());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn commits_server_update_and_outbox_event_together(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool);
+        let account_id = AccountId::new();
+        let server = test_server(account_id);
+
+        repository
+            .insert(account_id, server.clone())
+            .await
+            .expect("server should be inserted");
+
+        let mut update = repository
+            .find_by_id(account_id, server.id())
+            .await
+            .expect("repository should be available")
+            .expect("server should exist");
+        update
+            .transition_connection(ConnectionState::Reconnecting)
+            .expect("offline server can reconnect");
+
+        let saved = repository
+            .save_server_with_outbox_event(
+                account_id,
+                update,
+                Uuid::new_v4(),
+                "server.state.changed",
+                serde_json::json!({"state": "reconnecting"}),
+            )
+            .await
+            .expect("server and event should commit together");
+
+        assert_eq!(saved.version(), 1);
+        assert_eq!(saved.connection_state(), ConnectionState::Reconnecting);
+
+        let claimed = repository
+            .claim_outbox_events("worker-atomic", 10, 60)
+            .await
+            .expect("committed event should be claimable");
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].aggregate_id, server.id().0);
     }
 
     #[sqlx::test(migrations = "./migrations")]
