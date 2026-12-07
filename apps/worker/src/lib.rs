@@ -50,6 +50,7 @@ pub struct OutboxWorker<P> {
     worker_id: String,
     batch_size: i64,
     lease_seconds: i64,
+    delivery_timeout: Duration,
 }
 
 impl<P> OutboxWorker<P>
@@ -84,7 +85,21 @@ where
             worker_id,
             batch_size,
             lease_seconds,
+            delivery_timeout: Duration::from_secs(300),
         })
+    }
+
+    /// Overrides the maximum duration of one publish attempt.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the timeout is zero or exceeds one hour.
+    pub fn with_delivery_timeout(mut self, timeout: Duration) -> Result<Self, &'static str> {
+        if timeout.is_zero() || timeout > Duration::from_secs(3_600) {
+            return Err("delivery timeout must be greater than zero and at most one hour");
+        }
+        self.delivery_timeout = timeout;
+        Ok(self)
     }
 
     /// Claims and processes one bounded batch.
@@ -170,7 +185,7 @@ where
         renewal.set_missed_tick_behavior(MissedTickBehavior::Delay);
         renewal.tick().await;
 
-        let delivery_deadline = sleep(Duration::from_secs(300));
+        let delivery_deadline = sleep(self.delivery_timeout);
         tokio::pin!(delivery_deadline);
         let publish = self.publisher.publish(event);
         tokio::pin!(publish);
