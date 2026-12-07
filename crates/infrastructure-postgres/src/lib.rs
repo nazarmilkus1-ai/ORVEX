@@ -69,6 +69,10 @@ impl PostgresServerRepository {
     /// Saves a server update and its outbox event in one database transaction.
     ///
     /// The server change is rolled back if the event cannot be inserted.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Conflict` for invalid input or stale state, and `Unavailable` for database failures.
     pub async fn save_server_with_outbox_event(
         &self,
         account_id: AccountId,
@@ -142,6 +146,10 @@ impl PostgresServerRepository {
     /// Inserts an event into the durable outbox.
     ///
     /// Returns `true` when inserted and `false` when the event ID already exists.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Conflict` for an invalid event type and `Unavailable` for database failures.
     pub async fn enqueue_outbox_event(
         &self,
         id: Uuid,
@@ -170,6 +178,10 @@ impl PostgresServerRepository {
     }
 
     /// Claims a bounded batch of available events using a time-limited worker lease.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Conflict` for invalid lease parameters and `Unavailable` for database failures.
     pub async fn claim_outbox_events(
         &self,
         worker_id: &str,
@@ -226,6 +238,10 @@ impl PostgresServerRepository {
     }
 
     /// Marks an event as delivered only for the worker holding its active lease.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Unavailable` when the database operation fails.
     pub async fn mark_outbox_event_published(
         &self,
         event_id: Uuid,
@@ -248,6 +264,10 @@ impl PostgresServerRepository {
     }
 
     /// Extends an active event lease without changing its fencing token.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Conflict` for an invalid extension and `Unavailable` for database failures.
     pub async fn extend_outbox_lease(
         &self,
         event_id: Uuid,
@@ -275,6 +295,10 @@ impl PostgresServerRepository {
     }
 
     /// Releases a failed event and schedules its next delivery attempt.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Conflict` for invalid retry data and `Unavailable` for database failures.
     pub async fn retry_outbox_event(
         &self,
         event_id: Uuid,
@@ -456,7 +480,7 @@ mod tests {
             .claim_outbox_events("worker-b", 10, 60)
             .await
             .expect("another worker should query pending events");
-        assert!(second_claim.is_empty());
+        assert_eq!(second_claim.len(), 0);
 
         assert!(
             !repository
@@ -498,7 +522,7 @@ mod tests {
             .claim_outbox_events("worker-c", 10, 60)
             .await
             .expect("completed event should not be claimable");
-        assert!(completed_claim.is_empty());
+        assert_eq!(completed_claim.len(), 0);
     }
 
     #[sqlx::test(migrations = "./migrations")]
