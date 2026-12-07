@@ -320,6 +320,94 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    async fn outbox_claims_are_exclusive_and_worker_scoped(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool);
+        let event_id = Uuid::new_v4();
+        let aggregate_id = Uuid::new_v4();
+
+        assert!(
+            repository
+                .enqueue_outbox_event(
+                    event_id,
+                    aggregate_id,
+                    "server.command.requested",
+                    serde_json::json!({"command": "status"}),
+                )
+                .await
+                .expect("outbox insert should succeed")
+        );
+
+        let first_claim = repository
+            .claim_outbox_events("worker-a", 10, 60)
+            .await
+            .expect("worker should claim pending event");
+        assert_eq!(first_claim.len(), 1);
+        assert_eq!(first_claim[0].id, event_id);
+        assert_eq!(first_claim[0].attempts, 1);
+
+        let second_claim = repository
+            .claim_outbox_events("worker-b", 10, 60)
+            .await
+            .expect("another worker should query pending events");
+        assert!(second_claim.is_empty());
+
+        assert!(
+            !repository
+                .mark_outbox_event_published(event_id, "worker-b")
+                .await
+                .expect("wrong worker acknowledgement should be rejected")
+        );
+
+        assert!(
+            repository
+                .retry_outbox_event(event_id, "worker-a", 0, "temporary delivery error")
+                .await
+                .expect("worker should release failed event")
+        );
+
+        let retry_claim = repository
+            .claim_outbox_events("worker-b", 10, 60)
+            .await
+            .expect("second worker should claim released event");
+        assert_eq!(retry_claim.len(), 1);
+        assert_eq!(retry_claim[0].attempts, 2);
+
+        assert!(
+            repository
+                .mark_outbox_event_published(event_id, "worker-b")
+                .await
+                .expect("lease owner should acknowledge delivery")
+        );
+
+        let completed_claim = repository
+            .claim_outbox_events("worker-c", 10, 60)
+            .await
+            .expect("completed event should not be claimable");
+        assert!(completed_claim.is_empty());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn outbox_enqueue_is_idempotent_by_event_id(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool);
+        let event_id = Uuid::new_v4();
+        let aggregate_id = Uuid::new_v4();
+        let payload = serde_json::json!({"state": "online"});
+
+        assert!(
+            repository
+                .enqueue_outbox_event(event_id, aggregate_id, "server.state.changed", payload.clone())
+                .await
+                .expect("first insert should succeed")
+        );
+        assert!(
+            !repository
+                .enqueue_outbox_event(event_id, aggregate_id, "server.state.changed", payload)
+                .await
+                .expect("duplicate event should be ignored")
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
     async fn persists_and_reads_servers_with_account_scope(pool: PgPool) {
         let repository = PostgresServerRepository::new(pool);
         let account_id = AccountId::new();
