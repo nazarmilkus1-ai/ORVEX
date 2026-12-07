@@ -19,11 +19,7 @@ use orvex_domain::{
 #[async_trait]
 pub trait ServerRepository: Send + Sync {
     /// Inserts a newly created server.
-    async fn insert(
-        &self,
-        account_id: AccountId,
-        server: Server,
-    ) -> Result<(), RepositoryError>;
+    async fn insert(&self, account_id: AccountId, server: Server) -> Result<(), RepositoryError>;
 
     /// Finds a server only within the supplied account.
     async fn find_by_id(
@@ -115,9 +111,7 @@ where
         let name = ServerName::new(name).map_err(ApplicationError::InvalidName)?;
         let server = Server::new(account_id, ServerId::new(), name);
 
-        self.repository
-            .insert(account_id, server.clone())
-            .await?;
+        self.repository.insert(account_id, server.clone()).await?;
 
         Ok(server)
     }
@@ -158,7 +152,10 @@ where
             .transition_connection(next)
             .map_err(ApplicationError::InvalidConnectionTransition)?;
 
-        self.repository.save(account_id, server).await.map_err(Into::into)
+        self.repository
+            .save(account_id, server)
+            .await
+            .map_err(Into::into)
     }
 }
 
