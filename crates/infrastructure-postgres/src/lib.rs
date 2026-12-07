@@ -239,7 +239,11 @@ impl PostgresServerRepository {
         retry_after_seconds: i64,
         error: &str,
     ) -> Result<bool, RepositoryError> {
-        if !(0..=86_400).contains(&retry_after_seconds) || error.len() > 2_000 {
+        if worker_id.trim().is_empty()
+            || worker_id.len() > 128
+            || !(0..=86_400).contains(&retry_after_seconds)
+            || error.len() > 2_000
+        {
             return Err(RepositoryError::Conflict);
         }
 
@@ -249,7 +253,8 @@ impl PostgresServerRepository {
                  locked_by = NULL,
                  locked_until = NULL,
                  last_error = $4
-             WHERE id = $1 AND published_at IS NULL AND locked_by = $2",
+             WHERE id = $1 AND published_at IS NULL
+               AND locked_by = $2 AND locked_until > NOW()",
         )
         .bind(event_id)
         .bind(worker_id)
