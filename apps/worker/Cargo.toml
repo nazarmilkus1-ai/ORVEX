@@ -1,0 +1,16 @@
+[package]
+name = "orvex-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+orvex-infrastructure-postgres = { path = "../../crates/infrastructure-postgres" }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tracing = "0.1"
+uuid = "1"
+
+[lints]
+workspace = true
