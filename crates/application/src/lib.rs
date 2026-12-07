@@ -33,7 +33,9 @@ pub trait ServerRepository: Send + Sync {
     ) -> Result<Option<Server>, RepositoryError>;
 
     /// Persists an updated server aggregate within its owning account.
-    async fn save(&self, account_id: AccountId, server: Server) -> Result<(), RepositoryError>;
+    ///
+    /// The repository compares the aggregate version and returns the new version.
+    async fn save(&self, account_id: AccountId, server: Server) -> Result<Server, RepositoryError>;
 }
 
 /// Errors returned by a repository adapter.
@@ -156,9 +158,7 @@ where
             .transition_connection(next)
             .map_err(ApplicationError::InvalidConnectionTransition)?;
 
-        self.repository.save(account_id, server.clone()).await?;
-
-        Ok(server)
+        self.repository.save(account_id, server).await.map_err(Into::into)
     }
 }
 
@@ -205,16 +205,23 @@ mod tests {
             &self,
             account_id: AccountId,
             server: Server,
-        ) -> Result<(), RepositoryError> {
+        ) -> Result<Server, RepositoryError> {
             let mut servers = self.servers.lock().expect("repository mutex poisoned");
             let key = (account_id, server.id());
 
-            if let Some(existing) = servers.get_mut(&key) {
-                *existing = server;
-            } else {
+            let existing = servers.get(&key).ok_or(RepositoryError::Conflict)?;
+            if existing.version() != server.version() {
                 return Err(RepositoryError::Conflict);
             }
-            Ok(())
+
+            let next_version = server
+                .version()
+                .checked_add(1)
+                .ok_or(RepositoryError::Unavailable)?;
+            let persisted = server.with_version(next_version);
+            servers.insert(key, persisted.clone());
+
+            Ok(persisted)
         }
     }
 
@@ -275,6 +282,7 @@ mod tests {
             .expect("offline server can reconnect");
 
         assert_eq!(updated.connection_state(), ConnectionState::Reconnecting);
+        assert_eq!(updated.version(), 1);
     }
 
     #[tokio::test]
