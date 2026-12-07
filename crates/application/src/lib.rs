@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use async_trait::async_trait;
+
 use orvex_domain::{
     AccountId, ConnectionState, InvalidConnectionTransition, Server, ServerId, ServerName,
     ServerNameError,
@@ -14,6 +16,7 @@ use orvex_domain::{
 ///
 /// Implementations must scope every lookup and write by `account_id`. A server
 /// identifier alone is never sufficient authorization to access a tenant's data.
+#[async_trait]
 pub trait ServerRepository: Send + Sync {
     /// Inserts a newly created server.
     async fn insert(
@@ -67,8 +70,8 @@ impl fmt::Display for ApplicationError {
         match self {
             Self::InvalidName(error) => write!(formatter, "invalid server name: {error}"),
             Self::ServerNotFound => formatter.write_str("server was not found"),
-            Self::InvalidConnectionTransition(error) => error.fmt(formatter),
-            Self::Repository(error) => error.fmt(formatter),
+            Self::InvalidConnectionTransition(error) => fmt::Display::fmt(error, formatter),
+            Self::Repository(error) => fmt::Display::fmt(error, formatter),
         }
     }
 }
@@ -154,6 +157,7 @@ mod tests {
         servers: Mutex<HashMap<(AccountId, ServerId), Server>>,
     }
 
+    #[async_trait]
     impl ServerRepository for InMemoryServerRepository {
         async fn insert(
             &self,
@@ -163,11 +167,11 @@ mod tests {
             let mut servers = self.servers.lock().expect("repository mutex poisoned");
             let key = (account_id, server.id());
 
-            if servers.contains_key(&key) {
+            if let std::collections::hash_map::Entry::Vacant(entry) = servers.entry(key) {
+                entry.insert(server);
+            } else {
                 return Err(RepositoryError::Duplicate);
             }
-
-            servers.insert(key, server);
             Ok(())
         }
 
@@ -189,11 +193,11 @@ mod tests {
             let mut servers = self.servers.lock().expect("repository mutex poisoned");
             let key = (account_id, server.id());
 
-            if !servers.contains_key(&key) {
+            if let Some(existing) = servers.get_mut(&key) {
+                *existing = server;
+            } else {
                 return Err(RepositoryError::Conflict);
             }
-
-            servers.insert(key, server);
             Ok(())
         }
     }
