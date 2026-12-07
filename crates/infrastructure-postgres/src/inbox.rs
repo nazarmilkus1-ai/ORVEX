@@ -65,7 +65,7 @@ impl PostgresInboxRepository {
     /// Durably accepts an event and deduplicates by consumer name and event ID.
     ///
     /// # Errors
-    /// Returns InvalidInput, IdempotencyConflict, or Database on failure.
+    /// Returns `InvalidInput`, `IdempotencyConflict`, or `Database` on failure.
     pub async fn accept(
         &self,
         consumer_name: &str,
@@ -122,7 +122,7 @@ impl PostgresInboxRepository {
     /// Claims pending events for a consumer with unique fencing tokens.
     ///
     /// # Errors
-    /// Returns InvalidInput for invalid parameters or Database on PostgreSQL failure.
+    /// Returns `InvalidInput` for invalid parameters or `Database` on PostgreSQL failure.
     pub async fn claim(
         &self,
         consumer_name: &str,
@@ -173,7 +173,7 @@ impl PostgresInboxRepository {
     /// Marks an event processed only for its current active lease owner.
     ///
     /// # Errors
-    /// Returns Database when PostgreSQL rejects the operation.
+    /// Returns `Database` when PostgreSQL rejects the operation.
     pub async fn mark_processed(
         &self,
         consumer: &str,
@@ -198,7 +198,7 @@ impl PostgresInboxRepository {
     /// Extends an active lease without changing its fencing token.
     ///
     /// # Errors
-    /// Returns InvalidInput for an invalid duration or Database on PostgreSQL failure.
+    /// Returns `InvalidInput` for an invalid duration or `Database` on PostgreSQL failure.
     pub async fn extend_lease(
         &self,
         consumer: &str,
@@ -228,7 +228,7 @@ impl PostgresInboxRepository {
     /// Releases a failed event and schedules its next attempt.
     ///
     /// # Errors
-    /// Returns InvalidInput for invalid retry data or Database on PostgreSQL failure.
+    /// Returns `InvalidInput` for invalid retry data or `Database` on PostgreSQL failure.
     pub async fn retry(
         &self,
         consumer: &str,
