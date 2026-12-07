@@ -66,6 +66,71 @@ impl PostgresServerRepository {
         sqlx::migrate!("./migrations").run(&self.pool).await
     }
 
+    /// Saves a server update and its outbox event in one database transaction.
+    ///
+    /// The server change is rolled back if the event cannot be inserted.
+    pub async fn save_server_with_outbox_event(
+        &self,
+        account_id: AccountId,
+        server: Server,
+        event_id: Uuid,
+        event_type: &str,
+        payload: serde_json::Value,
+    ) -> Result<Server, RepositoryError> {
+        if server.account_id() != account_id
+            || event_type.trim().is_empty()
+            || event_type.len() > 128
+        {
+            return Err(RepositoryError::Conflict);
+        }
+
+        let mut transaction = self.pool.begin().await.map_err(|_| RepositoryError::Unavailable)?;
+        let new_version = sqlx::query_scalar::<_, i64>(
+            "UPDATE servers
+             SET name = $3,
+                 connection_state = $4,
+                 version = version + 1,
+                 updated_at = NOW()
+             WHERE account_id = $1 AND id = $2 AND version = $5
+             RETURNING version",
+        )
+        .bind(account_id.0)
+        .bind(server.id().0)
+        .bind(server.name().as_str())
+        .bind(Self::state_as_str(server.connection_state()))
+        .bind(server.version())
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|_| RepositoryError::Unavailable)?
+        .ok_or(RepositoryError::Conflict)?;
+
+        let persisted = server
+            .with_version(new_version)
+            .map_err(|_| RepositoryError::Unavailable)?;
+
+        let event_result = sqlx::query(
+            "INSERT INTO outbox_events (id, aggregate_id, event_type, payload)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(event_id)
+        .bind(server.id().0)
+        .bind(event_type)
+        .bind(payload)
+        .execute(&mut *transaction)
+        .await;
+
+        match event_result {
+            Ok(_) => {}
+            Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+                return Err(RepositoryError::Conflict);
+            }
+            Err(_) => return Err(RepositoryError::Unavailable),
+        }
+
+        transaction.commit().await.map_err(|_| RepositoryError::Unavailable)?;
+        Ok(persisted)
+    }
+
     /// Inserts an event into the durable outbox.
     ///
     /// Returns `true` when inserted and `false` when the event ID already exists.
@@ -384,6 +449,57 @@ mod tests {
             .await
             .expect("completed event should not be claimable");
         assert!(completed_claim.is_empty());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn server_update_and_outbox_event_commit_atomically(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool);
+        let account_id = AccountId::new();
+        let server = test_server(account_id);
+
+        repository
+            .insert(account_id, server.clone())
+            .await
+            .expect("server should be inserted");
+
+        let mut update = repository
+            .find_by_id(account_id, server.id())
+            .await
+            .expect("repository should be available")
+            .expect("server should exist");
+        update
+            .transition_connection(ConnectionState::Reconnecting)
+            .expect("offline server can reconnect");
+
+        let event_id = Uuid::new_v4();
+        repository
+            .enqueue_outbox_event(
+                event_id,
+                server.id().0,
+                "server.state.changed",
+                serde_json::json!({"state": "existing"}),
+            )
+            .await
+            .expect("event should be inserted");
+
+        let result = repository
+            .save_server_with_outbox_event(
+                account_id,
+                update,
+                event_id,
+                "server.state.changed",
+                serde_json::json!({"state": "reconnecting"}),
+            )
+            .await;
+        assert_eq!(result, Err(RepositoryError::Conflict));
+
+        let unchanged = repository
+            .find_by_id(account_id, server.id())
+            .await
+            .expect("repository should be available")
+            .expect("server should exist");
+        assert_eq!(unchanged.version(), 0);
+        assert_eq!(unchanged.connection_state(), ConnectionState::Offline);
     }
 
     #[sqlx::test(migrations = "./migrations")]
