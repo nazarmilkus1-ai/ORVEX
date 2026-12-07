@@ -93,18 +93,20 @@ where
     ///
     /// Returns an error when PostgreSQL cannot claim, acknowledge, or reschedule events.
     pub async fn process_batch(&self) -> Result<BatchReport, WorkerRepositoryError> {
-        let events = self
-            .repository
-            .claim_outbox_events(&self.worker_id, self.batch_size, self.lease_seconds)
-            .await
-            .map_err(WorkerRepositoryError::from)?;
+        let mut report = BatchReport::default();
 
-        let mut report = BatchReport {
-            claimed: events.len(),
-            ..BatchReport::default()
-        };
-
-        for event in events {
+        // Claim one event at a time so queued events do not lose their leases
+        // while this worker is processing an earlier event in the batch.
+        for _ in 0..self.batch_size {
+            let mut events = self
+                .repository
+                .claim_outbox_events(&self.worker_id, 1, self.lease_seconds)
+                .await
+                .map_err(WorkerRepositoryError::from)?;
+            let Some(event) = events.pop() else {
+                break;
+            };
+            report.claimed += 1;
             let event_id = event.id;
             let lease_token = event
                 .lock_token
@@ -144,7 +146,7 @@ where
                         .repository
                         .retry_outbox_event(event_id, lease_token, delay, &message)
                         .await
-                        .map_err(orvex_infrastructure_postgres::WorkerRepositoryError::from)?
+                        .map_err(WorkerRepositoryError::from)?
                     {
                         report.retried += 1;
                         tracing::warn!(%event_id, delay, "outbox delivery failed; retry scheduled");
