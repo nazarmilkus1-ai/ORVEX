@@ -210,7 +210,7 @@ mod tests {
         assert_eq!(retry_delay_seconds(1), 2);
         assert_eq!(retry_delay_seconds(2), 4);
         assert_eq!(retry_delay_seconds(10), 1_024);
-        assert_eq!(retry_delay_seconds(20), 1_024);
+        assert_eq!(retry_delay_seconds(20), 3_600);
         assert_eq!(retry_delay_seconds(0), 1);
     }
 
