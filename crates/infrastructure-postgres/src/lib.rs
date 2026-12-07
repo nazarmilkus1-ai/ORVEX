@@ -53,12 +53,6 @@ impl PostgresServerRepository {
 
     fn map_row(row: ServerRow) -> Result<Server, RepositoryError> {
         let name = ServerName::new(row.name).map_err(|_| RepositoryError::Unavailable)?;
-        if row.version < 0 {
-            return Err(RepositoryError::Unavailable);
-        }
-
-        let mut server = Server::new(AccountId(row.account_id), ServerId(row.id), name)
-            .with_version(row.version);
 
         let state = match row.connection_state.as_str() {
             "offline" => ConnectionState::Offline,
@@ -69,29 +63,14 @@ impl PostgresServerRepository {
             _ => return Err(RepositoryError::Unavailable),
         };
 
-        match state {
-            ConnectionState::Offline => {}
-            ConnectionState::Reconnecting => {
-                server.transition_connection(ConnectionState::Reconnecting)
-                    .map_err(|_| RepositoryError::Unavailable)?;
-            }
-            ConnectionState::Online => {
-                server.transition_connection(ConnectionState::Online)
-                    .map_err(|_| RepositoryError::Unavailable)?;
-            }
-            ConnectionState::Error => {
-                server.transition_connection(ConnectionState::Error)
-                    .map_err(|_| RepositoryError::Unavailable)?;
-            }
-            ConnectionState::Stale => {
-                server.transition_connection(ConnectionState::Reconnecting)
-                    .map_err(|_| RepositoryError::Unavailable)?;
-                server.transition_connection(ConnectionState::Stale)
-                    .map_err(|_| RepositoryError::Unavailable)?;
-            }
-        }
-
-        Ok(server)
+        Server::restore(
+            AccountId(row.account_id),
+            ServerId(row.id),
+            name,
+            state,
+            row.version,
+        )
+        .map_err(|_| RepositoryError::Unavailable)
     }
 
     fn state_as_str(state: ConnectionState) -> &'static str {
@@ -177,7 +156,9 @@ impl ServerRepository for PostgresServerRepository {
         .map_err(|_| RepositoryError::Unavailable)?
         .ok_or(RepositoryError::Conflict)?;
 
-        Ok(server.with_version(new_version))
+        server
+            .with_version(new_version)
+            .map_err(|_| RepositoryError::Unavailable)
     }
 }
 
@@ -222,6 +203,58 @@ mod tests {
             .await
             .expect("repository should be available");
         assert!(hidden.is_none());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn restores_every_connection_state(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool);
+        let account_id = AccountId::new();
+
+        for state in [
+            ConnectionState::Offline,
+            ConnectionState::Reconnecting,
+            ConnectionState::Online,
+            ConnectionState::Error,
+            ConnectionState::Stale,
+        ] {
+            let mut server = test_server(account_id);
+            if state != ConnectionState::Offline {
+                match state {
+                    ConnectionState::Reconnecting => {
+                        server.transition_connection(ConnectionState::Reconnecting)
+                            .expect("offline can reconnect");
+                    }
+                    ConnectionState::Online => {
+                        server.transition_connection(ConnectionState::Online)
+                            .expect("offline can become online");
+                    }
+                    ConnectionState::Error => {
+                        server.transition_connection(ConnectionState::Error)
+                            .expect("offline can enter error");
+                    }
+                    ConnectionState::Stale => {
+                        server.transition_connection(ConnectionState::Reconnecting)
+                            .expect("offline can reconnect");
+                        server.transition_connection(ConnectionState::Stale)
+                            .expect("reconnecting can become stale");
+                    }
+                    ConnectionState::Offline => {}
+                }
+            }
+
+            repository
+                .insert(account_id, server.clone())
+                .await
+                .expect("server should be inserted");
+
+            let loaded = repository
+                .find_by_id(account_id, server.id())
+                .await
+                .expect("repository should be available")
+                .expect("server should exist");
+
+            assert_eq!(loaded.connection_state(), state);
+        }
     }
 
     #[sqlx::test(migrations = "./migrations")]
