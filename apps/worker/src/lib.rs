@@ -220,7 +220,13 @@ enum PublishAttempt {
 /// Computes capped exponential backoff from the current delivery attempt.
 #[must_use]
 pub fn retry_delay_seconds(attempts: i32) -> i64 {
-    let bounded_attempts = if attempts < 0 { 0 } else if attempts > 12 { 12 } else { attempts };
+    let bounded_attempts = if attempts < 0 {
+        0
+    } else if attempts > 12 {
+        12
+    } else {
+        attempts
+    };
     let exponent = match bounded_attempts {
         0 => 0,
         1 => 1,
