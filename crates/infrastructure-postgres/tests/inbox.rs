@@ -4,7 +4,7 @@ use orvex_infrastructure_postgres::inbox::{
 use sqlx::PgPool;
 use uuid::Uuid;
 
-#[sqlx::test(migrations = "../migrations")]
+#[sqlx::test(migrations = "./migrations")]
 async fn accepts_event_once_and_recognizes_identical_retry(pool: PgPool) {
     let repository = PostgresInboxRepository::new(pool);
     let event_id = Uuid::new_v4();
@@ -39,7 +39,7 @@ async fn accepts_event_once_and_recognizes_identical_retry(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "../migrations")]
+#[sqlx::test(migrations = "./migrations")]
 async fn rejects_reused_event_id_with_different_payload(pool: PgPool) {
     let repository = PostgresInboxRepository::new(pool);
     let event_id = Uuid::new_v4();
@@ -69,7 +69,7 @@ async fn rejects_reused_event_id_with_different_payload(pool: PgPool) {
     assert!(matches!(result, Err(InboxError::IdempotencyConflict)));
 }
 
-#[sqlx::test(migrations = "../migrations")]
+#[sqlx::test(migrations = "./migrations")]
 async fn claims_are_scoped_and_stale_fencing_token_cannot_process(pool: PgPool) {
     let repository = PostgresInboxRepository::new(pool);
     let event_id = Uuid::new_v4();
@@ -139,7 +139,65 @@ async fn claims_are_scoped_and_stale_fencing_token_cannot_process(pool: PgPool) 
     );
 }
 
-#[sqlx::test(migrations = "../migrations")]
+
+#[sqlx::test(migrations = "./migrations")]
+async fn expired_lease_is_reclaimed_and_old_fencing_token_is_rejected(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = Uuid::new_v4();
+
+    repository
+        .accept(
+            "audit",
+            event_id,
+            Uuid::new_v4(),
+            "server.started",
+            serde_json::json!({"name": "lease-expiry"}),
+        )
+        .await
+        .expect("event accepted");
+
+    let first_claim = repository
+        .claim("audit", "worker-a", 1, 60)
+        .await
+        .expect("first worker claims event");
+    assert_eq!(first_claim.len(), 1);
+    assert_eq!(first_claim[0].attempts, 1);
+    let old_token = first_claim[0].lock_token.expect("first claim has token");
+
+    sqlx::query(
+        "UPDATE inbox_events SET locked_until = NOW() - INTERVAL '1 second'
+         WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("audit")
+    .bind(event_id)
+    .execute(&pool)
+    .await
+    .expect("test expires the first lease");
+
+    let second_claim = repository
+        .claim("audit", "worker-b", 1, 60)
+        .await
+        .expect("second worker reclaims expired event");
+    assert_eq!(second_claim.len(), 1);
+    assert_eq!(second_claim[0].attempts, 2);
+    let new_token = second_claim[0].lock_token.expect("reclaim has new token");
+    assert_ne!(old_token, new_token);
+
+    assert!(
+        !repository
+            .mark_processed("audit", event_id, old_token)
+            .await
+            .expect("expired fencing token is rejected")
+    );
+    assert!(
+        repository
+            .mark_processed("audit", event_id, new_token)
+            .await
+            .expect("current lease owner processes event")
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn same_event_can_be_delivered_to_independent_consumers(pool: PgPool) {
     let repository = PostgresInboxRepository::new(pool);
     let event_id = Uuid::new_v4();
