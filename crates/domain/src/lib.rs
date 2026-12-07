@@ -2,7 +2,10 @@
 //!
 //! This crate must remain independent of HTTP, database, and runtime frameworks.
 
+mod account;
 mod server;
+
+pub use account::AccountId;
 
 pub use server::{
     ConnectionState, InvalidConnectionTransition, MAX_SERVER_NAME_LENGTH, Server, ServerName,
