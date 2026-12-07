@@ -4,7 +4,7 @@ members = ["apps/api", "crates/domain"]
 
 [workspace.package]
 edition = "2024"
-license = "UNLICENSED"
+license = "LicenseRef-ORVEX-PENDING"
 version = "0.1.0"
 rust-version = "1.85"
 
