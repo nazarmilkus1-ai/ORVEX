@@ -8,6 +8,8 @@ rust-version.workspace = true
 
 [dependencies]
 async-trait = "0.1"
+serde_json = "1"
+uuid = "1"
 orvex-domain = { path = "../domain" }
 
 [lints]
