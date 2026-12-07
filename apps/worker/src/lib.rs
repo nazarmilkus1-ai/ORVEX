@@ -1,4 +1,6 @@
-//! Reliable processing loop for ORVEX transactional outbox events.
+//! Reliable processing loops for ORVEX durable events.
+
+pub mod inbox;
 
 use async_trait::async_trait;
 use orvex_infrastructure_postgres::{OutboxMessage, PostgresServerRepository};
