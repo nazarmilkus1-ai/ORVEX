@@ -91,7 +91,7 @@ impl ServerRepository for PostgresServerRepository {
         account_id: AccountId,
         server: Server,
     ) -> Result<(), RepositoryError> {
-        if server.account_id() != account_id {
+        if server.account_id() != account_id || server.version() != 0 {
             return Err(RepositoryError::Conflict);
         }
 
@@ -255,6 +255,19 @@ mod tests {
 
             assert_eq!(loaded.connection_state(), state);
         }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn rejects_insert_with_non_initial_version(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool);
+        let account_id = AccountId::new();
+        let server = test_server(account_id)
+            .with_version(4)
+            .expect("non-negative version is valid");
+
+        let result = repository.insert(account_id, server).await;
+
+        assert_eq!(result, Err(RepositoryError::Conflict));
     }
 
     #[sqlx::test(migrations = "./migrations")]
