@@ -100,6 +100,11 @@ where
     }
 
     /// Creates a server in the offline state for the given account.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApplicationError::InvalidName`] when the supplied name is invalid,
+    /// or [`ApplicationError::Repository`] when persistence fails.
     pub async fn create_server(
         &self,
         account_id: AccountId,
@@ -116,6 +121,11 @@ where
     }
 
     /// Returns a server only if it belongs to the supplied account.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApplicationError::ServerNotFound`] when the server is not in the
+    /// supplied account, or [`ApplicationError::Repository`] when persistence fails.
     pub async fn get_server(
         &self,
         account_id: AccountId,
@@ -128,6 +138,12 @@ where
     }
 
     /// Changes a server's connection state after validating the domain transition.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApplicationError::ServerNotFound`] when the server is not in the
+    /// supplied account, [`ApplicationError::InvalidConnectionTransition`] when the
+    /// transition is forbidden, or [`ApplicationError::Repository`] when persistence fails.
     pub async fn change_connection_state(
         &self,
         account_id: AccountId,
