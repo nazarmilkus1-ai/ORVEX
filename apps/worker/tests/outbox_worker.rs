@@ -83,9 +83,14 @@ async fn worker_releases_failed_delivery_for_retry(pool: PgPool) {
     assert_eq!(report.retried, 1);
     assert_eq!(report.lease_lost, 0);
 
-    let row = sqlx::query_as::<_, (Option<String>, Option<String>, Option<chrono::DateTime<chrono::Utc>>)>(
-        "SELECT locked_by, last_error, published_at FROM outbox_events WHERE id = $1",
-    )
+    let row = sqlx::query_as::<
+        _,
+        (
+            Option<String>,
+            Option<String>,
+            Option<chrono::DateTime<chrono::Utc>>,
+        ),
+    >("SELECT locked_by, last_error, published_at FROM outbox_events WHERE id = $1")
     .bind(event_id)
     .fetch_one(&pool)
     .await
@@ -142,10 +147,7 @@ async fn worker_stops_publishing_after_lease_is_reclaimed(pool: PgPool) {
         .expect("replacement worker should reclaim expired event");
     assert_eq!(replacement_claim.len(), 1);
 
-    let report = tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        worker_task,
-    )
+    let report = tokio::time::timeout(std::time::Duration::from_secs(4), worker_task)
     .await
     .expect("worker should detect lost lease")
     .expect("worker task should not panic")
