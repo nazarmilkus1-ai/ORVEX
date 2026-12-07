@@ -6,6 +6,21 @@ use orvex_domain::{AccountId, ConnectionState, Server, ServerId, ServerName};
 use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
 use uuid::Uuid;
 
+
+/// A durable event waiting to be delivered to an external consumer.
+#[derive(Clone, Debug, PartialEq, FromRow)]
+pub struct OutboxMessage {
+    pub id: Uuid,
+    pub aggregate_id: Uuid,
+    pub event_type: String,
+    pub payload: serde_json::Value,
+    pub attempts: i32,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub available_at: chrono::DateTime<chrono::Utc>,
+    pub locked_by: Option<String>,
+    pub locked_until: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 /// PostgreSQL-backed implementation of the server repository.
 #[derive(Clone, Debug)]
 pub struct PostgresServerRepository {
@@ -49,6 +64,136 @@ impl PostgresServerRepository {
     /// Returns an error when a migration fails.
     pub async fn migrate(&self) -> Result<(), sqlx::migrate::MigrateError> {
         sqlx::migrate!("./migrations").run(&self.pool).await
+    }
+
+    /// Inserts an event into the durable outbox.
+    ///
+    /// Returns `true` when inserted and `false` when the event ID already exists.
+    pub async fn enqueue_outbox_event(
+        &self,
+        id: Uuid,
+        aggregate_id: Uuid,
+        event_type: &str,
+        payload: serde_json::Value,
+    ) -> Result<bool, RepositoryError> {
+        if event_type.trim().is_empty() || event_type.len() > 128 {
+            return Err(RepositoryError::Conflict);
+        }
+
+        let result = sqlx::query(
+            "INSERT INTO outbox_events (id, aggregate_id, event_type, payload)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(id)
+        .bind(aggregate_id)
+        .bind(event_type)
+        .bind(payload)
+        .execute(&self.pool)
+        .await
+        .map_err(|_| RepositoryError::Unavailable)?;
+
+        Ok(result.rows_affected() == 1)
+    }
+
+    /// Claims a bounded batch of available events using a time-limited worker lease.
+    pub async fn claim_outbox_events(
+        &self,
+        worker_id: &str,
+        limit: i64,
+        lease_seconds: i64,
+    ) -> Result<Vec<OutboxMessage>, RepositoryError> {
+        if worker_id.trim().is_empty()
+            || worker_id.len() > 128
+            || !(1..=100).contains(&limit)
+            || !(1..=3600).contains(&lease_seconds)
+        {
+            return Err(RepositoryError::Conflict);
+        }
+
+        let mut transaction = self.pool.begin().await.map_err(|_| RepositoryError::Unavailable)?;
+        let messages = sqlx::query_as::<_, OutboxMessage>(
+            "WITH candidates AS (
+                SELECT id
+                FROM outbox_events
+                WHERE published_at IS NULL
+                  AND available_at <= NOW()
+                  AND (locked_until IS NULL OR locked_until <= NOW())
+                ORDER BY created_at, id
+                FOR UPDATE SKIP LOCKED
+                LIMIT $1
+             )
+             UPDATE outbox_events AS events
+             SET locked_by = $2,
+                 locked_until = NOW() + ($3 * INTERVAL '1 second'),
+                 attempts = events.attempts + 1
+             FROM candidates
+             WHERE events.id = candidates.id
+             RETURNING events.id, events.aggregate_id, events.event_type, events.payload,
+                       events.attempts, events.created_at, events.available_at,
+                       events.locked_by, events.locked_until",
+        )
+        .bind(limit)
+        .bind(worker_id)
+        .bind(lease_seconds)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(|_| RepositoryError::Unavailable)?;
+
+        transaction.commit().await.map_err(|_| RepositoryError::Unavailable)?;
+        Ok(messages)
+    }
+
+    /// Marks an event as delivered only for the worker holding its active lease.
+    pub async fn mark_outbox_event_published(
+        &self,
+        event_id: Uuid,
+        worker_id: &str,
+    ) -> Result<bool, RepositoryError> {
+        let result = sqlx::query(
+            "UPDATE outbox_events
+             SET published_at = NOW(), locked_by = NULL, locked_until = NULL, last_error = NULL
+             WHERE id = $1 AND published_at IS NULL
+               AND locked_by = $2 AND locked_until > NOW()",
+        )
+        .bind(event_id)
+        .bind(worker_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|_| RepositoryError::Unavailable)?;
+
+        Ok(result.rows_affected() == 1)
+    }
+
+    /// Releases a failed event and schedules its next delivery attempt.
+    pub async fn retry_outbox_event(
+        &self,
+        event_id: Uuid,
+        worker_id: &str,
+        retry_after_seconds: i64,
+        error: &str,
+    ) -> Result<bool, RepositoryError> {
+        if !(0..=86_400).contains(&retry_after_seconds) || error.len() > 2_000 {
+            return Err(RepositoryError::Conflict);
+        }
+
+        let result = sqlx::query(
+            "UPDATE outbox_events
+             SET available_at = NOW() + ($3 * INTERVAL '1 second'),
+                 locked_by = NULL,
+                 locked_until = NULL,
+                 last_error = $4
+             WHERE id = $1 AND published_at IS NULL AND locked_by = $2",
+        )
+        .bind(event_id)
+        .bind(worker_id)
+        .bind(retry_after_seconds)
+        .bind(error)
+        .execute(&self.pool)
+        .await
+        .map_err(|_| RepositoryError::Unavailable)?;
+
+        Ok(result.rows_affected() == 1)
     }
 
     fn map_row(row: ServerRow) -> Result<Server, RepositoryError> {
