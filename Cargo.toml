@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["apps/api", "crates/domain", "crates/application"]
+members = ["apps/api", "crates/domain", "crates/application", "crates/infrastructure-postgres"]
 
 [workspace.package]
 edition = "2024"
