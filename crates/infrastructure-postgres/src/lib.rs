@@ -175,3 +175,84 @@ impl ServerRepository for PostgresServerRepository {
         Ok(server.with_version(new_version))
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_server(account_id: AccountId) -> Server {
+        Server::new(
+            account_id,
+            ServerId::new(),
+            ServerName::new("Integration server").expect("valid test name"),
+        )
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn persists_and_reads_servers_with_account_scope(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool);
+        let account_id = AccountId::new();
+        let another_account = AccountId::new();
+        let server = test_server(account_id);
+
+        repository
+            .insert(account_id, server.clone())
+            .await
+            .expect("server should be inserted");
+
+        let loaded = repository
+            .find_by_id(account_id, server.id())
+            .await
+            .expect("repository should be available")
+            .expect("server should exist");
+
+        assert_eq!(loaded.id(), server.id());
+        assert_eq!(loaded.account_id(), account_id);
+        assert_eq!(loaded.name().as_str(), "Integration server");
+        assert_eq!(loaded.connection_state(), ConnectionState::Offline);
+        assert_eq!(loaded.version(), 0);
+
+        let hidden = repository
+            .find_by_id(another_account, server.id())
+            .await
+            .expect("repository should be available");
+        assert!(hidden.is_none());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn rejects_stale_aggregate_versions(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool);
+        let account_id = AccountId::new();
+        let server = test_server(account_id);
+
+        repository
+            .insert(account_id, server.clone())
+            .await
+            .expect("server should be inserted");
+
+        let mut first_copy = repository
+            .find_by_id(account_id, server.id())
+            .await
+            .expect("repository should be available")
+            .expect("server should exist");
+        let stale_copy = repository
+            .find_by_id(account_id, server.id())
+            .await
+            .expect("repository should be available")
+            .expect("server should exist");
+
+        first_copy
+            .transition_connection(ConnectionState::Reconnecting)
+            .expect("offline server can reconnect");
+
+        let saved = repository
+            .save(account_id, first_copy)
+            .await
+            .expect("first update should succeed");
+        assert_eq!(saved.version(), 1);
+
+        let stale_result = repository.save(account_id, stale_copy).await;
+        assert_eq!(stale_result, Err(RepositoryError::Conflict));
+    }
+}
