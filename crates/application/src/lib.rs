@@ -180,7 +180,7 @@ mod tests {
             account_id: AccountId,
             server: Server,
         ) -> Result<(), RepositoryError> {
-            if server.account_id() != account_id {
+            if server.account_id() != account_id || server.version() != 0 {
                 return Err(RepositoryError::Conflict);
             }
 
@@ -293,6 +293,23 @@ mod tests {
 
         assert_eq!(updated.connection_state(), ConnectionState::Reconnecting);
         assert_eq!(updated.version(), 1);
+    }
+
+    #[tokio::test]
+    async fn repository_rejects_insert_with_non_initial_version() {
+        let repository = InMemoryServerRepository::default();
+        let account_id = AccountId::new();
+        let server = Server::new(
+            account_id,
+            ServerId::new(),
+            ServerName::new("Private server").expect("valid test name"),
+        )
+        .with_version(4)
+        .expect("non-negative version is valid");
+
+        let result = repository.insert(account_id, server).await;
+
+        assert_eq!(result, Err(RepositoryError::Conflict));
     }
 
     #[tokio::test]
