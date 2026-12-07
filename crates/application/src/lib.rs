@@ -180,6 +180,10 @@ mod tests {
             account_id: AccountId,
             server: Server,
         ) -> Result<(), RepositoryError> {
+            if server.account_id() != account_id {
+                return Err(RepositoryError::Conflict);
+            }
+
             let mut servers = self.servers.lock().expect("repository mutex poisoned");
             let key = (account_id, server.id());
 
@@ -206,6 +210,10 @@ mod tests {
             account_id: AccountId,
             server: Server,
         ) -> Result<Server, RepositoryError> {
+            if server.account_id() != account_id {
+                return Err(RepositoryError::Conflict);
+            }
+
             let mut servers = self.servers.lock().expect("repository mutex poisoned");
             let key = (account_id, server.id());
 
