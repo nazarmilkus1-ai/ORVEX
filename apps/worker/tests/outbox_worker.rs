@@ -148,10 +148,10 @@ async fn worker_stops_publishing_after_lease_is_reclaimed(pool: PgPool) {
     assert_eq!(replacement_claim.len(), 1);
 
     let report = tokio::time::timeout(std::time::Duration::from_secs(4), worker_task)
-    .await
-    .expect("worker should detect lost lease")
-    .expect("worker task should not panic")
-    .expect("batch should finish after lease loss");
+        .await
+        .expect("worker should detect lost lease")
+        .expect("worker task should not panic")
+        .expect("batch should finish after lease loss");
 
     assert_eq!(report.claimed, 1);
     assert_eq!(report.published, 0);
