@@ -8,8 +8,8 @@ mod server;
 pub use account::AccountId;
 
 pub use server::{
-    ConnectionState, InvalidConnectionTransition, MAX_SERVER_NAME_LENGTH, Server, ServerName,
-    ServerNameError,
+    ConnectionState, InvalidConnectionTransition, InvalidServerVersion, MAX_SERVER_NAME_LENGTH,
+    Server, ServerName, ServerNameError,
 };
 
 /// Stable identifier for a connected Minecraft server.
