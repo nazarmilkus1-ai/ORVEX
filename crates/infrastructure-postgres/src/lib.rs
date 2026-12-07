@@ -84,6 +84,7 @@ impl PostgresServerRepository {
             return Err(RepositoryError::Conflict);
         }
 
+        let server_id = server.id().0;
         let mut transaction = self.pool.begin().await.map_err(|_| RepositoryError::Unavailable)?;
         let new_version = sqlx::query_scalar::<_, i64>(
             "UPDATE servers
@@ -113,7 +114,7 @@ impl PostgresServerRepository {
              VALUES ($1, $2, $3, $4)",
         )
         .bind(event_id)
-        .bind(server.id().0)
+        .bind(server_id)
         .bind(event_type)
         .bind(payload)
         .execute(&mut *transaction)
