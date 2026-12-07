@@ -234,6 +234,33 @@ impl PostgresServerRepository {
         Ok(result.rows_affected() == 1)
     }
 
+    /// Extends an active event lease without changing its fencing token.
+    pub async fn extend_outbox_lease(
+        &self,
+        event_id: Uuid,
+        lock_token: Uuid,
+        extension_seconds: i64,
+    ) -> Result<bool, RepositoryError> {
+        if !(5..=3600).contains(&extension_seconds) {
+            return Err(RepositoryError::Conflict);
+        }
+
+        let result = sqlx::query(
+            "UPDATE outbox_events
+             SET locked_until = NOW() + ($3 * INTERVAL '1 second')
+             WHERE id = $1 AND published_at IS NULL
+               AND lock_token = $2 AND locked_until > NOW()",
+        )
+        .bind(event_id)
+        .bind(lock_token)
+        .bind(extension_seconds)
+        .execute(&self.pool)
+        .await
+        .map_err(|_| RepositoryError::Unavailable)?;
+
+        Ok(result.rows_affected() == 1)
+    }
+
     /// Releases a failed event and schedules its next delivery attempt.
     pub async fn retry_outbox_event(
         &self,
@@ -457,6 +484,47 @@ mod tests {
             .await
             .expect("completed event should not be claimable");
         assert!(completed_claim.is_empty());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn lease_extension_requires_the_current_fencing_token(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool.clone());
+        let event_id = Uuid::new_v4();
+        repository
+            .enqueue_outbox_event(
+                event_id,
+                Uuid::new_v4(),
+                "server.state.changed",
+                serde_json::json!({"state": "online"}),
+            )
+            .await
+            .expect("event should be queued");
+
+        let claim = repository
+            .claim_outbox_events("lease-worker", 1, 30)
+            .await
+            .expect("worker should claim event");
+        let token = claim[0].lock_token.expect("claim has token");
+        let original_deadline = claim[0].locked_until.expect("claim has deadline");
+
+        assert!(repository
+            .extend_outbox_lease(event_id, token, 120)
+            .await
+            .expect("current lease should be extendable"));
+
+        let extended_deadline = sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
+            "SELECT locked_until FROM outbox_events WHERE id = $1",
+        )
+        .bind(event_id)
+        .fetch_one(&pool)
+        .await
+        .expect("extended deadline should be readable");
+        assert!(extended_deadline > original_deadline);
+
+        assert!(!repository
+            .extend_outbox_lease(event_id, Uuid::new_v4(), 120)
+            .await
+            .expect("stale token should be rejected"));
     }
 
     #[sqlx::test(migrations = "./migrations")]
