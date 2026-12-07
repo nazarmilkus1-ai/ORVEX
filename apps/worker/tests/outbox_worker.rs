@@ -95,3 +95,72 @@ async fn worker_releases_failed_delivery_for_retry(pool: PgPool) {
     assert_eq!(row.1.as_deref(), Some("simulated delivery failure"));
     assert!(row.2.is_none(), "failed event must not be marked published");
 }
+
+struct BlockingPublisher {
+    started: std::sync::Arc<tokio::sync::Notify>,
+}
+
+#[async_trait]
+impl EventPublisher for BlockingPublisher {
+    async fn publish(&self, _event: &OutboxMessage) -> Result<(), PublishError> {
+        self.started.notify_one();
+        std::future::pending::<()>().await;
+        Ok(())
+    }
+}
+
+#[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+async fn worker_stops_publishing_after_lease_is_reclaimed(pool: PgPool) {
+    let repository = PostgresServerRepository::new(pool.clone());
+    let event_id = enqueue_event(&repository).await;
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    let worker = OutboxWorker::new(
+        repository.clone(),
+        BlockingPublisher {
+            started: started.clone(),
+        },
+        "original-worker".to_owned(),
+        1,
+        6,
+    )
+    .expect("worker configuration should be valid");
+
+    let worker_task = tokio::spawn(async move { worker.process_batch().await });
+    started.notified().await;
+
+    sqlx::query(
+        "UPDATE outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1",
+    )
+    .bind(event_id)
+    .execute(&pool)
+    .await
+    .expect("test should expire the original lease");
+
+    let replacement_claim = repository
+        .claim_outbox_events("replacement-worker", 1, 30)
+        .await
+        .expect("replacement worker should reclaim expired event");
+    assert_eq!(replacement_claim.len(), 1);
+
+    let report = tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        worker_task,
+    )
+    .await
+    .expect("worker should detect lost lease")
+    .expect("worker task should not panic")
+    .expect("batch should finish after lease loss");
+
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.published, 0);
+    assert_eq!(report.lease_lost, 1);
+
+    let published_at = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+        "SELECT published_at FROM outbox_events WHERE id = $1",
+    )
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("event should remain in outbox");
+    assert!(published_at.is_none());
+}
