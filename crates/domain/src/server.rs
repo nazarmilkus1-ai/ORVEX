@@ -119,6 +119,7 @@ pub struct Server {
     id: ServerId,
     name: ServerName,
     connection_state: ConnectionState,
+    version: i64,
 }
 
 impl Server {
@@ -130,7 +131,22 @@ impl Server {
             id,
             name,
             connection_state: ConnectionState::Offline,
+            version: 0,
         }
+    }
+
+    /// Restores the persistence version loaded from the repository.
+    ///
+    /// The version is an optimistic-concurrency token, not a business setting.
+    #[must_use]
+    pub fn with_version(mut self, version: i64) -> Self {
+        self.version = version;
+        self
+    }
+
+    #[must_use]
+    pub const fn version(&self) -> i64 {
+        self.version
     }
 
     #[must_use]
