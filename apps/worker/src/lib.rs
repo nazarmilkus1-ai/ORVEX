@@ -1,0 +1,213 @@
+//! Reliable processing loop for ORVEX transactional outbox events.
+
+use async_trait::async_trait;
+use orvex_infrastructure_postgres::{OutboxMessage, PostgresServerRepository};
+use std::time::Duration;
+use uuid::Uuid;
+
+/// Publishes one event to its configured destination.
+#[async_trait]
+pub trait EventPublisher: Send + Sync {
+    /// Publishes an event. Implementations must be idempotent by event ID.
+    async fn publish(&self, event: &OutboxMessage) -> Result<(), PublishError>;
+}
+
+/// A delivery failure that should be retried.
+#[derive(Debug)]
+pub struct PublishError {
+    message: String,
+}
+
+impl PublishError {
+    /// Creates a delivery error with a safe diagnostic message.
+    #[must_use]
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+
+    /// Returns the diagnostic message.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+/// Result counters for one claimed batch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BatchReport {
+    pub claimed: usize,
+    pub published: usize,
+    pub retried: usize,
+    pub lease_lost: usize,
+}
+
+/// Processes durable outbox events using bounded leases and retry scheduling.
+pub struct OutboxWorker<P> {
+    repository: PostgresServerRepository,
+    publisher: P,
+    worker_id: String,
+    batch_size: i64,
+    lease_seconds: i64,
+}
+
+impl<P> OutboxWorker<P>
+where
+    P: EventPublisher,
+{
+    /// Creates a worker with validated polling and lease settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the worker ID or numeric settings are invalid.
+    pub fn new(
+        repository: PostgresServerRepository,
+        publisher: P,
+        worker_id: String,
+        batch_size: i64,
+        lease_seconds: i64,
+    ) -> Result<Self, &'static str> {
+        if worker_id.trim().is_empty() || worker_id.len() > 128 {
+            return Err("worker ID must contain 1 to 128 non-whitespace bytes");
+        }
+        if !(1..=100).contains(&batch_size) {
+            return Err("batch size must be between 1 and 100");
+        }
+        if !(5..=3600).contains(&lease_seconds) {
+            return Err("lease duration must be between 5 and 3600 seconds");
+        }
+
+        Ok(Self {
+            repository,
+            publisher,
+            worker_id,
+            batch_size,
+            lease_seconds,
+        })
+    }
+
+    /// Claims and processes one bounded batch.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when PostgreSQL cannot claim, acknowledge, or reschedule events.
+    pub async fn process_batch(&self) -> Result<BatchReport, orvex_infrastructure_postgres::WorkerRepositoryError> {
+        let events = self
+            .repository
+            .claim_outbox_events(&self.worker_id, self.batch_size, self.lease_seconds)
+            .await
+            .map_err(orvex_infrastructure_postgres::WorkerRepositoryError::from)?;
+
+        let mut report = BatchReport {
+            claimed: events.len(),
+            ..BatchReport::default()
+        };
+
+        for event in events {
+            let event_id = event.id;
+            let lease_token = event
+                .lock_token
+                .ok_or(orvex_infrastructure_postgres::WorkerRepositoryError::InvalidLease)?;
+
+            match self.publisher.publish(&event).await {
+                Ok(()) => {
+                    if self
+                        .repository
+                        .mark_outbox_event_published(event_id, lease_token)
+                        .await
+                        .map_err(orvex_infrastructure_postgres::WorkerRepositoryError::from)?
+                    {
+                        report.published += 1;
+                    } else {
+                        report.lease_lost += 1;
+                        tracing::warn!(%event_id, "outbox lease expired before acknowledgement");
+                    }
+                }
+                Err(error) => {
+                    let delay = retry_delay_seconds(event.attempts);
+                    let message = truncate_error(error.message());
+                    if self
+                        .repository
+                        .retry_outbox_event(event_id, lease_token, delay, &message)
+                        .await
+                        .map_err(orvex_infrastructure_postgres::WorkerRepositoryError::from)?
+                    {
+                        report.retried += 1;
+                        tracing::warn!(%event_id, delay, "outbox delivery failed; retry scheduled");
+                    } else {
+                        report.lease_lost += 1;
+                        tracing::warn!(%event_id, "outbox lease expired before retry could be scheduled");
+                    }
+                }
+            }
+        }
+
+        Ok(report)
+    }
+}
+
+/// Computes capped exponential backoff from the current delivery attempt.
+#[must_use]
+pub const fn retry_delay_seconds(attempts: i32) -> i64 {
+    let exponent = if attempts < 1 {
+        0
+    } else if attempts > 10 {
+        10
+    } else {
+        attempts as u32
+    };
+    let delay = 1_i64 << exponent;
+    if delay > 3600 { 3600 } else { delay }
+}
+
+fn truncate_error(message: &str) -> String {
+    message.chars().take(2_000).collect()
+}
+
+/// Converts a repository error into a worker-level failure.
+pub mod repository_error {
+    use orvex_application::RepositoryError;
+
+    /// Error returned by the repository while processing an outbox batch.
+    #[derive(Debug)]
+    pub enum WorkerRepositoryError {
+        /// The database operation failed.
+        Repository(RepositoryError),
+        /// A claimed event did not contain a lease token.
+        InvalidLease,
+    }
+
+    impl From<RepositoryError> for WorkerRepositoryError {
+        fn from(value: RepositoryError) -> Self {
+            Self::Repository(value)
+        }
+    }
+}
+
+pub use repository_error::WorkerRepositoryError;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retry_delay_is_exponential_and_capped() {
+        assert_eq!(retry_delay_seconds(1), 2);
+        assert_eq!(retry_delay_seconds(2), 4);
+        assert_eq!(retry_delay_seconds(10), 1_024);
+        assert_eq!(retry_delay_seconds(20), 1_024);
+        assert_eq!(retry_delay_seconds(0), 1);
+    }
+
+    #[test]
+    fn retry_delay_never_exceeds_one_hour() {
+        assert_eq!(retry_delay_seconds(100), 1_024);
+    }
+
+    #[test]
+    fn error_message_is_truncated_by_character_count() {
+        let long = "x".repeat(2_500);
+        assert_eq!(truncate_error(&long).len(), 2_000);
+    }
+}
