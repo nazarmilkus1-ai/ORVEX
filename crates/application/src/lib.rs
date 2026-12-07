@@ -286,6 +286,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stale_server_version_is_rejected() {
+        let repository = InMemoryServerRepository::default();
+        let account_id = AccountId::new();
+        let server = Server::new(
+            account_id,
+            ServerId::new(),
+            ServerName::new("Survival").expect("valid test name"),
+        );
+        repository
+            .insert(account_id, server.clone())
+            .await
+            .expect("server should be inserted");
+
+        let mut first_copy = repository
+            .find_by_id(account_id, server.id())
+            .await
+            .expect("repository should be available")
+            .expect("server should exist");
+        let stale_copy = repository
+            .find_by_id(account_id, server.id())
+            .await
+            .expect("repository should be available")
+            .expect("server should exist");
+
+        first_copy
+            .transition_connection(ConnectionState::Reconnecting)
+            .expect("offline server can reconnect");
+        let saved = repository
+            .save(account_id, first_copy)
+            .await
+            .expect("first update should succeed");
+
+        assert_eq!(saved.version(), 1);
+        assert_eq!(
+            repository.save(account_id, stale_copy).await,
+            Err(RepositoryError::Conflict)
+        );
+    }
+
+    #[tokio::test]
     async fn rejects_invalid_connection_state_transition() {
         let service = ServerService::new(InMemoryServerRepository::default());
         let account_id = AccountId::new();
