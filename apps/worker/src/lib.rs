@@ -1,6 +1,7 @@
 //! Reliable processing loop for ORVEX transactional outbox events.
 
 use async_trait::async_trait;
+use std::time::Duration;
 use orvex_infrastructure_postgres::{OutboxMessage, PostgresServerRepository};
 
 /// Publishes one event to its configured destination.
@@ -108,7 +109,14 @@ where
                 .lock_token
                 .ok_or(WorkerRepositoryError::InvalidLease)?;
 
-            match self.publisher.publish(&event).await {
+            let publish_result = tokio::time::timeout(
+                Duration::from_secs(u64::try_from(self.lease_seconds - 2).unwrap_or(1)),
+                self.publisher.publish(&event),
+            )
+            .await
+            .unwrap_or_else(|_| Err(PublishError::new("delivery timed out before lease expiry")));
+
+            match publish_result {
                 Ok(()) => {
                     if self
                         .repository
@@ -148,12 +156,20 @@ where
 /// Computes capped exponential backoff from the current delivery attempt.
 #[must_use]
 pub const fn retry_delay_seconds(attempts: i32) -> i64 {
-    let exponent = if attempts < 1 {
-        0
-    } else if attempts > 12 {
-        12
-    } else {
-        attempts as u32
+    let exponent = match attempts.clamp(0, 12) {
+        0 => 0,
+        1 => 1,
+        2 => 2,
+        3 => 3,
+        4 => 4,
+        5 => 5,
+        6 => 6,
+        7 => 7,
+        8 => 8,
+        9 => 9,
+        10 => 10,
+        11 => 11,
+        _ => 12,
     };
     let delay = 1_i64 << exponent;
     if delay > 3600 { 3600 } else { delay }
