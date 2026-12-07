@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::ServerId;
+use crate::{AccountId, ServerId};
 
 /// Maximum length of a server display name, measured in Unicode scalar values.
 pub const MAX_SERVER_NAME_LENGTH: usize = 64;
@@ -115,6 +115,7 @@ impl ConnectionState {
 /// A connected Minecraft server tracked by an ORVEX account.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Server {
+    account_id: AccountId,
     id: ServerId,
     name: ServerName,
     connection_state: ConnectionState,
@@ -123,12 +124,18 @@ pub struct Server {
 impl Server {
     /// Creates a server in the initial offline state.
     #[must_use]
-    pub fn new(id: ServerId, name: ServerName) -> Self {
+    pub fn new(account_id: AccountId, id: ServerId, name: ServerName) -> Self {
         Self {
+            account_id,
             id,
             name,
             connection_state: ConnectionState::Offline,
         }
+    }
+
+    #[must_use]
+    pub const fn account_id(&self) -> AccountId {
+        self.account_id
     }
 
     #[must_use]
@@ -193,6 +200,7 @@ mod tests {
 
     fn server() -> Server {
         Server::new(
+            AccountId::new(),
             ServerId::new(),
             ServerName::new("  Survival  ").expect("valid test name"),
         )
