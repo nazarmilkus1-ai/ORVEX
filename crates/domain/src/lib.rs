@@ -18,16 +18,19 @@ pub struct ServerId(pub uuid::Uuid);
 
 impl ServerId {
     /// Generates a new random server identifier.
+    #[must_use]
     pub fn new() -> Self {
         Self(uuid::Uuid::new_v4())
     }
 
     /// Wraps an existing UUID as a server identifier.
+    #[must_use]
     pub const fn from_uuid(value: uuid::Uuid) -> Self {
         Self(value)
     }
 
     /// Returns the underlying UUID.
+    #[must_use]
     pub const fn as_uuid(self) -> uuid::Uuid {
         self.0
     }
