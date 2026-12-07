@@ -18,6 +18,7 @@ struct ServerRow {
     account_id: Uuid,
     name: String,
     connection_state: String,
+    version: i64,
 }
 
 impl PostgresServerRepository {
@@ -52,11 +53,16 @@ impl PostgresServerRepository {
 
     fn map_row(row: ServerRow) -> Result<Server, RepositoryError> {
         let name = ServerName::new(row.name).map_err(|_| RepositoryError::Unavailable)?;
+        if row.version < 0 {
+            return Err(RepositoryError::Unavailable);
+        }
+
         let mut server = Server::new(
             AccountId(row.account_id),
             ServerId(row.id),
             name,
-        );
+        )
+        .with_version(row.version);
 
         let state = match row.connection_state.as_str() {
             "offline" => ConnectionState::Offline,
@@ -135,7 +141,7 @@ impl ServerRepository for PostgresServerRepository {
         server_id: ServerId,
     ) -> Result<Option<Server>, RepositoryError> {
         let row = sqlx::query_as::<_, ServerRow>(
-            "SELECT id, account_id, name, connection_state FROM servers WHERE account_id = $1 AND id = $2",
+            "SELECT id, account_id, name, connection_state, version FROM servers WHERE account_id = $1 AND id = $2",
         )
         .bind(account_id.0)
         .bind(server_id.0)
@@ -146,22 +152,26 @@ impl ServerRepository for PostgresServerRepository {
         row.map(Self::map_row).transpose()
     }
 
-    async fn save(&self, account_id: AccountId, server: Server) -> Result<(), RepositoryError> {
-        let result = sqlx::query(
-            "UPDATE servers SET name = $3, connection_state = $4, updated_at = NOW() WHERE account_id = $1 AND id = $2",
+    async fn save(&self, account_id: AccountId, server: Server) -> Result<Server, RepositoryError> {
+        let new_version = sqlx::query_scalar::<_, i64>(
+            "UPDATE servers
+             SET name = $3,
+                 connection_state = $4,
+                 version = version + 1,
+                 updated_at = NOW()
+             WHERE account_id = $1 AND id = $2 AND version = $5
+             RETURNING version",
         )
         .bind(account_id.0)
         .bind(server.id().0)
         .bind(server.name().as_str())
         .bind(Self::state_as_str(server.connection_state()))
-        .execute(&self.pool)
+        .bind(server.version())
+        .fetch_optional(&self.pool)
         .await
-        .map_err(|_| RepositoryError::Unavailable)?;
+        .map_err(|_| RepositoryError::Unavailable)?
+        .ok_or(RepositoryError::Conflict)?;
 
-        if result.rows_affected() == 0 {
-            return Err(RepositoryError::Conflict);
-        }
-
-        Ok(())
+        Ok(server.with_version(new_version))
     }
 }
