@@ -204,7 +204,7 @@ where
                 }
                 () = &mut delivery_deadline => {
                     return Ok(PublishAttempt::Completed(Err(PublishError::new(
-                        "delivery exceeded the five-minute safety timeout",
+                        "delivery exceeded its configured timeout",
                     ))));
                 }
             }
