@@ -18,6 +18,7 @@ pub struct OutboxMessage {
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub available_at: chrono::DateTime<chrono::Utc>,
     pub locked_by: Option<String>,
+    pub lock_token: Option<Uuid>,
     pub locked_until: Option<chrono::DateTime<chrono::Utc>>,
 }
 
@@ -191,13 +192,14 @@ impl PostgresServerRepository {
              )
              UPDATE outbox_events AS events
              SET locked_by = $2,
+                 lock_token = gen_random_uuid(),
                  locked_until = NOW() + ($3 * INTERVAL '1 second'),
                  attempts = events.attempts + 1
              FROM candidates
              WHERE events.id = candidates.id
              RETURNING events.id, events.aggregate_id, events.event_type, events.payload,
                        events.attempts, events.created_at, events.available_at,
-                       events.locked_by, events.locked_until",
+                       events.locked_by, events.lock_token, events.locked_until",
         )
         .bind(limit)
         .bind(worker_id)
@@ -214,16 +216,17 @@ impl PostgresServerRepository {
     pub async fn mark_outbox_event_published(
         &self,
         event_id: Uuid,
-        worker_id: &str,
+        lock_token: Uuid,
     ) -> Result<bool, RepositoryError> {
         let result = sqlx::query(
             "UPDATE outbox_events
-             SET published_at = NOW(), locked_by = NULL, locked_until = NULL, last_error = NULL
+             SET published_at = NOW(), locked_by = NULL, lock_token = NULL,
+                 locked_until = NULL, last_error = NULL
              WHERE id = $1 AND published_at IS NULL
-               AND locked_by = $2 AND locked_until > NOW()",
+               AND lock_token = $2 AND locked_until > NOW()",
         )
         .bind(event_id)
-        .bind(worker_id)
+        .bind(lock_token)
         .execute(&self.pool)
         .await
         .map_err(|_| RepositoryError::Unavailable)?;
@@ -235,13 +238,11 @@ impl PostgresServerRepository {
     pub async fn retry_outbox_event(
         &self,
         event_id: Uuid,
-        worker_id: &str,
+        lock_token: Uuid,
         retry_after_seconds: i64,
         error: &str,
     ) -> Result<bool, RepositoryError> {
-        if worker_id.trim().is_empty()
-            || worker_id.len() > 128
-            || !(0..=86_400).contains(&retry_after_seconds)
+        if !(0..=86_400).contains(&retry_after_seconds)
             || error.len() > 2_000
         {
             return Err(RepositoryError::Conflict);
@@ -251,13 +252,14 @@ impl PostgresServerRepository {
             "UPDATE outbox_events
              SET available_at = NOW() + ($3 * INTERVAL '1 second'),
                  locked_by = NULL,
+                 lock_token = NULL,
                  locked_until = NULL,
                  last_error = $4
              WHERE id = $1 AND published_at IS NULL
-               AND locked_by = $2 AND locked_until > NOW()",
+               AND lock_token = $2 AND locked_until > NOW()",
         )
         .bind(event_id)
-        .bind(worker_id)
+        .bind(lock_token)
         .bind(retry_after_seconds)
         .bind(error)
         .execute(&self.pool)
@@ -424,14 +426,14 @@ mod tests {
 
         assert!(
             !repository
-                .mark_outbox_event_published(event_id, "worker-b")
+                .mark_outbox_event_published(event_id, Uuid::nil())
                 .await
                 .expect("wrong worker acknowledgement should be rejected")
         );
 
         assert!(
             repository
-                .retry_outbox_event(event_id, "worker-a", 0, "temporary delivery error")
+                .retry_outbox_event(event_id, first_claim[0].lock_token.expect("claim has token"), 0, "temporary delivery error")
                 .await
                 .expect("worker should release failed event")
         );
@@ -445,7 +447,7 @@ mod tests {
 
         assert!(
             repository
-                .mark_outbox_event_published(event_id, "worker-b")
+                .mark_outbox_event_published(event_id, retry_claim[0].lock_token.expect("claim has token"))
                 .await
                 .expect("lease owner should acknowledge delivery")
         );
@@ -455,6 +457,54 @@ mod tests {
             .await
             .expect("completed event should not be claimable");
         assert!(completed_claim.is_empty());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn expired_lease_token_cannot_acknowledge_reclaimed_event(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool.clone());
+        let event_id = Uuid::new_v4();
+
+        repository
+            .enqueue_outbox_event(
+                event_id,
+                Uuid::new_v4(),
+                "server.state.changed",
+                serde_json::json!({"state": "online"}),
+            )
+            .await
+            .expect("event should be queued");
+
+        let old_claim = repository
+            .claim_outbox_events("same-worker", 1, 60)
+            .await
+            .expect("first claim should succeed");
+        let old_token = old_claim[0].lock_token.expect("claim has token");
+
+        sqlx::query("UPDATE outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1")
+            .bind(event_id)
+            .execute(&pool)
+            .await
+            .expect("test should expire the first lease");
+
+        let new_claim = repository
+            .claim_outbox_events("same-worker", 1, 60)
+            .await
+            .expect("reclaim should succeed");
+        let new_token = new_claim[0].lock_token.expect("reclaim has token");
+
+        assert_ne!(old_token, new_token);
+        assert!(
+            !repository
+                .mark_outbox_event_published(event_id, old_token)
+                .await
+                .expect("stale acknowledgement should be rejected")
+        );
+        assert!(
+            repository
+                .mark_outbox_event_published(event_id, new_token)
+                .await
+                .expect("current lease should acknowledge")
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]
