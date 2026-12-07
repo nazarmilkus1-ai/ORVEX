@@ -100,15 +100,14 @@ impl ConnectionState {
                 | (Online, Reconnecting | Offline | Error | Stale)
                 | (Error, Reconnecting | Offline)
                 | (Stale, Online | Reconnecting | Offline | Error)
+        ) || matches!(
+            (self, next),
+            (Offline, Offline)
+                | (Reconnecting, Reconnecting)
+                | (Online, Online)
+                | (Error, Error)
+                | (Stale, Stale)
         )
-            || matches!(
-                (self, next),
-                (Offline, Offline)
-                    | (Reconnecting, Reconnecting)
-                    | (Online, Online)
-                    | (Error, Error)
-                    | (Stale, Stale)
-            )
     }
 }
 
