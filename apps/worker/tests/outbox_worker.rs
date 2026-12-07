@@ -166,3 +166,41 @@ async fn worker_stops_publishing_after_lease_is_reclaimed(pool: PgPool) {
     .expect("event should remain in outbox");
     assert!(published_at.is_none());
 }
+
+#[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+async fn worker_schedules_retry_when_delivery_times_out(pool: PgPool) {
+    let repository = PostgresServerRepository::new(pool.clone());
+    let event_id = enqueue_event(&repository).await;
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    let worker = OutboxWorker::new(
+        repository,
+        BlockingPublisher {
+            started: started.clone(),
+        },
+        "timeout-worker".to_owned(),
+        1,
+        30,
+    )
+    .expect("worker configuration should be valid")
+    .with_delivery_timeout(std::time::Duration::from_millis(50))
+    .expect("test timeout should be valid");
+
+    let report = worker.process_batch().await.expect("batch should process");
+
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.published, 0);
+    assert_eq!(report.retried, 1);
+    assert_eq!(report.lease_lost, 0);
+
+    let last_error = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT last_error FROM outbox_events WHERE id = $1",
+    )
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("timeout diagnostic should be stored");
+    assert_eq!(
+        last_error.as_deref(),
+        Some("delivery exceeded the five-minute safety timeout")
+    );
+}
