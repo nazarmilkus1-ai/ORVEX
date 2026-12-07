@@ -1,9 +1,9 @@
 //! Reliable processing loop for ORVEX transactional outbox events.
 
 use async_trait::async_trait;
-use std::time::Duration;
-use tokio::time::{interval, sleep, MissedTickBehavior};
 use orvex_infrastructure_postgres::{OutboxMessage, PostgresServerRepository};
+use std::time::Duration;
+use tokio::time::{MissedTickBehavior, interval, sleep};
 
 /// Publishes one event to its configured destination.
 #[async_trait]
@@ -112,9 +112,7 @@ where
                 .lock_token
                 .ok_or(WorkerRepositoryError::InvalidLease)?;
 
-            let publish_attempt = self
-                .publish_with_lease_renewal(&event, lease_token)
-                .await?;
+            let publish_attempt = self.publish_with_lease_renewal(&event, lease_token).await?;
 
             let publish_result = match publish_attempt {
                 PublishAttempt::Completed(result) => result,
