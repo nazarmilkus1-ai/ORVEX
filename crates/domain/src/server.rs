@@ -13,6 +13,11 @@ pub struct ServerName(String);
 
 impl ServerName {
     /// Creates a server name after trimming surrounding whitespace.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the normalized name is empty, too long, or contains
+    /// control characters.
     pub fn new(value: impl Into<String>) -> Result<Self, ServerNameError> {
         let value = value.into();
         let normalized = value.trim();
@@ -33,6 +38,7 @@ impl ServerName {
     }
 
     /// Returns the normalized name.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -83,6 +89,7 @@ impl ConnectionState {
     /// Returns whether a transition to `next` is valid.
     ///
     /// Reaching `Online` from `Error` requires a reconnecting handshake first.
+    #[must_use]
     pub const fn can_transition_to(self, next: Self) -> bool {
         use ConnectionState::{Error, Offline, Online, Reconnecting, Stale};
 
@@ -93,7 +100,15 @@ impl ConnectionState {
                 | (Online, Reconnecting | Offline | Error | Stale)
                 | (Error, Reconnecting | Offline)
                 | (Stale, Online | Reconnecting | Offline | Error)
-        ) || self as u8 == next as u8
+        )
+            || matches!(
+                (self, next),
+                (Offline, Offline)
+                    | (Reconnecting, Reconnecting)
+                    | (Online, Online)
+                    | (Error, Error)
+                    | (Stale, Stale)
+            )
     }
 }
 
@@ -107,6 +122,7 @@ pub struct Server {
 
 impl Server {
     /// Creates a server in the initial offline state.
+    #[must_use]
     pub fn new(id: ServerId, name: ServerName) -> Self {
         Self {
             id,
@@ -115,19 +131,27 @@ impl Server {
         }
     }
 
+    #[must_use]
     pub const fn id(&self) -> ServerId {
         self.id
     }
 
+    #[must_use]
     pub fn name(&self) -> &ServerName {
         &self.name
     }
 
+    #[must_use]
     pub const fn connection_state(&self) -> ConnectionState {
         self.connection_state
     }
 
     /// Changes the connection state if the lifecycle transition is valid.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the requested transition violates the connection
+    /// lifecycle rules.
     pub fn transition_connection(
         &mut self,
         next: ConnectionState,
