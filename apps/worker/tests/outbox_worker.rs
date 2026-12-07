@@ -201,6 +201,6 @@ async fn worker_schedules_retry_when_delivery_times_out(pool: PgPool) {
     .expect("timeout diagnostic should be stored");
     assert_eq!(
         last_error.as_deref(),
-        Some("delivery exceeded the five-minute safety timeout")
+        Some("delivery exceeded its configured timeout")
     );
 }
