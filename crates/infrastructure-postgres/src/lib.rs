@@ -57,12 +57,8 @@ impl PostgresServerRepository {
             return Err(RepositoryError::Unavailable);
         }
 
-        let mut server = Server::new(
-            AccountId(row.account_id),
-            ServerId(row.id),
-            name,
-        )
-        .with_version(row.version);
+        let mut server = Server::new(AccountId(row.account_id), ServerId(row.id), name)
+            .with_version(row.version);
 
         let state = match row.connection_state.as_str() {
             "offline" => ConnectionState::Offline,
@@ -141,7 +137,8 @@ impl ServerRepository for PostgresServerRepository {
         server_id: ServerId,
     ) -> Result<Option<Server>, RepositoryError> {
         let row = sqlx::query_as::<_, ServerRow>(
-            "SELECT id, account_id, name, connection_state, version FROM servers WHERE account_id = $1 AND id = $2",
+            "SELECT id, account_id, name, connection_state, version \
+             FROM servers WHERE account_id = $1 AND id = $2",
         )
         .bind(account_id.0)
         .bind(server_id.0)
@@ -175,7 +172,6 @@ impl ServerRepository for PostgresServerRepository {
         Ok(server.with_version(new_version))
     }
 }
-
 
 #[cfg(test)]
 mod tests {
