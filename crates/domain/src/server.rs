@@ -135,13 +135,45 @@ impl Server {
         }
     }
 
-    /// Restores the persistence version loaded from the repository.
+    /// Restores a server aggregate from validated persistent data.
     ///
     /// The version is an optimistic-concurrency token, not a business setting.
-    #[must_use]
-    pub fn with_version(mut self, version: i64) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the stored version is negative.
+    pub fn restore(
+        account_id: AccountId,
+        id: ServerId,
+        name: ServerName,
+        connection_state: ConnectionState,
+        version: i64,
+    ) -> Result<Self, InvalidServerVersion> {
+        if version < 0 {
+            return Err(InvalidServerVersion);
+        }
+
+        Ok(Self {
+            account_id,
+            id,
+            name,
+            connection_state,
+            version,
+        })
+    }
+
+    /// Returns a copy carrying the next persisted aggregate version.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the supplied version is negative.
+    pub fn with_version(mut self, version: i64) -> Result<Self, InvalidServerVersion> {
+        if version < 0 {
+            return Err(InvalidServerVersion);
+        }
+
         self.version = version;
-        self
+        Ok(self)
     }
 
     #[must_use]
@@ -190,6 +222,18 @@ impl Server {
         Ok(())
     }
 }
+
+/// Rejected negative aggregate version.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InvalidServerVersion;
+
+impl fmt::Display for InvalidServerVersion {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("server version must not be negative")
+    }
+}
+
+impl std::error::Error for InvalidServerVersion {}
 
 /// Rejected connection-state transition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -274,6 +318,42 @@ mod tests {
             })
         );
         assert_eq!(server.connection_state(), ConnectionState::Error);
+    }
+
+    #[test]
+    fn restores_all_connection_states_and_non_negative_version() {
+        for state in [
+            ConnectionState::Offline,
+            ConnectionState::Reconnecting,
+            ConnectionState::Online,
+            ConnectionState::Error,
+            ConnectionState::Stale,
+        ] {
+            let restored = Server::restore(
+                AccountId::new(),
+                ServerId::new(),
+                ServerName::new("Restored").expect("valid test name"),
+                state,
+                7,
+            )
+            .expect("valid persisted server");
+
+            assert_eq!(restored.connection_state(), state);
+            assert_eq!(restored.version(), 7);
+        }
+    }
+
+    #[test]
+    fn rejects_negative_persisted_version() {
+        let result = Server::restore(
+            AccountId::new(),
+            ServerId::new(),
+            ServerName::new("Invalid").expect("valid test name"),
+            ConnectionState::Online,
+            -1,
+        );
+
+        assert_eq!(result, Err(InvalidServerVersion));
     }
 
     #[test]
