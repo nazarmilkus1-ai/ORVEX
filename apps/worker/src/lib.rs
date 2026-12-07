@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use std::time::Duration;
+use tokio::time::{interval, sleep, MissedTickBehavior};
 use orvex_infrastructure_postgres::{OutboxMessage, PostgresServerRepository};
 
 /// Publishes one event to its configured destination.
@@ -109,12 +110,18 @@ where
                 .lock_token
                 .ok_or(WorkerRepositoryError::InvalidLease)?;
 
-            let publish_result = tokio::time::timeout(
-                Duration::from_secs(u64::try_from(self.lease_seconds - 2).unwrap_or(1)),
-                self.publisher.publish(&event),
-            )
-            .await
-            .unwrap_or_else(|_| Err(PublishError::new("delivery timed out before lease expiry")));
+            let publish_attempt = self
+                .publish_with_lease_renewal(&event, lease_token)
+                .await?;
+
+            let publish_result = match publish_attempt {
+                PublishAttempt::Completed(result) => result,
+                PublishAttempt::LeaseLost => {
+                    report.lease_lost += 1;
+                    tracing::warn!(%event_id, "outbox lease lost while publishing; result left unacknowledged");
+                    continue;
+                }
+            };
 
             match publish_result {
                 Ok(()) => {
@@ -122,7 +129,7 @@ where
                         .repository
                         .mark_outbox_event_published(event_id, lease_token)
                         .await
-                        .map_err(orvex_infrastructure_postgres::WorkerRepositoryError::from)?
+                        .map_err(WorkerRepositoryError::from)?
                     {
                         report.published += 1;
                     } else {
@@ -151,6 +158,48 @@ where
 
         Ok(report)
     }
+
+    async fn publish_with_lease_renewal(
+        &self,
+        event: &OutboxMessage,
+        lock_token: uuid::Uuid,
+    ) -> Result<PublishAttempt, WorkerRepositoryError> {
+        let mut renewal = interval(Duration::from_secs(
+            u64::try_from((self.lease_seconds / 3).max(1)).unwrap_or(1),
+        ));
+        renewal.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        renewal.tick().await;
+
+        let delivery_deadline = sleep(Duration::from_secs(300));
+        tokio::pin!(delivery_deadline);
+        let publish = self.publisher.publish(event);
+        tokio::pin!(publish);
+
+        loop {
+            tokio::select! {
+                result = &mut publish => return Ok(PublishAttempt::Completed(result)),
+                _ = renewal.tick() => {
+                    let extended = self.repository
+                        .extend_outbox_lease(event.id, lock_token, self.lease_seconds)
+                        .await
+                        .map_err(WorkerRepositoryError::from)?;
+                    if !extended {
+                        return Ok(PublishAttempt::LeaseLost);
+                    }
+                }
+                () = &mut delivery_deadline => {
+                    return Ok(PublishAttempt::Completed(Err(PublishError::new(
+                        "delivery exceeded the five-minute safety timeout",
+                    ))));
+                }
+            }
+        }
+    }
+}
+
+enum PublishAttempt {
+    Completed(Result<(), PublishError>),
+    LeaseLost,
 }
 
 /// Computes capped exponential backoff from the current delivery attempt.
