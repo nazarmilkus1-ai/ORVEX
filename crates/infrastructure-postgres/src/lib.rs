@@ -299,8 +299,10 @@ mod tests {
             repository.save(account_id, second_copy),
         );
 
-        let successful_writes = usize::from(first_result.is_ok())
-            + usize::from(second_result.is_ok());
+        let successful_writes = [first_result.is_ok(), second_result.is_ok()]
+            .into_iter()
+            .filter(|success| *success)
+            .count();
         assert_eq!(successful_writes, 1);
 
         let failed_result = if first_result.is_err() {
