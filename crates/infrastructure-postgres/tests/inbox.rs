@@ -49,8 +49,8 @@ async fn claims_are_scoped_and_stale_fencing_token_cannot_process(pool: PgPool) 
     let first = repository.claim("audit", "worker-a", 10, 60).await.expect("first claim");
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].attempts, 1);
-    assert!(repository.claim("audit", "worker-b", 10, 60).await
-        .expect("second worker sees no leased event").is_empty());
+    assert_eq!(repository.claim("audit", "worker-b", 10, 60).await
+        .expect("second worker sees no leased event").len(), 0);
 
     let first_token = first[0].lock_token.expect("claim has fencing token");
     assert!(repository.retry("audit", event_id, first_token, 0, "temporary failure")
@@ -66,8 +66,8 @@ async fn claims_are_scoped_and_stale_fencing_token_cannot_process(pool: PgPool) 
         .await.expect("stale token is rejected"));
     assert!(repository.mark_processed("audit", event_id, second_token)
         .await.expect("current lease owner processes event"));
-    assert!(repository.claim("audit", "worker-c", 10, 60).await
-        .expect("processed event is not claimable").is_empty());
+    assert_eq!(repository.claim("audit", "worker-c", 10, 60).await
+        .expect("processed event is not claimable").len(), 0);
 }
 
 #[sqlx::test(migrations = "../migrations")]
