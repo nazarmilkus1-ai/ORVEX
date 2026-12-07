@@ -2,8 +2,6 @@
 
 use async_trait::async_trait;
 use orvex_infrastructure_postgres::{OutboxMessage, PostgresServerRepository};
-use std::time::Duration;
-use uuid::Uuid;
 
 /// Publishes one event to its configured destination.
 #[async_trait]
@@ -92,12 +90,12 @@ where
     /// # Errors
     ///
     /// Returns an error when PostgreSQL cannot claim, acknowledge, or reschedule events.
-    pub async fn process_batch(&self) -> Result<BatchReport, orvex_infrastructure_postgres::WorkerRepositoryError> {
+    pub async fn process_batch(&self) -> Result<BatchReport, WorkerRepositoryError> {
         let events = self
             .repository
             .claim_outbox_events(&self.worker_id, self.batch_size, self.lease_seconds)
             .await
-            .map_err(orvex_infrastructure_postgres::WorkerRepositoryError::from)?;
+            .map_err(WorkerRepositoryError::from)?;
 
         let mut report = BatchReport {
             claimed: events.len(),
@@ -108,7 +106,7 @@ where
             let event_id = event.id;
             let lease_token = event
                 .lock_token
-                .ok_or(orvex_infrastructure_postgres::WorkerRepositoryError::InvalidLease)?;
+                .ok_or(WorkerRepositoryError::InvalidLease)?;
 
             match self.publisher.publish(&event).await {
                 Ok(()) => {
@@ -152,8 +150,8 @@ where
 pub const fn retry_delay_seconds(attempts: i32) -> i64 {
     let exponent = if attempts < 1 {
         0
-    } else if attempts > 10 {
-        10
+    } else if attempts > 12 {
+        12
     } else {
         attempts as u32
     };
@@ -202,7 +200,7 @@ mod tests {
 
     #[test]
     fn retry_delay_never_exceeds_one_hour() {
-        assert_eq!(retry_delay_seconds(100), 1_024);
+        assert_eq!(retry_delay_seconds(100), 3_600);
     }
 
     #[test]
