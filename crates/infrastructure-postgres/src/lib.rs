@@ -112,6 +112,10 @@ impl ServerRepository for PostgresServerRepository {
         account_id: AccountId,
         server: Server,
     ) -> Result<(), RepositoryError> {
+        if server.account_id() != account_id {
+            return Err(RepositoryError::Conflict);
+        }
+
         let result = sqlx::query(
             "INSERT INTO servers (id, account_id, name, connection_state) VALUES ($1, $2, $3, $4)",
         )
@@ -150,6 +154,10 @@ impl ServerRepository for PostgresServerRepository {
     }
 
     async fn save(&self, account_id: AccountId, server: Server) -> Result<Server, RepositoryError> {
+        if server.account_id() != account_id {
+            return Err(RepositoryError::Conflict);
+        }
+
         let new_version = sqlx::query_scalar::<_, i64>(
             "UPDATE servers
              SET name = $3,
@@ -214,6 +222,18 @@ mod tests {
             .await
             .expect("repository should be available");
         assert!(hidden.is_none());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn rejects_insert_for_another_account(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool);
+        let owner = AccountId::new();
+        let different_account = AccountId::new();
+        let server = test_server(owner);
+
+        let result = repository.insert(different_account, server).await;
+
+        assert_eq!(result, Err(RepositoryError::Conflict));
     }
 
     #[sqlx::test(migrations = "./migrations")]
