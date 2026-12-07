@@ -1,0 +1,241 @@
+//! Server aggregate and connection lifecycle rules.
+
+use std::fmt;
+
+use crate::ServerId;
+
+/// Maximum length of a server display name, measured in Unicode scalar values.
+pub const MAX_SERVER_NAME_LENGTH: usize = 64;
+
+/// A validated display name for a connected Minecraft server.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct ServerName(String);
+
+impl ServerName {
+    /// Creates a server name after trimming surrounding whitespace.
+    pub fn new(value: impl Into<String>) -> Result<Self, ServerNameError> {
+        let value = value.into();
+        let normalized = value.trim();
+
+        if normalized.is_empty() {
+            return Err(ServerNameError::Empty);
+        }
+
+        if normalized.chars().count() > MAX_SERVER_NAME_LENGTH {
+            return Err(ServerNameError::TooLong);
+        }
+
+        if normalized.chars().any(char::is_control) {
+            return Err(ServerNameError::ContainsControlCharacters);
+        }
+
+        Ok(Self(normalized.to_owned()))
+    }
+
+    /// Returns the normalized name.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ServerName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// Validation error for a server display name.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ServerNameError {
+    Empty,
+    TooLong,
+    ContainsControlCharacters,
+}
+
+impl fmt::Display for ServerNameError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => formatter.write_str("server name must not be empty"),
+            Self::TooLong => write!(
+                formatter,
+                "server name must not exceed {MAX_SERVER_NAME_LENGTH} characters"
+            ),
+            Self::ContainsControlCharacters => {
+                formatter.write_str("server name must not contain control characters")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ServerNameError {}
+
+/// Connection state reported or derived by the ORVEX platform.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConnectionState {
+    Offline,
+    Reconnecting,
+    Online,
+    Error,
+    Stale,
+}
+
+impl ConnectionState {
+    /// Returns whether a transition to `next` is valid.
+    ///
+    /// Reaching `Online` from `Error` requires a reconnecting handshake first.
+    pub const fn can_transition_to(self, next: Self) -> bool {
+        use ConnectionState::{Error, Offline, Online, Reconnecting, Stale};
+
+        matches!(
+            (self, next),
+            (Offline, Reconnecting | Online | Error)
+                | (Reconnecting, Online | Offline | Error | Stale)
+                | (Online, Reconnecting | Offline | Error | Stale)
+                | (Error, Reconnecting | Offline)
+                | (Stale, Online | Reconnecting | Offline | Error)
+        ) || self as u8 == next as u8
+    }
+}
+
+/// A connected Minecraft server tracked by an ORVEX account.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Server {
+    id: ServerId,
+    name: ServerName,
+    connection_state: ConnectionState,
+}
+
+impl Server {
+    /// Creates a server in the initial offline state.
+    pub fn new(id: ServerId, name: ServerName) -> Self {
+        Self {
+            id,
+            name,
+            connection_state: ConnectionState::Offline,
+        }
+    }
+
+    pub const fn id(&self) -> ServerId {
+        self.id
+    }
+
+    pub fn name(&self) -> &ServerName {
+        &self.name
+    }
+
+    pub const fn connection_state(&self) -> ConnectionState {
+        self.connection_state
+    }
+
+    /// Changes the connection state if the lifecycle transition is valid.
+    pub fn transition_connection(
+        &mut self,
+        next: ConnectionState,
+    ) -> Result<(), InvalidConnectionTransition> {
+        if !self.connection_state.can_transition_to(next) {
+            return Err(InvalidConnectionTransition {
+                from: self.connection_state,
+                to: next,
+            });
+        }
+
+        self.connection_state = next;
+        Ok(())
+    }
+}
+
+/// Rejected connection-state transition.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InvalidConnectionTransition {
+    pub from: ConnectionState,
+    pub to: ConnectionState,
+}
+
+impl fmt::Display for InvalidConnectionTransition {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "invalid server connection transition: {:?} -> {:?}",
+            self.from, self.to
+        )
+    }
+}
+
+impl std::error::Error for InvalidConnectionTransition {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server() -> Server {
+        Server::new(
+            ServerId::new(),
+            ServerName::new("  Survival  ").expect("valid test name"),
+        )
+    }
+
+    #[test]
+    fn server_name_is_trimmed() {
+        let name = ServerName::new("  Survival  ").expect("valid test name");
+
+        assert_eq!(name.as_str(), "Survival");
+    }
+
+    #[test]
+    fn server_name_rejects_invalid_values() {
+        assert_eq!(ServerName::new("  "), Err(ServerNameError::Empty));
+        assert_eq!(
+            ServerName::new("line\nbreak"),
+            Err(ServerNameError::ContainsControlCharacters)
+        );
+        assert_eq!(
+            ServerName::new("x".repeat(MAX_SERVER_NAME_LENGTH + 1)),
+            Err(ServerNameError::TooLong)
+        );
+    }
+
+    #[test]
+    fn server_starts_offline_and_can_connect() {
+        let mut server = server();
+
+        assert_eq!(server.connection_state(), ConnectionState::Offline);
+        server
+            .transition_connection(ConnectionState::Reconnecting)
+            .expect("offline server can reconnect");
+        server
+            .transition_connection(ConnectionState::Online)
+            .expect("reconnecting server can become online");
+
+        assert_eq!(server.connection_state(), ConnectionState::Online);
+    }
+
+    #[test]
+    fn error_state_requires_reconnecting_before_online() {
+        let mut server = server();
+        server
+            .transition_connection(ConnectionState::Error)
+            .expect("offline server can enter error state");
+
+        let result = server.transition_connection(ConnectionState::Online);
+
+        assert_eq!(
+            result,
+            Err(InvalidConnectionTransition {
+                from: ConnectionState::Error,
+                to: ConnectionState::Online,
+            })
+        );
+        assert_eq!(server.connection_state(), ConnectionState::Error);
+    }
+
+    #[test]
+    fn repeated_state_is_idempotent() {
+        let mut server = server();
+
+        assert_eq!(
+            server.transition_connection(ConnectionState::Offline),
+            Ok(())
+        );
+        assert_eq!(server.connection_state(), ConnectionState::Offline);
+    }
+}
