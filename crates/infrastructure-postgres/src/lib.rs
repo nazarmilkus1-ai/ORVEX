@@ -270,6 +270,60 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    async fn concurrent_updates_allow_only_one_writer(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool);
+        let account_id = AccountId::new();
+        let server = test_server(account_id);
+
+        repository
+            .insert(account_id, server.clone())
+            .await
+            .expect("server should be inserted");
+
+        let mut first_copy = repository
+            .find_by_id(account_id, server.id())
+            .await
+            .expect("repository should be available")
+            .expect("server should exist");
+        let mut second_copy = first_copy.clone();
+
+        first_copy
+            .transition_connection(ConnectionState::Reconnecting)
+            .expect("offline server can reconnect");
+        second_copy
+            .transition_connection(ConnectionState::Error)
+            .expect("offline server can enter error");
+
+        let (first_result, second_result) = tokio::join!(
+            repository.save(account_id, first_copy),
+            repository.save(account_id, second_copy),
+        );
+
+        let successful_writes = usize::from(first_result.is_ok())
+            + usize::from(second_result.is_ok());
+        assert_eq!(successful_writes, 1);
+
+        let failed_result = if first_result.is_err() {
+            first_result
+        } else {
+            second_result
+        };
+        assert_eq!(failed_result, Err(RepositoryError::Conflict));
+
+        let persisted = repository
+            .find_by_id(account_id, server.id())
+            .await
+            .expect("repository should be available")
+            .expect("server should still exist");
+
+        assert_eq!(persisted.version(), 1);
+        assert!(matches!(
+            persisted.connection_state(),
+            ConnectionState::Reconnecting | ConnectionState::Error
+        ));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
     async fn rejects_stale_aggregate_versions(pool: PgPool) {
         let repository = PostgresServerRepository::new(pool);
         let account_id = AccountId::new();
