@@ -492,7 +492,7 @@ mod tests {
                 serde_json::json!({"state": "reconnecting"}),
             )
             .await;
-        assert_eq!(result, Err(RepositoryError::Conflict));
+        assert!(matches!(result, Err(RepositoryError::Conflict)));
 
         let unchanged = repository
             .find_by_id(account_id, server.id())
