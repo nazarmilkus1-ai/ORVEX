@@ -294,6 +294,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn repository_rejects_insert_under_another_account() {
+        let repository = InMemoryServerRepository::default();
+        let owner = AccountId::new();
+        let different_account = AccountId::new();
+        let server = Server::new(
+            owner,
+            ServerId::new(),
+            ServerName::new("Private server").expect("valid test name"),
+        );
+
+        let result = repository.insert(different_account, server).await;
+
+        assert_eq!(result, Err(RepositoryError::Conflict));
+    }
+
+    #[tokio::test]
     async fn stale_server_version_is_rejected() {
         let repository = InMemoryServerRepository::default();
         let account_id = AccountId::new();
