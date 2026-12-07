@@ -226,7 +226,9 @@ mod tests {
                 .version()
                 .checked_add(1)
                 .ok_or(RepositoryError::Unavailable)?;
-            let persisted = server.with_version(next_version);
+            let persisted = server
+                .with_version(next_version)
+                .map_err(|_| RepositoryError::Unavailable)?;
             servers.insert(key, persisted.clone());
 
             Ok(persisted)
