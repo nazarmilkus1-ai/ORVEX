@@ -13,3 +13,9 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-r
 uuid = "1"
 chrono = { version = "0.4", features = ["serde"] }
 serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true
