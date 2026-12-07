@@ -184,7 +184,11 @@ impl PostgresServerRepository {
             return Err(RepositoryError::Conflict);
         }
 
-        let mut transaction = self.pool.begin().await.map_err(|_| RepositoryError::Unavailable)?;
+        let mut transaction = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| RepositoryError::Unavailable)?;
         let messages = sqlx::query_as::<_, OutboxMessage>(
             "WITH candidates AS (
                 SELECT id
@@ -214,7 +218,10 @@ impl PostgresServerRepository {
         .await
         .map_err(|_| RepositoryError::Unavailable)?;
 
-        transaction.commit().await.map_err(|_| RepositoryError::Unavailable)?;
+        transaction
+            .commit()
+            .await
+            .map_err(|_| RepositoryError::Unavailable)?;
         Ok(messages)
     }
 
@@ -563,10 +570,10 @@ mod tests {
         sqlx::query(
             "UPDATE outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1",
         )
-            .bind(event_id)
-            .execute(&pool)
-            .await
-            .expect("test should expire the first lease");
+        .bind(event_id)
+        .execute(&pool)
+        .await
+        .expect("test should expire the first lease");
 
         let new_claim = repository
             .claim_outbox_events("same-worker", 1, 60)
@@ -770,7 +777,8 @@ mod tests {
                             .expect("offline can enter error");
                     }
                     ConnectionState::Stale => {
-                        server.transition_connection(ConnectionState::Reconnecting)
+                        server
+                            .transition_connection(ConnectionState::Reconnecting)
                             .expect("offline can reconnect");
                         server
                             .transition_connection(ConnectionState::Stale)
