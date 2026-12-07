@@ -233,7 +233,10 @@ async fn replacement_worker_recovers_event_after_previous_worker_stops(pool: PgP
     )
     .expect("replacement worker configuration should be valid");
 
-    let report = worker.process_batch().await.expect("replacement should process event");
+    let report = worker
+        .process_batch()
+        .await
+        .expect("replacement should process event");
 
     assert_eq!(report.claimed, 1);
     assert_eq!(report.published, 1);
