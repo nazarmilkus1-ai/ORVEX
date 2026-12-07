@@ -3,9 +3,8 @@
 use async_trait::async_trait;
 use orvex_application::{RepositoryError, ServerRepository};
 use orvex_domain::{AccountId, ConnectionState, Server, ServerId, ServerName};
-use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
+use sqlx::{FromRow, PgPool, postgres::PgPoolOptions};
 use uuid::Uuid;
-
 
 /// A durable event waiting to be delivered to an external consumer.
 #[derive(Clone, Debug, PartialEq, FromRow)]
@@ -86,7 +85,11 @@ impl PostgresServerRepository {
         }
 
         let server_id = server.id().0;
-        let mut transaction = self.pool.begin().await.map_err(|_| RepositoryError::Unavailable)?;
+        let mut transaction = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| RepositoryError::Unavailable)?;
         let new_version = sqlx::query_scalar::<_, i64>(
             "UPDATE servers
              SET name = $3,
@@ -129,7 +132,10 @@ impl PostgresServerRepository {
             Err(_) => return Err(RepositoryError::Unavailable),
         }
 
-        transaction.commit().await.map_err(|_| RepositoryError::Unavailable)?;
+        transaction
+            .commit()
+            .await
+            .map_err(|_| RepositoryError::Unavailable)?;
         Ok(persisted)
     }
 
@@ -269,9 +275,7 @@ impl PostgresServerRepository {
         retry_after_seconds: i64,
         error: &str,
     ) -> Result<bool, RepositoryError> {
-        if !(0..=86_400).contains(&retry_after_seconds)
-            || error.len() > 2_000
-        {
+        if !(0..=86_400).contains(&retry_after_seconds) || error.len() > 2_000 {
             return Err(RepositoryError::Conflict);
         }
 
@@ -331,11 +335,7 @@ impl PostgresServerRepository {
 
 #[async_trait]
 impl ServerRepository for PostgresServerRepository {
-    async fn insert(
-        &self,
-        account_id: AccountId,
-        server: Server,
-    ) -> Result<(), RepositoryError> {
+    async fn insert(&self, account_id: AccountId, server: Server) -> Result<(), RepositoryError> {
         if server.account_id() != account_id || server.version() != 0 {
             return Err(RepositoryError::Conflict);
         }
@@ -460,7 +460,12 @@ mod tests {
 
         assert!(
             repository
-                .retry_outbox_event(event_id, first_claim[0].lock_token.expect("claim has token"), 0, "temporary delivery error")
+                .retry_outbox_event(
+                    event_id,
+                    first_claim[0].lock_token.expect("claim has token"),
+                    0,
+                    "temporary delivery error",
+                )
                 .await
                 .expect("worker should release failed event")
         );
@@ -474,7 +479,10 @@ mod tests {
 
         assert!(
             repository
-                .mark_outbox_event_published(event_id, retry_claim[0].lock_token.expect("claim has token"))
+                .mark_outbox_event_published(
+                    event_id,
+                    retry_claim[0].lock_token.expect("claim has token"),
+                )
                 .await
                 .expect("lease owner should acknowledge delivery")
         );
@@ -507,10 +515,12 @@ mod tests {
         let token = claim[0].lock_token.expect("claim has token");
         let original_deadline = claim[0].locked_until.expect("claim has deadline");
 
-        assert!(repository
-            .extend_outbox_lease(event_id, token, 120)
-            .await
-            .expect("current lease should be extendable"));
+        assert!(
+            repository
+                .extend_outbox_lease(event_id, token, 120)
+                .await
+                .expect("current lease should be extendable")
+        );
 
         let extended_deadline = sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
             "SELECT locked_until FROM outbox_events WHERE id = $1",
@@ -521,10 +531,12 @@ mod tests {
         .expect("extended deadline should be readable");
         assert!(extended_deadline > original_deadline);
 
-        assert!(!repository
-            .extend_outbox_lease(event_id, Uuid::new_v4(), 120)
-            .await
-            .expect("stale token should be rejected"));
+        assert!(
+            !repository
+                .extend_outbox_lease(event_id, Uuid::new_v4(), 120)
+                .await
+                .expect("stale token should be rejected")
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -548,7 +560,9 @@ mod tests {
             .expect("first claim should succeed");
         let old_token = old_claim[0].lock_token.expect("claim has token");
 
-        sqlx::query("UPDATE outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1")
+        sqlx::query(
+            "UPDATE outbox_events SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1",
+        )
             .bind(event_id)
             .execute(&pool)
             .await
@@ -677,7 +691,12 @@ mod tests {
 
         assert!(
             repository
-                .enqueue_outbox_event(event_id, aggregate_id, "server.state.changed", payload.clone())
+                .enqueue_outbox_event(
+                    event_id,
+                    aggregate_id,
+                    "server.state.changed",
+                    payload.clone(),
+                )
                 .await
                 .expect("first insert should succeed")
         );
@@ -736,21 +755,25 @@ mod tests {
             if state != ConnectionState::Offline {
                 match state {
                     ConnectionState::Reconnecting => {
-                        server.transition_connection(ConnectionState::Reconnecting)
+                        server
+                            .transition_connection(ConnectionState::Reconnecting)
                             .expect("offline can reconnect");
                     }
                     ConnectionState::Online => {
-                        server.transition_connection(ConnectionState::Online)
+                        server
+                            .transition_connection(ConnectionState::Online)
                             .expect("offline can become online");
                     }
                     ConnectionState::Error => {
-                        server.transition_connection(ConnectionState::Error)
+                        server
+                            .transition_connection(ConnectionState::Error)
                             .expect("offline can enter error");
                     }
                     ConnectionState::Stale => {
                         server.transition_connection(ConnectionState::Reconnecting)
                             .expect("offline can reconnect");
-                        server.transition_connection(ConnectionState::Stale)
+                        server
+                            .transition_connection(ConnectionState::Stale)
                             .expect("reconnecting can become stale");
                     }
                     ConnectionState::Offline => {}
