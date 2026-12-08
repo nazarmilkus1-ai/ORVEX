@@ -1195,6 +1195,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::too_many_lines)]
     async fn password_reset_token_is_single_use_and_revokes_refresh_sessions() {
         let Some(pool) = test_pool().await else {
             return;
@@ -1203,7 +1204,7 @@ mod tests {
         let account_id = Uuid::new_v4();
         let session_id = Uuid::new_v4();
         let reset_token_id = Uuid::new_v4();
-        let email = format!("reset-{}@example.com", user_id);
+        let email = format!("reset-{user_id}@example.com");
         let reset_token = Uuid::new_v4().simple().to_string();
         let old_password_hash =
             hash_password("old-password-long").expect("test password should be hashed");
