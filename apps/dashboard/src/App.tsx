@@ -414,6 +414,15 @@ type MemberAuditEvent = {
   reason: string;
   created_at: string;
 };
+type AccountAuditEvent = {
+  id: string;
+  actor_display_name: string;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+};
 
 function DashboardHome({ session, onLogout, onSessionUpdate }: { session: SessionData; onLogout: () => void; onSessionUpdate: (session: SessionData) => void }) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
@@ -426,6 +435,9 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [memberAudit, setMemberAudit] = useState<MemberAuditEvent[]>([]);
   const [auditHasMore, setAuditHasMore] = useState(false);
   const [auditBusy, setAuditBusy] = useState(false);
+  const [accountAudit, setAccountAudit] = useState<AccountAuditEvent[]>([]);
+  const [accountAuditHasMore, setAccountAuditHasMore] = useState(false);
+  const [accountAuditBusy, setAccountAuditBusy] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("");
@@ -460,6 +472,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       canManageUsers ? protectedRequest<InvitationData[]>("/api/v1/account/invitations", session) : Promise.resolve([]),
       canReadRoles ? protectedRequest<PermissionData[]>("/api/v1/account/permissions", session) : Promise.resolve([]),
       canReadAudit ? protectedRequest<MemberAuditEvent[]>("/api/v1/account/audit/member-events?limit=50", session) : Promise.resolve([]),
+      canReadAudit ? protectedRequest<AccountAuditEvent[]>("/api/v1/account/audit/events?limit=50", session) : Promise.resolve([]),
     ]);
     setProfile(results[0]);
     setDisplayName(results[0].display_name);
@@ -469,6 +482,8 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     setPermissionCatalog(results[4]);
     setMemberAudit(results[5]);
     setAuditHasMore(results[5].length === 50);
+    setAccountAudit(results[6]);
+    setAccountAuditHasMore(results[6].length === 50);
   }
 
   useEffect(() => {
@@ -611,6 +626,24 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     }
   }
 
+  async function loadOlderAccountAudit() {
+    const last = accountAudit[accountAudit.length - 1];
+    if (!last || accountAuditBusy) return;
+    setAccountAuditBusy(true);
+    try {
+      const older = await protectedRequest<AccountAuditEvent[]>(
+        `/api/v1/account/audit/events?limit=50&before=${encodeURIComponent(last.created_at)}&before_id=${encodeURIComponent(last.id)}`,
+        session,
+      );
+      setAccountAudit((current) => [...current, ...older]);
+      setAccountAuditHasMore(older.length === 50);
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося завантажити журнал ролей і дозволів." });
+    } finally {
+      setAccountAuditBusy(false);
+    }
+  }
+
   async function logout() {
     setBusy(true);
     setNotice(null);
@@ -660,6 +693,21 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
             </div>
           </article>)}
         </div>
+      </section>}
+
+      {canReadAudit && <section className="dashboard-section">
+        <div className="section-heading"><h3>Журнал ролей і дозволів</h3><span>{accountAudit.length} записів</span></div>
+        {accountAudit.length === 0 ? <div className="field-hint">Змін ролей і дозволів ще немає.</div> : <div className="audit-list">
+          {accountAudit.map((event) => <article className="audit-row" key={event.id}>
+            <div className="audit-main">
+              <strong>{event.action === "role.created" ? "Створено роль" : event.action === "role.permissions_updated" ? "Оновлено дозволи ролі" : event.action}</strong>
+              <span>{event.actor_display_name} · {event.target_type} {event.target_id ?? ""}</span>
+              <small>{typeof event.details.name === "string" ? event.details.name : Array.isArray(event.details.permissions) ? `Дозволів: ${event.details.permissions.length}` : JSON.stringify(event.details)}</small>
+            </div>
+            <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
+          </article>)}
+        </div>}
+        {accountAuditHasMore && <button type="button" className="secondary-button" onClick={() => void loadOlderAccountAudit()} disabled={accountAuditBusy}>{accountAuditBusy ? "Завантаження…" : "Показати старіші події"}</button>}
       </section>}
 
       {canReadAudit && <section className="dashboard-section">
