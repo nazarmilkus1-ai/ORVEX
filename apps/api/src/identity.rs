@@ -115,8 +115,6 @@ struct TokenResponse {
 #[derive(FromRow)]
 struct LoginRow {
     user_id: Uuid,
-    email: String,
-    display_name: String,
     password_hash: String,
     account_id: Uuid,
     account_name: String,
@@ -342,7 +340,7 @@ async fn login(
 
     let query = if let Some(account_id) = input.account_id {
         sqlx::query_as::<_, LoginRow>(
-            "SELECT u.id AS user_id, u.email, u.display_name, u.password_hash, \
+            "SELECT u.id AS user_id, u.password_hash, \
              a.id AS account_id, a.name AS account_name \
              FROM users u \
              JOIN account_memberships m ON m.user_id = u.id AND m.status = 'active' \
