@@ -1822,6 +1822,7 @@ mod tests {
             "orvex-test",
             "orvex-dashboard",
             vec!["https://dashboard.example.com".to_owned()],
+            Vec::new(),
         );
         let mut origin_headers = HeaderMap::new();
         origin_headers.insert(
@@ -1832,6 +1833,7 @@ mod tests {
         );
         let selection = login(
             State(state.clone()),
+            ConnectInfo("127.0.0.1:12345".parse().expect("test peer should parse")),
             origin_headers.clone(),
             Json(LoginRequest {
                 email: email.clone(),
@@ -1851,6 +1853,7 @@ mod tests {
 
         let selected = login(
             State(state),
+            ConnectInfo("127.0.0.1:12345".parse().expect("test peer should parse")),
             origin_headers,
             Json(LoginRequest {
                 email,
@@ -2050,6 +2053,7 @@ mod tests {
             "orvex-test",
             "orvex-dashboard",
             vec!["https://dashboard.example.com".to_owned()],
+            Vec::new(),
         );
         let response = confirm_password_reset(
             State(state.clone()),
