@@ -26,7 +26,7 @@ impl AppConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
         let database_url = required("ORVEX_DATABASE_URL")?;
         let jwt_secret = required("ORVEX_JWT_SECRET")?;
-        if jwt_secret.as_bytes().len() < 32 {
+        if jwt_secret.len() < 32 {
             return Err(ConfigError(
                 "ORVEX_JWT_SECRET must contain at least 32 bytes".into(),
             ));
