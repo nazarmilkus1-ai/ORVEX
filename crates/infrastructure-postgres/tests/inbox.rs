@@ -507,3 +507,197 @@ async fn server_scoped_dead_letter_adapter_hides_other_servers_and_scopes_replay
         Err(DeadLetterRepositoryError::InvalidInput)
     ));
 }
+
+
+#[sqlx::test(migrations = "./migrations")]
+async fn server_scoped_dead_letter_pagination_uses_stable_timestamp_and_id_cursor(pool: PgPool) {
+    use chrono::{DateTime, Utc};
+    use orvex_application::dead_letters::{DeadLetterCursor, DeadLetterRepository};
+    use orvex_domain::ServerId;
+
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let server_id = ServerId::new();
+    let event_ids = [Uuid::from_u128(10), Uuid::from_u128(20), Uuid::from_u128(30)];
+    let fixed_time: DateTime<Utc> = DateTime::parse_from_rfc3339("2026-12-08T08:00:00Z")
+        .expect("valid timestamp")
+        .with_timezone(&Utc);
+
+    for event_id in event_ids {
+        repository
+            .accept(
+                "audit",
+                event_id,
+                server_id.0,
+                "server.started",
+                serde_json::json!({"id": event_id}),
+            )
+            .await
+            .expect("event accepted");
+        sqlx::query(
+            "UPDATE inbox_events SET dead_lettered_at = $3
+             WHERE consumer_name = $1 AND event_id = $2",
+        )
+        .bind("audit")
+        .bind(event_id)
+        .bind(fixed_time)
+        .execute(&pool)
+        .await
+        .expect("event marked dead-lettered");
+    }
+
+    let first_page = repository
+        .list_for_server(server_id, "audit", 2, None)
+        .await
+        .expect("first page");
+    assert_eq!(
+        first_page.iter().map(|row| row.event_id).collect::<Vec<_>>(),
+        vec![event_ids[2], event_ids[1]]
+    );
+
+    let last = first_page.last().expect("first page has rows");
+    let second_page = repository
+        .list_for_server(
+            server_id,
+            "audit",
+            2,
+            Some(DeadLetterCursor {
+                dead_lettered_at: last.dead_lettered_at,
+                event_id: last.event_id,
+            }),
+        )
+        .await
+        .expect("second page");
+    assert_eq!(second_page.len(), 1);
+    assert_eq!(second_page[0].event_id, event_ids[0]);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn replay_audit_failure_rolls_back_dead_letter_transition(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = Uuid::new_v4();
+    let actor_id = Uuid::new_v4();
+
+    repository
+        .accept(
+            "audit",
+            event_id,
+            Uuid::new_v4(),
+            "server.started",
+            serde_json::json!({"name": "rollback"}),
+        )
+        .await
+        .expect("event accepted");
+    let claimed = repository
+        .claim("audit", "worker", 1, 30)
+        .await
+        .expect("event claimed");
+    let token = claimed[0].lock_token.expect("lease token");
+    assert!(
+        repository
+            .dead_letter("audit", event_id, token, "test failure")
+            .await
+            .expect("event dead-lettered")
+    );
+
+    sqlx::query(
+        "CREATE FUNCTION reject_dead_letter_replay_audit() RETURNS trigger
+         LANGUAGE plpgsql AS $$
+         BEGIN
+             RAISE EXCEPTION 'forced audit failure';
+         END;
+         $$",
+    )
+    .execute(&pool)
+    .await
+    .expect("failure trigger function created");
+    sqlx::query(
+        "CREATE TRIGGER reject_dead_letter_replay_audit
+         BEFORE INSERT ON inbox_dead_letter_replays
+         FOR EACH ROW EXECUTE FUNCTION reject_dead_letter_replay_audit()",
+    )
+    .execute(&pool)
+    .await
+    .expect("failure trigger created");
+
+    assert!(
+        repository
+            .replay_dead_letter("audit", event_id, actor_id, "approved")
+            .await
+            .is_err()
+    );
+
+    let state = sqlx::query_as::<_, (Option<chrono::DateTime<chrono::Utc>>, i32)>(
+        "SELECT dead_lettered_at, attempts FROM inbox_events
+         WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("audit")
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("event state remains available");
+    assert!(state.0.is_some(), "dead-letter transition must roll back");
+    assert_eq!(state.1, 1, "attempt count must roll back");
+
+    let audit_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM inbox_dead_letter_replays
+         WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("audit")
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("audit table remains queryable");
+    assert_eq!(audit_count, 0);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn concurrent_replay_of_same_dead_letter_records_exactly_one_audit(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = Uuid::new_v4();
+    let actor_a = Uuid::new_v4();
+    let actor_b = Uuid::new_v4();
+
+    repository
+        .accept(
+            "audit",
+            event_id,
+            Uuid::new_v4(),
+            "server.started",
+            serde_json::json!({"name": "concurrent-replay"}),
+        )
+        .await
+        .expect("event accepted");
+    let claimed = repository
+        .claim("audit", "worker", 1, 30)
+        .await
+        .expect("event claimed");
+    let token = claimed[0].lock_token.expect("lease token");
+    assert!(
+        repository
+            .dead_letter("audit", event_id, token, "test failure")
+            .await
+            .expect("event dead-lettered")
+    );
+
+    let first_repository = repository.clone();
+    let second_repository = repository.clone();
+    let (first, second) = tokio::join!(
+        first_repository.replay_dead_letter("audit", event_id, actor_a, "review A"),
+        second_repository.replay_dead_letter("audit", event_id, actor_b, "review B"),
+    );
+
+    let first = first.expect("first replay request completed");
+    let second = second.expect("second replay request completed");
+    assert_ne!(first, second, "exactly one concurrent replay must win");
+
+    let audit_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM inbox_dead_letter_replays
+         WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("audit")
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("audit records counted");
+    assert_eq!(audit_count, 1);
+}
