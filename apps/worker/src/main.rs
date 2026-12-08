@@ -9,8 +9,7 @@ use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
-    let filter = EnvFilter::try_from_env("ORVEX_LOG")
-        .unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_env("ORVEX_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
     let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
 
     let database_url = required("ORVEX_DATABASE_URL")?;
@@ -31,18 +30,12 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if !(100..=60_000).contains(&poll_ms) {
         return Err("ORVEX_WORKER_POLL_MS must be between 100 and 60000".into());
     }
-    let worker_id = env::var("ORVEX_WORKER_ID")
-        .unwrap_or_else(|_| format!("email-{}", uuid::Uuid::new_v4()));
+    let worker_id =
+        env::var("ORVEX_WORKER_ID").unwrap_or_else(|_| format!("email-{}", uuid::Uuid::new_v4()));
 
     let repository = PostgresServerRepository::connect(&database_url, 5).await?;
-    let publisher = SmtpEmailPublisher::new(
-        &relay,
-        port,
-        &username,
-        &password,
-        &from,
-        &public_base_url,
-    )?;
+    let publisher =
+        SmtpEmailPublisher::new(&relay, port, &username, &password, &from, &public_base_url)?;
     let worker = OutboxWorker::new(repository, publisher, worker_id.clone(), 10, 30)?
         .with_event_types(vec![
             "identity.email_verification_requested".to_owned(),
