@@ -684,7 +684,7 @@ async fn request_email_change(
     .fetch_one(&mut *transaction)
     .await;
     match email_in_use {
-        Ok(true) => return ApiError::conflict("email_already_registered", "This email address is already in use").into_response(),
+        Ok(true) => return email_request_accepted(),
         Ok(false) => {}
         Err(error) => {
             tracing::error!(error = %error, "email change uniqueness check failed");
