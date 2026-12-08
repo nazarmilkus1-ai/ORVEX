@@ -24,8 +24,7 @@ struct AppState {
 
 #[tokio::main]
 async fn main() {
-    let filter = EnvFilter::try_from_env("ORVEX_LOG")
-        .unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_env("ORVEX_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
     let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
 
     if let Err(error) = run().await {
@@ -54,10 +53,7 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     let state = AppState { database };
     let protected_routes = Router::new()
         .route("/api/v1/me", get(current_identity))
-        .route_layer(middleware::from_fn_with_state(
-            auth_state,
-            authenticate,
-        ));
+        .route_layer(middleware::from_fn_with_state(auth_state, authenticate));
 
     let app = Router::new()
         .route("/health", get(liveness))
@@ -114,9 +110,7 @@ async fn readiness(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn current_identity(
-    axum::Extension(claims): axum::Extension<AuthClaims>,
-) -> Response {
+async fn current_identity(axum::Extension(claims): axum::Extension<AuthClaims>) -> Response {
     if !claims.has_permission("account.read") {
         return auth::forbidden();
     }
