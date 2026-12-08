@@ -1066,6 +1066,10 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
         .is_some_and(|code| code == "23505")
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
     #[test]
     fn account_selection_response_exposes_only_account_choices() {
         let response = AccountSelectionResponse {
@@ -1082,9 +1086,6 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
         assert!(value.get("refresh_token").is_none());
     }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     #[test]
     fn email_validation_rejects_obvious_invalid_values() {
