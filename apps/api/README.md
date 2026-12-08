@@ -149,6 +149,20 @@ Security-relevant identity actions are written to the account audit stream in th
 - Ten recovery codes are generated during enrollment. Only their SHA-256 hashes are stored, and each code is consumed once. Disabling 2FA removes all associated recovery codes.
 - Enabling, disabling, and successful second-factor login are written to the account audit stream.
 
+### Social sign-in and external identities
+
+- `GET /api/v1/auth/oauth/providers` lists only providers configured by the deployment.
+- `GET /api/v1/auth/oauth/{provider}/start` begins an authorization-code flow with PKCE. The provider callback is `GET /api/v1/auth/oauth/{provider}/callback`.
+- OAuth state is random, stored in PostgreSQL only as a SHA-256 hash, bound to a Secure, HttpOnly, SameSite=Lax browser cookie, expires after ten minutes, and is consumed once. The PKCE verifier and OIDC nonce are short-lived server-side state.
+- Google ID tokens are validated against Google JWKS, issuer, audience, expiry and nonce. The userinfo subject and email must match the verified ID token, and the email must be verified.
+- Discord uses the OAuth2 `identify email` scope and retrieves the authenticated user from Discord HTTPS user endpoint. The provider `verified` email flag is required before automatic account creation or email-based linking. The callback issuer is checked.
+- Telegram uses its OpenID Connect authorization flow. The ID token signature is checked against Telegram JWKS, together with issuer, audience, expiry and nonce. Telegram does not provide an email address in this flow, so a Telegram identity must first be linked from an authenticated ORVEX account. After linking, it can be used for sign-in.
+- A verified Google or Discord email matching an existing verified ORVEX email links that provider identity to the existing user. Otherwise, a verified provider email creates a new ORVEX user, account and protected Owner role. The initial account name is based on the provider display name.
+- `GET /api/v1/account/auth-providers` lists linked identities. `POST /api/v1/account/auth-providers/{provider}/link` begins a linking flow for the authenticated user. One identity per provider is allowed per ORVEX user, and a provider identity cannot be linked to two users.
+- The callback issues a two-minute, single-use login ticket in an HttpOnly cookie. `POST /api/v1/auth/oauth/exchange` exchanges it for a session. Users with multiple active account memberships must select the account. Existing TOTP requirements remain enforced before a session is issued.
+- Social signup, sign-in and identity linking are written to the account audit stream. Provider access tokens are not persisted. OAuth state and login tickets are stored hashed or short-lived in PostgreSQL.
+- Configure each provider with a complete set of environment variables: `ORVEX_{GOOGLE|DISCORD|TELEGRAM}_CLIENT_ID`, `ORVEX_{GOOGLE|DISCORD|TELEGRAM}_CLIENT_SECRET` and `ORVEX_{GOOGLE|DISCORD|TELEGRAM}_REDIRECT_URI`. Register the exact callback URL for each provider. `ORVEX_CORS_ALLOWED_ORIGINS` must include the Dashboard origin whenever any social provider is enabled.
+- The `.env.example` values are empty by default. No provider credentials are included in the repository. Social sign-in remains disabled until the deployment configures provider credentials and callback URLs.
 ### Active account sessions
 
 - `GET /api/v1/account/sessions` requires `sessions.read` and returns active, unexpired sessions for the authenticated user and selected account.
