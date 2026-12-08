@@ -308,3 +308,50 @@ button, input { font: inherit; }
 .avatar-choice { width: 42px; height: 42px; border: 2px solid transparent; border-radius: 13px; cursor: pointer; font-size: 12px; }
 .avatar-choice.selected { border-color: var(--green); outline: 2px solid rgba(155,228,189,.24); outline-offset: 2px; }
 .form-stack select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid rgba(181,220,201,.17); border-radius: 10px; color: #edf8f1; background: rgba(3,12,8,.55); }
+
+
+.server-create-form { margin-bottom: 16px; }
+.server-list { display: grid; gap: 12px; }
+.server-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.server-card-heading, .server-actions, .server-metrics {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.server-meta { display: grid; gap: 5px; color: var(--muted); font-size: 0.82rem; }
+.server-state {
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: 0.75rem;
+  background: var(--surface-raised);
+}
+.state-online { color: #34d399; }
+.state-offline, .state-error { color: #fb7185; }
+.state-reconnecting, .state-stale { color: #fbbf24; }
+.server-metrics { justify-content: flex-start; color: var(--text); font-size: 0.85rem; }
+.token-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  margin-bottom: 14px;
+}
+.token-value {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  user-select: all;
+}

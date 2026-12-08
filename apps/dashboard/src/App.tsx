@@ -624,9 +624,43 @@ type ActiveSessionData = {
   is_current: boolean;
 };
 type SocialIdentityData = { provider: string; linked_at: string };
+type ServerStatusData = {
+  online_players?: number;
+  max_players?: number;
+  tps?: number | null;
+  mspt?: number | null;
+  memory_used_bytes?: number | null;
+  memory_max_bytes?: number | null;
+};
+type ServerData = {
+  id: string;
+  name: string;
+  connection_state: "offline" | "reconnecting" | "online" | "error" | "stale";
+  created_at: string;
+  last_seen_at: string | null;
+  agent_version: string | null;
+  paper_version: string | null;
+  minecraft_version: string | null;
+  java_version: string | null;
+  protocol_version: number | null;
+  capabilities: string[] | null;
+  current_status: ServerStatusData | null;
+};
+type PairingInfo = { server_id: string; token: string; expires_at: string };
+type CreatedServerData = {
+  id: string;
+  name: string;
+  connection_state: string;
+  pairing_token: string;
+  pairing_expires_at: string;
+};
+
 
 function DashboardHome({ session, onLogout, onSessionUpdate }: { session: SessionData; onLogout: () => void; onSessionUpdate: (session: SessionData) => void }) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
+  const [servers, setServers] = useState<ServerData[]>([]);
+  const [newServerName, setNewServerName] = useState("");
+  const [pairingInfo, setPairingInfo] = useState<PairingInfo | null>(null);
   const [members, setMembers] = useState<MemberData[]>([]);
   const [roles, setRoles] = useState<RoleData[]>([]);
   const [permissionCatalog, setPermissionCatalog] = useState<PermissionData[]>([]);
@@ -664,6 +698,8 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const canManageRoles = session.permissions.includes("roles.manage");
   const canReadAudit = session.permissions.includes("audit.read");
   const canReadSessions = session.permissions.includes("sessions.read");
+  const canReadServers = session.permissions.includes("servers.read");
+  const canManageServers = session.permissions.includes("servers.manage");
   const canManageSessions = session.permissions.includes("sessions.manage");
 
   useEffect(() => {
@@ -702,6 +738,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       protectedRequest<{ enabled: boolean }>("/api/v1/account/2fa/status", session),
       protectedRequest<SocialIdentityData[]>("/api/v1/account/auth-providers", session),
       fetchAvailableSocialProviders(),
+      canReadServers ? protectedRequest<ServerData[]>("/api/v1/servers", session) : Promise.resolve([]),
     ]);
     setProfile(results[0]);
     setDisplayName(results[0].display_name);
@@ -722,6 +759,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     setTwoFactorEnabled(results[8].enabled);
     setLinkedSocialProviders(results[9]);
     setAvailableSocialProviders(results[10]);
+    setServers(results[11]);
   }
 
   useEffect(() => {
@@ -747,6 +785,62 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       setNotice({ kind: "error", message: error instanceof Error ? error.message : "Операцію не виконано." });
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function createServer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runAction(async () => {
+      const created = await protectedRequest<CreatedServerData>(
+        "/api/v1/servers",
+        session,
+        "POST",
+        { name: newServerName },
+      );
+      setPairingInfo({
+        server_id: created.id,
+        token: created.pairing_token,
+        expires_at: created.pairing_expires_at,
+      });
+      setNewServerName("");
+    }, "Сервер створено. Токен підключення готовий.");
+  }
+
+  async function generatePairingToken(server: ServerData) {
+    await runAction(async () => {
+      const result = await protectedRequest<{ pairing_token: string; expires_at: string }>(
+        `/api/v1/servers/${server.id}/pairing-token`,
+        session,
+        "POST",
+        {},
+      );
+      setPairingInfo({
+        server_id: server.id,
+        token: result.pairing_token,
+        expires_at: result.expires_at,
+      });
+    }, "Новий токен підключення створено.");
+  }
+
+  async function disconnectServer(server: ServerData) {
+    if (!window.confirm(`Відкликати доступ ORVEX для сервера «${server.name}»? Плагін втратить доступ до API.`)) return;
+    await runAction(async () => {
+      await protectedRequest(
+        `/api/v1/servers/${server.id}/agent-credential`,
+        session,
+        "DELETE",
+      );
+      if (pairingInfo?.server_id === server.id) setPairingInfo(null);
+    }, "Доступ сервера відкликано.");
+  }
+
+  async function copyPairingToken() {
+    if (!pairingInfo) return;
+    try {
+      await navigator.clipboard.writeText(pairingInfo.token);
+      setNotice({ kind: "success", message: "Токен скопійовано." });
+    } catch {
+      setNotice({ kind: "error", message: "Не вдалося скопіювати токен. Скопіюй його вручну." });
     }
   }
 
@@ -1002,6 +1096,54 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     <AuthCard title={session.account_name} subtitle="Керування профілем і командою акаунта ORVEX.">
       <NoticeView notice={notice} />
       <section className="dashboard-section">
+        <h3>Підключені сервери</h3>
+        {canManageServers && (
+          <form className="form-stack server-create-form" onSubmit={createServer}>
+            <label>Назва сервера<input value={newServerName} onChange={(event) => setNewServerName(event.target.value)} maxLength={64} placeholder="Survival" required /></label>
+            <button className="primary-button" type="submit" disabled={busy || !newServerName.trim()}>Створити сервер і токен</button>
+          </form>
+        )}
+        {pairingInfo && (
+          <div className="token-panel">
+            <strong>Одноразовий токен підключення</strong>
+            <code className="token-value">{pairingInfo.token}</code>
+            <span>Дійсний до {new Date(pairingInfo.expires_at).toLocaleString(locale)}. Введи його під час налаштування ORVEX-плагіна на Paper-сервері.</span>
+            <button className="secondary-button" type="button" onClick={() => void copyPairingToken()}>Скопіювати токен</button>
+          </div>
+        )}
+        {servers.length === 0 ? (
+          <div className="field-hint">Підключених серверів поки немає.</div>
+        ) : (
+          <div className="server-list">
+            {servers.map((server) => (
+              <article className="server-card" key={server.id}>
+                <div className="server-card-heading">
+                  <strong>{server.name}</strong>
+                  <span className={`server-state state-${server.connection_state}`}>{server.connection_state}</span>
+                </div>
+                <div className="server-meta">
+                  <span>Paper: {server.paper_version ?? "Очікує підключення"}</span>
+                  <span>Minecraft: {server.minecraft_version ?? "Немає даних"}</span>
+                  <span>Плагін: {server.agent_version ?? "Не підключено"}</span>
+                  <span>Останній зв'язок: {server.last_seen_at ? new Date(server.last_seen_at).toLocaleString(locale) : "Ще не було"}</span>
+                </div>
+                {server.current_status && (
+                  <div className="server-metrics">
+                    <span>Гравці: {server.current_status.online_players ?? 0}/{server.current_status.max_players ?? 0}</span>
+                    <span>TPS: {server.current_status.tps == null ? "Немає даних" : server.current_status.tps.toFixed(1)}</span>
+                    <span>MSPT: {server.current_status.mspt == null ? "Немає даних" : server.current_status.mspt.toFixed(1)}</span>
+                  </div>
+                )}
+                {canManageServers && (
+                  <div className="server-actions">
+                    <button className="secondary-button" type="button" disabled={busy} onClick={() => void generatePairingToken(server)}>Новий токен</button>
+                    <button className="secondary-button" type="button" disabled={busy} onClick={() => void disconnectServer(server)}>Відкликати доступ</button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
         <h3>Особистий профіль</h3>
         <div className="profile-preview">
           <div className={`profile-avatar avatar-${avatarKey}`} aria-label="Аватар профілю">
