@@ -20,6 +20,7 @@ Startup validates configuration, connects to PostgreSQL, applies embedded migrat
 
 - `GET /health` and `GET /health/live`: process liveness. These do not depend on PostgreSQL.
 - `GET /health/ready`: readiness. Returns 200 only while PostgreSQL answers a query, otherwise 503.
+- `GET /metrics`: Prometheus text exposition with total HTTP requests, cumulative request duration, and response counts by status class. Restrict this endpoint to the monitoring network at the reverse proxy or firewall.
 - Every HTTP response includes an `x-request-id` header. Request logs include the ID, method, path, status, and elapsed time.
 
 SIGINT and SIGTERM trigger graceful HTTP shutdown and close the database pool.
