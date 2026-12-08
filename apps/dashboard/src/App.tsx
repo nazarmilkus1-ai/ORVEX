@@ -226,10 +226,18 @@ type TokenResponse = {
 };
 
 type SessionData = TokenResponse & { expiresAt: number };
+type AccountChoice = { id: string; name: string };
+type LoginResult = TokenResponse | { status: "account_selection_required"; accounts: AccountChoice[] };
+
+function isAccountSelection(result: LoginResult): result is { status: "account_selection_required"; accounts: AccountChoice[] } {
+  return "status" in result && result.status === "account_selection_required";
+}
 
 function LoginForm({ onLogin }: { onLogin: (session: SessionData) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [accounts, setAccounts] = useState<AccountChoice[]>([]);
+  const [accountId, setAccountId] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -238,9 +246,21 @@ function LoginForm({ onLogin }: { onLogin: (session: SessionData) => void }) {
     setBusy(true);
     setNotice(null);
     try {
-      const result = await apiRequest<TokenResponse>("/login", { email, password });
+      const result = await apiRequest<LoginResult>("/login", {
+        email,
+        password,
+        ...(accountId ? { account_id: accountId } : {}),
+      });
+      if (isAccountSelection(result)) {
+        setAccounts(result.accounts);
+        setAccountId(result.accounts[0]?.id ?? "");
+        setNotice({ kind: "info", message: "Для цього email знайдено кілька акаунтів. Обери потрібний." });
+        return;
+      }
       onLogin({ ...result, expiresAt: Date.now() + result.expires_in * 1000 });
     } catch (error) {
+      setAccounts([]);
+      setAccountId("");
       setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося увійти. Перевір email і пароль." });
     } finally {
       setBusy(false);
@@ -250,10 +270,17 @@ function LoginForm({ onLogin }: { onLogin: (session: SessionData) => void }) {
   return (
     <AuthCard title="Вхід" subtitle="Увійди до свого акаунта ORVEX">
       <form className="form-stack" onSubmit={submit}>
-        <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" maxLength={254} required /></label>
-        <label>Пароль<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>
+        <label>Email<input type="email" value={email} onChange={(event) => { setEmail(event.target.value); setAccounts([]); setAccountId(""); }} autoComplete="username" maxLength={254} required /></label>
+        <label>Пароль<input type="password" value={password} onChange={(event) => { setPassword(event.target.value); setAccounts([]); setAccountId(""); }} autoComplete="current-password" required /></label>
+        {accounts.length > 0 && (
+          <label>Акаунт
+            <select value={accountId} onChange={(event) => setAccountId(event.target.value)} required>
+              {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+            </select>
+          </label>
+        )}
         <NoticeView notice={notice} />
-        <button className="primary-button" type="submit" disabled={busy}>{busy ? "Входимо…" : "Увійти"}</button>
+        <button className="primary-button" type="submit" disabled={busy || (accounts.length > 0 && !accountId)}>{busy ? "Входимо…" : accounts.length > 0 ? "Продовжити" : "Увійти"}</button>
       </form>
       <a className="text-link" href="/auth/forgot-password">Забув пароль?</a>
       <div className="auth-switch">Ще немає акаунта? <a href="/auth/register">Зареєструватися</a></div>
