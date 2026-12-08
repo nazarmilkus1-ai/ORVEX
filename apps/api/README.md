@@ -69,7 +69,7 @@ Email requests are written to the PostgreSQL outbox in the same transaction as t
 
 Verification tokens expire after 24 hours. Password reset tokens expire after one hour. Both are single-use, stored only as SHA-256 hashes, and replaced outstanding tokens are invalidated. Password reset and authenticated password change revoke all refresh sessions for the user. Existing access JWTs remain valid until their 15-minute expiry.
 
-The API creates durable email events. The runnable SMTP worker is `apps/worker`. Configure `ORVEX_DATABASE_URL`, `ORVEX_SMTP_RELAY`, `ORVEX_SMTP_PORT`, `ORVEX_SMTP_USERNAME`, `ORVEX_SMTP_PASSWORD`, `ORVEX_EMAIL_FROM`, and an HTTPS `ORVEX_PUBLIC_BASE_URL` using the worker's `.env.example`. Run the worker with `cargo run -p orvex-worker`. The worker leases outbox events, sends verification and reset emails over SMTP, retries failures with backoff, and acknowledges an event only after successful delivery. The worker claims only these two event types and leaves all other outbox events untouched.
+The API creates durable email events. The runnable SMTP worker is `apps/worker`. Configure `ORVEX_DATABASE_URL`, `ORVEX_SMTP_RELAY`, `ORVEX_SMTP_PORT`, `ORVEX_SMTP_USERNAME`, `ORVEX_SMTP_PASSWORD`, `ORVEX_EMAIL_FROM`, and an HTTPS `ORVEX_PUBLIC_BASE_URL` using the worker's `.env.example`. Run the worker with `cargo run -p orvex-worker`. The worker leases outbox events, sends verification and reset emails over SMTP, retries failures with backoff, and acknowledges an event only after successful delivery. The worker claims only email verification, password reset and account invitation event types and leaves all other outbox events untouched.
 
 Do not expose tokens in logs or analytics. SMTP credentials belong only in deployment secrets.
 
