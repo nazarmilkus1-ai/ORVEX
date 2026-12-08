@@ -25,9 +25,9 @@ const ACCESS_TOKEN_SECONDS: i64 = 15 * 60;
 const REFRESH_TOKEN_DAYS: i64 = 30;
 const REFRESH_COOKIE_NAME: &str = "__Host-orvex_refresh";
 const EMAIL_VERIFICATION_HOURS: i64 = 24;
-const LOGIN_WINDOW_MINUTES: i64 = 15;
-const LOGIN_MAX_FAILURES: i64 = 8;
-const LOGIN_BLOCK_MINUTES: i64 = 15;
+const LOGIN_WINDOW_MINUTES: i32 = 15;
+const LOGIN_MAX_FAILURES: i32 = 8;
+const LOGIN_BLOCK_MINUTES: i32 = 15;
 
 #[derive(Clone)]
 pub struct IdentityState {
@@ -1110,6 +1110,7 @@ async fn logout(State(state): State<IdentityState>, headers: HeaderMap) -> Respo
     attach_refresh_cookie(StatusCode::NO_CONTENT.into_response(), None)
 }
 
+#[allow(clippy::too_many_lines)]
 async fn issue_session(
     state: &IdentityState,
     row: LoginRow,
@@ -1353,7 +1354,7 @@ async fn record_failed_login(pool: &PgPool, email: &str) -> Result<(), sqlx::Err
          ON CONFLICT (email_hash) DO UPDATE SET
              window_started_at = CASE
                  WHEN identity_login_attempt_limits.window_started_at
-                      <= NOW() - ($2 * INTERVAL '1 minute')
+                      <= NOW() - make_interval(mins => $2)
                  THEN NOW()
                  ELSE identity_login_attempt_limits.window_started_at
              END,
@@ -1372,15 +1373,15 @@ async fn record_failed_login(pool: &PgPool, email: &str) -> Result<(), sqlx::Err
                          ELSE identity_login_attempt_limits.failure_count + 1
                      END
                  ) >= $3
-                 THEN NOW() + ($4 * INTERVAL '1 minute')
+                 THEN NOW() + make_interval(mins => $4)
                  ELSE NULL
              END,
              updated_at = NOW()",
     )
     .bind(hash_token(email))
-    .bind(LOGIN_WINDOW_MINUTES as f64)
+    .bind(LOGIN_WINDOW_MINUTES)
     .bind(LOGIN_MAX_FAILURES)
-    .bind(LOGIN_BLOCK_MINUTES as f64)
+    .bind(LOGIN_BLOCK_MINUTES)
     .execute(pool)
     .await?;
     Ok(())
@@ -3056,6 +3057,7 @@ struct RemoveMemberRequest {
     reason: String,
 }
 
+#[allow(clippy::too_many_lines)]
 async fn update_member_status(
     State(state): State<IdentityState>,
     Extension(claims): Extension<AuthClaims>,
