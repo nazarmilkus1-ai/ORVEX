@@ -53,6 +53,7 @@ pub struct OutboxWorker<P> {
     batch_size: i64,
     lease_seconds: i64,
     delivery_timeout: Duration,
+    event_types: Option<Vec<String>>,
 }
 
 impl<P> OutboxWorker<P>
@@ -88,6 +89,7 @@ where
             batch_size,
             lease_seconds,
             delivery_timeout: Duration::from_secs(300),
+            event_types: None,
         })
     }
 
@@ -104,6 +106,25 @@ where
         Ok(self)
     }
 
+    /// Restricts this worker to an explicit allowlist of outbox event types.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the allowlist is empty, too large, duplicated, or contains invalid values.
+    pub fn with_event_types(mut self, event_types: Vec<String>) -> Result<Self, &'static str> {
+        if event_types.is_empty() || event_types.len() > 32 {
+            return Err("event type allowlist must contain between 1 and 32 entries");
+        }
+        let unique = event_types.iter().collect::<std::collections::HashSet<_>>();
+        if unique.len() != event_types.len()
+            || event_types.iter().any(|value| value.trim().is_empty() || value.len() > 128)
+        {
+            return Err("event type allowlist contains invalid or duplicate values");
+        }
+        self.event_types = Some(event_types);
+        Ok(self)
+    }
+
     /// Claims and processes one bounded batch.
     ///
     /// # Errors
@@ -115,11 +136,21 @@ where
         // Claim one event at a time so queued events do not lose their leases
         // while this worker is processing an earlier event in the batch.
         for _ in 0..self.batch_size {
-            let mut events = self
-                .repository
-                .claim_outbox_events(&self.worker_id, 1, self.lease_seconds)
-                .await
-                .map_err(WorkerRepositoryError::from)?;
+            let mut events = if let Some(event_types) = &self.event_types {
+                self.repository
+                    .claim_outbox_events_for_types(
+                        &self.worker_id,
+                        1,
+                        self.lease_seconds,
+                        event_types,
+                    )
+                    .await
+            } else {
+                self.repository
+                    .claim_outbox_events(&self.worker_id, 1, self.lease_seconds)
+                    .await
+            }
+            .map_err(WorkerRepositoryError::from)?;
             let Some(event) = events.pop() else {
                 break;
             };
