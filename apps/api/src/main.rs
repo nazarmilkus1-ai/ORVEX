@@ -8,7 +8,7 @@ use auth::{AuthClaims, AuthState, authenticate};
 use axum::{
     Json, Router,
     extract::State,
-    http::StatusCode,
+    http::{header, HeaderValue, Method, StatusCode},
     middleware,
     response::{IntoResponse, Response},
     routing::get,
@@ -20,6 +20,7 @@ use observability::{MetricsState, prometheus_metrics, request_context};
 use orvex_infrastructure_postgres::PostgresServerRepository;
 use serde::Serialize;
 use std::error::Error;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
@@ -73,6 +74,22 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         ))
         .with_state(identity_state);
 
+    let allowed_origins = config
+        .cors_allowed_origins
+        .iter()
+        .map(|origin| HeaderValue::from_str(origin))
+        .collect::<Result<Vec<_>, _>>()?;
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::list(allowed_origins))
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([header::ACCEPT, header::AUTHORIZATION, header::CONTENT_TYPE]);
+
     let state = AppState { database };
     let metrics = MetricsState::default();
     let protected_routes = Router::new()
@@ -89,6 +106,7 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         .merge(protected_routes)
         .fallback(|| async { ApiError::not_found().into_response() })
         .with_state(state.clone())
+        .layer(cors)
         .layer(middleware::from_fn_with_state(metrics, request_context));
 
     let listener = tokio::net::TcpListener::bind(config.bind_address).await?;
