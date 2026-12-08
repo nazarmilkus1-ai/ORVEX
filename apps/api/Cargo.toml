@@ -5,8 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+argon2 = { version = "0.5", features = ["rand"] }
 axum = "0.8"
 jsonwebtoken = "9"
+sha2 = "0.10"
+chrono = { version = "0.4", features = ["serde"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono"] }
 orvex-infrastructure-postgres = { path = "../../crates/infrastructure-postgres" }
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
