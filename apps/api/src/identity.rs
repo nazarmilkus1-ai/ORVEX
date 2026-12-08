@@ -835,8 +835,15 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
     .fetch_optional(&mut *transaction)
     .await;
 
-    let Ok(Some((session_id, user_id, account_id))) = session else {
-        return attach_refresh_cookie(ApiError::unauthorized().into_response(), None);
+    let (session_id, user_id, account_id) = match session {
+        Ok(Some(session)) => session,
+        Ok(None) => {
+            return attach_refresh_cookie(ApiError::unauthorized().into_response(), None);
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "refresh session lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
     };
 
     let row = sqlx::query_as::<_, LoginRow>(
@@ -1213,7 +1220,6 @@ mod tests {
         assert!(value.get("access_token").is_none());
         assert!(value.get("refresh_token").is_none());
     }
-
 
     #[test]
     fn email_validation_rejects_obvious_invalid_values() {
