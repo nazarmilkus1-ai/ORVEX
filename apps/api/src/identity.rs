@@ -1086,12 +1086,10 @@ mod tests {
 
     async fn test_pool() -> Option<PgPool> {
         let database_url = std::env::var("DATABASE_URL").ok()?;
-        let repository = orvex_infrastructure_postgres::PostgresServerRepository::connect(
-            &database_url,
-            5,
-        )
-        .await
-        .ok()?;
+        let repository =
+            orvex_infrastructure_postgres::PostgresServerRepository::connect(&database_url, 5)
+                .await
+                .ok()?;
         repository.migrate().await.ok()?;
         Some(repository.pool().clone())
     }
@@ -1104,12 +1102,16 @@ mod tests {
         let email = format!("throttle-{}@example.com", Uuid::new_v4());
         let email_hash = hash_token(&email);
 
-        assert!(reserve_email_request(&pool, "password_reset", &email)
-            .await
-            .expect("first request should be accepted"));
-        assert!(!reserve_email_request(&pool, "password_reset", &email)
-            .await
-            .expect("cooldown check should succeed"));
+        assert!(
+            reserve_email_request(&pool, "password_reset", &email)
+                .await
+                .expect("first request should be accepted")
+        );
+        assert!(
+            !reserve_email_request(&pool, "password_reset", &email)
+                .await
+                .expect("cooldown check should succeed")
+        );
 
         for expected_count in 2..=5 {
             sqlx::query(
@@ -1122,9 +1124,11 @@ mod tests {
             .await
             .expect("test should advance the cooldown");
 
-            assert!(reserve_email_request(&pool, "password_reset", &email)
-                .await
-                .expect("request inside daily limit should be accepted"));
+            assert!(
+                reserve_email_request(&pool, "password_reset", &email)
+                    .await
+                    .expect("request inside daily limit should be accepted")
+            );
             let count = sqlx::query_scalar::<_, i32>(
                 "SELECT request_count FROM identity_email_request_limits
                  WHERE action = 'password_reset' AND email_hash = $1",
@@ -1145,9 +1149,11 @@ mod tests {
         .execute(&pool)
         .await
         .expect("test should advance the cooldown");
-        assert!(!reserve_email_request(&pool, "password_reset", &email)
-            .await
-            .expect("daily limit check should succeed"));
+        assert!(
+            !reserve_email_request(&pool, "password_reset", &email)
+                .await
+                .expect("daily limit check should succeed")
+        );
 
         sqlx::query(
             "UPDATE identity_email_request_limits
@@ -1159,9 +1165,11 @@ mod tests {
         .execute(&pool)
         .await
         .expect("test should expire the daily window");
-        assert!(reserve_email_request(&pool, "password_reset", &email)
-            .await
-            .expect("new daily window should accept a request"));
+        assert!(
+            reserve_email_request(&pool, "password_reset", &email)
+                .await
+                .expect("new daily window should accept a request")
+        );
 
         let reset_count = sqlx::query_scalar::<_, i32>(
             "SELECT request_count FROM identity_email_request_limits
@@ -1173,9 +1181,11 @@ mod tests {
         .expect("reset request count should be readable");
         assert_eq!(reset_count, 1);
 
-        assert!(reserve_email_request(&pool, "email_verification", &email)
-            .await
-            .expect("each email action has an independent limit"));
+        assert!(
+            reserve_email_request(&pool, "email_verification", &email)
+                .await
+                .expect("each email action has an independent limit")
+        );
 
         sqlx::query("DELETE FROM identity_email_request_limits WHERE email_hash = $1")
             .bind(email_hash)
@@ -1195,8 +1205,8 @@ mod tests {
         let reset_token_id = Uuid::new_v4();
         let email = format!("reset-{}@example.com", user_id);
         let reset_token = Uuid::new_v4().simple().to_string();
-        let old_password_hash = hash_password("old-password-long")
-            .expect("test password should be hashed");
+        let old_password_hash =
+            hash_password("old-password-long").expect("test password should be hashed");
 
         sqlx::query(
             "INSERT INTO users
@@ -1253,13 +1263,12 @@ mod tests {
         .await;
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
 
-        let stored_hash = sqlx::query_scalar::<_, String>(
-            "SELECT password_hash FROM users WHERE id = $1",
-        )
-        .bind(user_id)
-        .fetch_one(&pool)
-        .await
-        .expect("updated password hash should be readable");
+        let stored_hash =
+            sqlx::query_scalar::<_, String>("SELECT password_hash FROM users WHERE id = $1")
+                .bind(user_id)
+                .fetch_one(&pool)
+                .await
+                .expect("updated password hash should be readable");
         let parsed_hash =
             PasswordHash::new(&stored_hash).expect("updated password hash should be valid");
         assert!(
