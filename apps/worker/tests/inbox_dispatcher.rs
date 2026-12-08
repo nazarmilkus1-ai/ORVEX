@@ -346,3 +346,47 @@ async fn dispatcher_renews_lease_during_long_running_handler(pool: PgPool) {
     assert_eq!(report.processed, 1);
     assert_eq!(report.lease_lost, 0);
 }
+
+
+#[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+async fn dispatcher_dead_letters_event_after_maximum_attempts(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = accept_event(&repository, "test.event.v1").await;
+    let handler = Arc::new(TestConsumer::new(HandlerBehavior::Fail));
+    let dispatcher = dispatcher(repository, handler.clone(), "dead-letter-worker", 30)
+        .with_max_attempts(1)
+        .expect("one attempt should be a valid limit");
+
+    let report = dispatcher
+        .process_batch()
+        .await
+        .expect("exhausted event should be dead-lettered");
+
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.processed, 0);
+    assert_eq!(report.retried, 0);
+    assert_eq!(report.dead_lettered, 1);
+    assert_eq!(report.lease_lost, 0);
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
+
+    let row = sqlx::query_as::<
+        _,
+        (
+            Option<chrono::DateTime<chrono::Utc>>,
+            Option<String>,
+            Option<String>,
+        ),
+    >(
+        "SELECT dead_lettered_at, last_error, locked_by
+         FROM inbox_events WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("integration-consumer")
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("dead-lettered event should remain inspectable");
+
+    assert!(row.0.is_some());
+    assert_eq!(row.1.as_deref(), Some("simulated consumer failure"));
+    assert!(row.2.is_none());
+}
