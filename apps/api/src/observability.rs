@@ -1,5 +1,6 @@
 use axum::{
-    Extension, State,
+    extract::State,
+    Extension,
     http::{HeaderValue, StatusCode, header::CONTENT_TYPE},
     middleware::Next,
     response::Response,
