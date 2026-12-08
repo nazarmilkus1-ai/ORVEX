@@ -1184,10 +1184,7 @@ mod tests {
             .expect("selection response body should be readable");
         let selection_json: serde_json::Value =
             serde_json::from_slice(&selection_body).expect("selection response should be JSON");
-        assert_eq!(
-            selection_json["status"],
-            "account_selection_required"
-        );
+        assert_eq!(selection_json["status"], "account_selection_required");
         assert_eq!(selection_json["accounts"].as_array().map(Vec::len), Some(2));
 
         let selected = login(
