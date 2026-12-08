@@ -316,7 +316,7 @@ struct RegisterResponse {
     message: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, FromRow)]
 struct AccountChoice {
     id: Uuid,
     name: String,
@@ -1848,7 +1848,7 @@ async fn social_callback(
         .timeout(std::time::Duration::from_secs(10))
         .form(&token_fields);
     if provider != "google" {
-        token_request = token_request.basic_auth(&config.client_id, Some(&config.client_secret));
+        token_request = token_request.basic_auth(&config.client_id, Some(config.client_secret.as_str()));
     }
     let token_response = match token_request.send().await {
         Ok(response) if response.status().is_success() => response.json::<OAuthTokenResponse>().await,
@@ -2054,7 +2054,7 @@ async fn link_social_identity(
     .fetch_optional(&mut *transaction)
     .await
     .map_err(|_| "user identity lookup failed")?;
-    if provider_for_user.as_deref().is_some_and(|subject| subject != social_user.subject) {
+    if provider_for_user.as_deref().is_some_and(|subject| subject != social_user.subject.as_str()) {
         return Err("another identity from this provider is already linked".to_owned());
     }
     sqlx::query(
