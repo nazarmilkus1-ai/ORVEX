@@ -103,13 +103,33 @@ mod tests {
     #[tokio::test]
     async fn every_api_error_uses_the_stable_json_contract() {
         let cases = [
-            (ApiError::invalid_input(), StatusCode::BAD_REQUEST, "invalid_input"),
-            (ApiError::invalid_or_expired_token(), StatusCode::BAD_REQUEST, "invalid_or_expired_token"),
-            (ApiError::unauthorized(), StatusCode::UNAUTHORIZED, "unauthorized"),
+            (
+                ApiError::invalid_input(),
+                StatusCode::BAD_REQUEST,
+                "invalid_input",
+            ),
+            (
+                ApiError::invalid_or_expired_token(),
+                StatusCode::BAD_REQUEST,
+                "invalid_or_expired_token",
+            ),
+            (
+                ApiError::unauthorized(),
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+            ),
             (ApiError::forbidden(), StatusCode::FORBIDDEN, "forbidden"),
             (ApiError::not_found(), StatusCode::NOT_FOUND, "not_found"),
-            (ApiError::service_unavailable(), StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"),
-            (ApiError::conflict("email_already_registered", "Email already registered"), StatusCode::CONFLICT, "email_already_registered"),
+            (
+                ApiError::service_unavailable(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "service_unavailable",
+            ),
+            (
+                ApiError::conflict("email_already_registered", "Email already registered"),
+                StatusCode::CONFLICT,
+                "email_already_registered",
+            ),
         ];
 
         for (error, expected_status, expected_code) in cases {
@@ -118,12 +138,22 @@ mod tests {
             let body = axum::body::to_bytes(response.into_body(), usize::MAX)
                 .await
                 .expect("error response body should be readable");
-            let json: serde_json::Value = serde_json::from_slice(&body)
-                .expect("error response should be valid JSON");
-            let error = json["error"].as_object().expect("error object should exist");
-            assert_eq!(error.len(), 2, "error object must contain only code and message");
+            let json: serde_json::Value =
+                serde_json::from_slice(&body).expect("error response should be valid JSON");
+            let error = json["error"]
+                .as_object()
+                .expect("error object should exist");
+            assert_eq!(
+                error.len(),
+                2,
+                "error object must contain only code and message"
+            );
             assert_eq!(error["code"], expected_code);
-            assert!(error["message"].as_str().is_some_and(|message| !message.is_empty()));
+            assert!(
+                error["message"]
+                    .as_str()
+                    .is_some_and(|message| !message.is_empty())
+            );
         }
     }
 
