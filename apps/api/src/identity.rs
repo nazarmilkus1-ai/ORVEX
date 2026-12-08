@@ -1833,21 +1833,23 @@ async fn social_callback(
     let Some((_, token_endpoint, userinfo_endpoint, _)) = social_provider_settings(&provider) else {
         return social_redirect(&state, "/auth/login?oauth_error=provider_unavailable", true);
     };
-    let token_request = state.http_client
+    let mut token_fields = vec![
+        ("grant_type", "authorization_code"),
+        ("code", code.as_str()),
+        ("redirect_uri", config.redirect_uri.as_str()),
+        ("client_id", config.client_id.as_str()),
+        ("code_verifier", oauth_state.pkce_verifier.as_str()),
+    ];
+    if provider == "google" {
+        token_fields.push(("client_secret", config.client_secret.as_str()));
+    }
+    let mut token_request = state.http_client
         .post(token_endpoint)
         .timeout(std::time::Duration::from_secs(10))
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("code", code.as_str()),
-            ("redirect_uri", config.redirect_uri.as_str()),
-            ("client_id", config.client_id.as_str()),
-            ("code_verifier", oauth_state.pkce_verifier.as_str()),
-        ]);
-    let token_request = if provider == "google" {
-        token_request.form(&[("client_secret", config.client_secret.as_str())])
-    } else {
-        token_request.basic_auth(&config.client_id, Some(&config.client_secret))
-    };
+        .form(&token_fields);
+    if provider != "google" {
+        token_request = token_request.basic_auth(&config.client_id, Some(&config.client_secret));
+    }
     let token_response = match token_request.send().await {
         Ok(response) if response.status().is_success() => response.json::<OAuthTokenResponse>().await,
         Ok(_) => return social_redirect(&state, "/auth/login?oauth_error=token_exchange_failed", true),
