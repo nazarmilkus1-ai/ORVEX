@@ -286,6 +286,72 @@ impl PostgresServerRepository {
         Ok(messages)
     }
 
+    /// Claims only outbox events whose type is in the supplied allowlist.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Conflict` for invalid bounds or event types and `Unavailable` for database failures.
+    pub async fn claim_outbox_events_for_types(
+        &self,
+        worker_id: &str,
+        limit: i64,
+        lease_seconds: i64,
+        event_types: &[String],
+    ) -> Result<Vec<OutboxMessage>, RepositoryError> {
+        if worker_id.trim().is_empty()
+            || worker_id.len() > 128
+            || !(1..=100).contains(&limit)
+            || !(1..=3600).contains(&lease_seconds)
+            || event_types.is_empty()
+            || event_types.len() > 32
+            || event_types.iter().any(|value| value.trim().is_empty() || value.len() > 128)
+        {
+            return Err(RepositoryError::Conflict);
+        }
+
+        let mut transaction = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| RepositoryError::Unavailable)?;
+        let messages = sqlx::query_as::<_, OutboxMessage>(
+            "WITH candidates AS (
+                SELECT id
+                FROM outbox_events
+                WHERE published_at IS NULL
+                  AND available_at <= NOW()
+                  AND (locked_until IS NULL OR locked_until <= NOW())
+                  AND event_type = ANY($4::text[])
+                ORDER BY created_at, id
+                FOR UPDATE SKIP LOCKED
+                LIMIT $1
+             )
+             UPDATE outbox_events AS events
+             SET locked_by = $2,
+                 lock_token = gen_random_uuid(),
+                 locked_until = NOW() + ($3 * INTERVAL '1 second'),
+                 attempts = events.attempts + 1
+             FROM candidates
+             WHERE events.id = candidates.id
+             RETURNING events.id, events.aggregate_id, events.event_type, events.payload,
+                       events.attempts, events.created_at, events.available_at,
+                       events.locked_by, events.lock_token, events.locked_until",
+        )
+        .bind(limit)
+        .bind(worker_id)
+        .bind(lease_seconds)
+        .bind(event_types)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(|_| RepositoryError::Unavailable)?;
+
+        transaction
+            .commit()
+            .await
+            .map_err(|_| RepositoryError::Unavailable)?;
+        Ok(messages)
+    }
+
     /// Marks an event as delivered only for the worker holding its active lease.
     ///
     /// # Errors
