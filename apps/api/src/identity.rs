@@ -2462,7 +2462,7 @@ async fn update_member_status(
     if !matches!(status, "active" | "suspended")
         || reason.is_empty()
         || reason.chars().count() > 500
-        || user_id == claims.sub
+        || user_id.to_string() == claims.sub
     {
         return ApiError::invalid_input().into_response();
     }
@@ -2488,7 +2488,7 @@ async fn update_member_status(
     .fetch_optional(&mut *transaction)
     .await;
 
-    let (membership_id, current_status) = match membership {
+    let (membership_id, _is_owner_from_lock, current_status) = match membership {
         Ok(Some(row)) => row,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(error) => {
@@ -2598,7 +2598,7 @@ async fn remove_member(
     .bind(user_id)
     .fetch_optional(&mut *transaction)
     .await;
-    let (membership_id,) = match membership {
+    let (membership_id, _is_owner) = match membership {
         Ok(Some(row)) => row,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(error) => {
