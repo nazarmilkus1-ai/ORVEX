@@ -2200,27 +2200,50 @@ async fn create_role(
     if name.is_empty() || name.chars().count() > 64 || name.eq_ignore_ascii_case("owner") {
         return ApiError::invalid_input().into_response();
     }
-    let result = sqlx::query_as::<_, (Uuid, String, bool)>(
-        "INSERT INTO roles (id, account_id, name, is_owner) VALUES ($1, $2, $3, FALSE) \
-         RETURNING id, name, is_owner",
-    )
-    .bind(Uuid::new_v4())
-    .bind(claims.account_id)
-    .bind(name)
-    .fetch_one(&state.pool)
-    .await;
-
+    let Ok(actor_user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "role creation transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let role_id = Uuid::new_v4();
+    let result = async {
+        let role = sqlx::query_as::<_, (Uuid, String, bool)>(
+            "INSERT INTO roles (id, account_id, name, is_owner) VALUES ($1, $2, $3, FALSE) \
+             RETURNING id, name, is_owner",
+        )
+        .bind(role_id)
+        .bind(claims.account_id)
+        .bind(name)
+        .fetch_one(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO account_audit_events (id, account_id, actor_user_id, action, target_type, target_id, details) \
+             VALUES ($1, $2, $3, 'role.created', 'role', $4, $5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(claims.account_id)
+        .bind(actor_user_id)
+        .bind(role_id.to_string())
+        .bind(sqlx::types::Json(serde_json::json!({ "name": name })))
+        .execute(&mut *transaction)
+        .await?;
+        Ok::<_, sqlx::Error>(role)
+    }.await;
     match result {
-        Ok((id, name, is_owner)) => Json(RoleView {
-            id,
-            name,
-            is_owner,
-            permissions: Vec::new(),
-        })
-        .into_response(),
+        Ok((id, name, is_owner)) => {
+            if let Err(error) = transaction.commit().await {
+                tracing::error!(error = %error, "role creation commit failed");
+                return ApiError::service_unavailable().into_response();
+            }
+            Json(RoleView { id, name, is_owner, permissions: Vec::new() }).into_response()
+        }
         Err(error) if is_unique_violation(&error) => {
-            ApiError::conflict("role_name_taken", "A role with this name already exists")
-                .into_response()
+            ApiError::conflict("role_name_taken", "A role with this name already exists").into_response()
         }
         Err(error) => {
             tracing::error!(error = %error, "role creation failed");
@@ -2299,6 +2322,18 @@ async fn update_role_permissions(
         .bind(&input.permissions)
         .execute(&mut *transaction)
         .await?;
+        let actor_user_id = Uuid::parse_str(&claims.sub).map_err(|_| sqlx::Error::Protocol("invalid actor id".into()))?;
+        sqlx::query(
+            "INSERT INTO account_audit_events (id, account_id, actor_user_id, action, target_type, target_id, details) \
+             VALUES ($1, $2, $3, 'role.permissions_updated', 'role', $4, $5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(claims.account_id)
+        .bind(actor_user_id)
+        .bind(role_id.to_string())
+        .bind(sqlx::types::Json(serde_json::json!({ "permissions": input.permissions })))
+        .execute(&mut *transaction)
+        .await?;
         Ok::<(), sqlx::Error>(())
     }
     .await;
@@ -2373,6 +2408,57 @@ async fn remove_role(
         Ok(_) => ApiError::not_found().into_response(),
         Err(error) => {
             tracing::error!(error = %error, "role removal failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct AccountAuditQuery {
+    limit: Option<i64>,
+    before: Option<chrono::DateTime<Utc>>,
+    before_id: Option<Uuid>,
+}
+
+#[derive(Serialize, FromRow)]
+struct AccountAuditEvent {
+    id: Uuid,
+    actor_display_name: String,
+    action: String,
+    target_type: String,
+    target_id: Option<String>,
+    details: sqlx::types::Json<serde_json::Value>,
+    created_at: chrono::DateTime<Utc>,
+}
+
+async fn list_account_audit_events(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Query(query): Query<AccountAuditQuery>,
+) -> Response {
+    if !has_permission(&claims, "audit.read") {
+        return ApiError::forbidden().into_response();
+    }
+    let limit = query.limit.unwrap_or(50);
+    if !(1..=100).contains(&limit) || query.before.is_some() != query.before_id.is_some() {
+        return ApiError::invalid_input().into_response();
+    }
+    let result = sqlx::query_as::<_, AccountAuditEvent>(
+        "SELECT e.id, u.display_name AS actor_display_name, e.action, e.target_type, e.target_id, e.details, e.created_at \
+         FROM account_audit_events e JOIN users u ON u.id = e.actor_user_id \
+         WHERE e.account_id = $1 AND ($2::timestamptz IS NULL OR (e.created_at, e.id) < ($2, $3)) \
+         ORDER BY e.created_at DESC, e.id DESC LIMIT $4",
+    )
+    .bind(claims.account_id)
+    .bind(query.before)
+    .bind(query.before_id)
+    .bind(limit)
+    .fetch_all(&state.pool)
+    .await;
+    match result {
+        Ok(events) => Json(events).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "account audit history lookup failed");
             ApiError::service_unavailable().into_response()
         }
     }
