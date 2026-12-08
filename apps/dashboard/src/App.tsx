@@ -568,6 +568,9 @@ type ProfileData = {
   user_id: string;
   email: string;
   display_name: string;
+  avatar_key: string;
+  locale: "uk" | "en" | "ru";
+  theme: "dark" | "light" | "system";
   email_verified_at: string | null;
   created_at: string;
 };
@@ -640,6 +643,9 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [twoFactorPassword, setTwoFactorPassword] = useState("");
   const [twoFactorCode, setTwoFactorCode] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [avatarKey, setAvatarKey] = useState("emerald");
+  const [locale, setLocale] = useState<"uk" | "en" | "ru">("uk");
+  const [theme, setTheme] = useState<"dark" | "light" | "system">("system");
   const [newEmail, setNewEmail] = useState("");
   const [emailChangePassword, setEmailChangePassword] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
@@ -694,6 +700,11 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     ]);
     setProfile(results[0]);
     setDisplayName(results[0].display_name);
+    setAvatarKey(results[0].avatar_key);
+    setLocale(results[0].locale);
+    setTheme(results[0].theme);
+    document.documentElement.lang = results[0].locale;
+    document.documentElement.dataset.theme = results[0].theme;
     setMembers(results[1]);
     setRoles(results[2]);
     setInvitations(results[3]);
@@ -733,8 +744,15 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await runAction(async () => {
-      const updated = await protectedRequest<ProfileData>("/api/v1/account/profile", session, "PUT", { display_name: displayName });
+      const updated = await protectedRequest<ProfileData>("/api/v1/account/profile", session, "PUT", {
+        display_name: displayName,
+        avatar_key: avatarKey,
+        locale,
+        theme,
+      });
       setProfile(updated);
+      document.documentElement.lang = updated.locale;
+      document.documentElement.dataset.theme = updated.theme;
     }, "Профіль оновлено.");
   }
 
@@ -976,11 +994,42 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       <NoticeView notice={notice} />
       <section className="dashboard-section">
         <h3>Особистий профіль</h3>
+        <div className="profile-preview">
+          <div className={`profile-avatar avatar-${avatarKey}`} aria-label="Аватар профілю">
+            {displayName.trim().split(/\\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toLocaleUpperCase(locale)).join("") || "O"}
+          </div>
+          <div><strong>{displayName || "ORVEX User"}</strong><span>{profile?.email ?? ""}</span></div>
+        </div>
         <form className="form-stack" onSubmit={saveProfile}>
           <label>Ім'я<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={80} required /></label>
           <label>Email<input value={profile?.email ?? ""} readOnly /></label>
           <div className="field-hint">{profile?.email_verified_at ? "Email підтверджено" : "Email ще не підтверджено"}</div>
-          <button className="secondary-button" type="submit" disabled={busy || !profile}>Зберегти профіль</button>
+          <fieldset className="avatar-picker">
+            <legend>Колір аватара</legend>
+            <div className="avatar-options">
+              {(["emerald", "ocean", "violet", "amber", "rose", "slate"] as const).map((key) => (
+                <button key={key} type="button" className={`avatar-choice avatar-${key} ${avatarKey === key ? "selected" : ""}`} onClick={() => setAvatarKey(key)} aria-label={key} aria-pressed={avatarKey === key}>
+                  {displayName.trim().split(/\\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toLocaleUpperCase(locale)).join("") || "O"}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <label>Мова інтерфейсу
+            <select value={locale} onChange={(event) => setLocale(event.target.value as "uk" | "en" | "ru")}>
+              <option value="uk">Українська</option>
+              <option value="en">English</option>
+              <option value="ru">Русский</option>
+            </select>
+          </label>
+          <label>Тема
+            <select value={theme} onChange={(event) => setTheme(event.target.value as "dark" | "light" | "system")}>
+              <option value="system">Системна</option>
+              <option value="dark">Темна</option>
+              <option value="light">Світла</option>
+            </select>
+          </label>
+          <div className="field-hint">Мовна настройка зберігається в акаунті. Повний переклад усіх екранів буде підключений окремим етапом.</div>
+          <button className="secondary-button" type="submit" disabled={busy || !profile}>Зберегти налаштування</button>
         </form>
       </section>
 

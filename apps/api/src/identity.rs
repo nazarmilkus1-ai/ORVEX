@@ -111,7 +111,10 @@ pub fn routes() -> Router<IdentityState> {
 pub fn protected_routes() -> Router<IdentityState> {
     Router::new()
         .route("/api/v1/account/password", put(change_password))
-        .route("/api/v1/account/email-change/request", post(request_email_change))
+        .route(
+            "/api/v1/account/email-change/request",
+            post(request_email_change),
+        )
         .route(
             "/api/v1/account/auth-providers",
             get(list_social_identities),
@@ -793,9 +796,7 @@ async fn confirm_email_change(
             return ApiError::service_unavailable().into_response();
         }
     };
-    let user = sqlx::query_as::<_, (String,)>(
-        "SELECT email FROM users WHERE id = $1 FOR UPDATE",
-    )
+    let user = sqlx::query_as::<_, (String,)>("SELECT email FROM users WHERE id = $1 FOR UPDATE")
     .bind(user_id)
     .fetch_optional(&mut *transaction)
     .await;
@@ -4332,6 +4333,12 @@ mod tests {
 #[serde(deny_unknown_fields)]
 struct UpdateProfileRequest {
     display_name: String,
+    #[serde(default)]
+    avatar_key: Option<String>,
+    #[serde(default)]
+    locale: Option<String>,
+    #[serde(default)]
+    theme: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -4352,6 +4359,9 @@ struct ProfileView {
     user_id: Uuid,
     email: String,
     display_name: String,
+    avatar_key: String,
+    locale: String,
+    theme: String,
     email_verified_at: Option<chrono::DateTime<Utc>>,
     created_at: chrono::DateTime<Utc>,
 }
@@ -4428,21 +4438,28 @@ async fn get_profile(
             Uuid,
             String,
             String,
+            String,
+            String,
+            String,
             Option<chrono::DateTime<Utc>>,
             chrono::DateTime<Utc>,
         ),
     >(
-        "SELECT id, email, display_name, email_verified_at, created_at FROM users WHERE id = $1"
+        "SELECT id, email, display_name, avatar_key, locale, theme, email_verified_at, created_at
+         FROM users WHERE id = $1",
     )
     .bind(user_id)
     .fetch_optional(&state.pool)
     .await
     {
-        Ok(Some((user_id, email, display_name, email_verified_at, created_at))) => {
+        Ok(Some((user_id, email, display_name, avatar_key, locale, theme, email_verified_at, created_at))) => {
             Json(ProfileView {
                 user_id,
                 email,
                 display_name,
+                avatar_key,
+                locale,
+                theme,
                 email_verified_at,
                 created_at,
             })
@@ -4465,6 +4482,16 @@ async fn update_profile(
     if display_name.is_empty() || display_name.chars().count() > 80 {
         return ApiError::invalid_input().into_response();
     }
+    let valid_avatar_keys = ["emerald", "ocean", "violet", "amber", "rose", "slate"];
+    if input.avatar_key.as_deref().is_some_and(|value| !valid_avatar_keys.contains(&value)) {
+        return ApiError::invalid_input().into_response();
+    }
+    if input.locale.as_deref().is_some_and(|value| !["uk", "en", "ru"].contains(&value)) {
+        return ApiError::invalid_input().into_response();
+    }
+    if input.theme.as_deref().is_some_and(|value| !["dark", "light", "system"].contains(&value)) {
+        return ApiError::invalid_input().into_response();
+    }
     let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
         return ApiError::unauthorized().into_response();
     };
@@ -4474,23 +4501,38 @@ async fn update_profile(
             Uuid,
             String,
             String,
+            String,
+            String,
+            String,
             Option<chrono::DateTime<Utc>>,
             chrono::DateTime<Utc>,
         ),
     >(
-        "UPDATE users SET display_name = $2, updated_at = NOW() WHERE id = $1 \
-         RETURNING id, email, display_name, email_verified_at, created_at",
+        "UPDATE users
+         SET display_name = $2,
+             avatar_key = COALESCE($3, avatar_key),
+             locale = COALESCE($4, locale),
+             theme = COALESCE($5, theme),
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, email, display_name, avatar_key, locale, theme, email_verified_at, created_at",
     )
     .bind(user_id)
     .bind(display_name)
+    .bind(input.avatar_key)
+    .bind(input.locale)
+    .bind(input.theme)
     .fetch_optional(&state.pool)
     .await
     {
-        Ok(Some((user_id, email, display_name, email_verified_at, created_at))) => {
+        Ok(Some((user_id, email, display_name, avatar_key, locale, theme, email_verified_at, created_at))) => {
             Json(ProfileView {
                 user_id,
                 email,
                 display_name,
+                avatar_key,
+                locale,
+                theme,
                 email_verified_at,
                 created_at,
             })

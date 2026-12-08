@@ -100,7 +100,9 @@ impl EventPublisher for SmtpEmailPublisher {
                 let new_email = payload
                     .get("new_email")
                     .and_then(serde_json::Value::as_str)
-                    .ok_or_else(|| PublishError::new("email change alert is missing new address"))?;
+                    .ok_or_else(|| {
+                        PublishError::new("email change alert is missing new address")
+                    })?;
                 (
                     "Email change requested for your ORVEX account",
                     format!(
@@ -113,7 +115,9 @@ impl EventPublisher for SmtpEmailPublisher {
                 let new_email = payload
                     .get("new_email")
                     .and_then(serde_json::Value::as_str)
-                    .ok_or_else(|| PublishError::new("email changed alert is missing new address"))?;
+                    .ok_or_else(|| {
+                        PublishError::new("email changed alert is missing new address")
+                    })?;
                 (
                     "Your ORVEX account email was changed",
                     format!(
