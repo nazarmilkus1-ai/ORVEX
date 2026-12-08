@@ -904,15 +904,15 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
         }
     };
 
-    let session = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
-        "SELECT id, user_id, account_id FROM refresh_sessions \
+    let session = sqlx::query_as::<_, (Uuid, Uuid, Uuid, chrono::DateTime<Utc>)>(
+        "SELECT id, user_id, account_id, created_at FROM refresh_sessions \
          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW() FOR UPDATE",
     )
     .bind(token_hash)
     .fetch_optional(&mut *transaction)
     .await;
 
-    let (session_id, user_id, account_id) = match session {
+    let (session_id, user_id, account_id, session_created_at) = match session {
         Ok(Some(session)) => session,
         Ok(None) => {
             return attach_refresh_cookie(ApiError::unauthorized().into_response(), None);
@@ -979,8 +979,9 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
         .execute(&mut *transaction)
         .await?;
         sqlx::query(
-            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, user_agent)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO refresh_sessions
+             (id, user_id, account_id, token_hash, expires_at, user_agent, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(new_session_id)
         .bind(user_id)
@@ -988,6 +989,7 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
         .bind(new_hash)
         .bind(new_expires_at)
         .bind(user_agent)
+        .bind(session_created_at)
         .execute(&mut *transaction)
         .await?;
         sqlx::query(
@@ -1283,6 +1285,24 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_agent_metadata_is_bounded_and_optional() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(request_user_agent(&headers), None);
+
+        headers.insert(
+            "user-agent",
+            "ORVEX-Test/1.0".parse().expect("test user agent should be valid"),
+        );
+        assert_eq!(request_user_agent(&headers).as_deref(), Some("ORVEX-Test/1.0"));
+
+        headers.insert(
+            "user-agent",
+            "x".repeat(600).parse().expect("long test user agent should be valid"),
+        );
+        assert_eq!(request_user_agent(&headers).as_ref().map(String::len), Some(512));
+    }
 
     #[test]
     fn refresh_cookie_parser_accepts_one_valid_cookie_only() {
