@@ -88,3 +88,11 @@ The account audit section also displays security events: successful and failed s
 - The account Dashboard displays the current session and other active sessions with creation time, last activity, expiry and browser User-Agent when available.
 - Users with `sessions.manage` can revoke another active session. The current session is ended through logout.
 - Session data is account-scoped and returned only for the authenticated user. User-Agent is informational and may be missing or changed by a client.
+
+
+## Profile preferences
+
+- The personal profile editor supports a display name and a built-in initials avatar with six color presets.
+- Theme options are dark, light and system. System follows the browser operating system preference.
+- Preferred language can be saved as Ukrainian, English or Russian. The selected locale is applied to the document language metadata; full screen-by-screen translation is not yet complete.
+- Preferences are stored in the user's PostgreSQL profile and are restored when the Dashboard loads.

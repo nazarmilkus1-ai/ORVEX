@@ -181,3 +181,14 @@ Security-relevant identity actions are written to the account audit stream in th
 - The current browser session is identified by comparing the HttpOnly refresh-cookie hash on the server. It cannot be revoked through the remote-session endpoint; use logout instead.
 - Session metadata includes creation time, expiry, last refresh time and a bounded User-Agent string. IP addresses and refresh-token values are not stored or exposed.
 - The migration grants the two session permissions to existing Owner roles and to future Owner roles through the permission catalog.
+
+
+### Account profile preferences
+
+- `GET /api/v1/account/profile` returns the authenticated user's display name, avatar preset, preferred locale, theme, email verification state and account creation time.
+- `PUT /api/v1/account/profile` updates the display name and optionally accepts `avatar_key` (`emerald`, `ocean`, `violet`, `amber`, `rose`, `slate`), `locale` (`uk`, `en`, `ru`) and `theme` (`dark`, `light`, `system`).
+- Profile preferences are stored on the user record in PostgreSQL and follow the user across account memberships.
+- Avatar selection currently uses a built-in initials badge with a selectable color preset. User image uploads are not enabled.
+- Theme selection is applied by the Dashboard. System mode follows the operating system color preference.
+- Locale preference is stored and applied to the document language metadata. Full translation of all Dashboard screens is a separate localization stage.
+- Migration `0020_profile_preferences.sql` adds constrained defaults and prevents unsupported preference values.
