@@ -54,7 +54,7 @@ For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_
 
 - Registration submits display name, account name, email and password to the API.
 - Login receives an access token in JSON only after password and any enabled TOTP/recovery-code challenge succeed. The API sets the refresh token as an HttpOnly cookie.
-- Enable TOTP in the account security section after confirming the current password. Confirm setup with a six-digit code, then save the one-time recovery codes. Disabling TOTP requires the current password and a valid TOTP or unused recovery code.
+- Enable TOTP in the account security section after confirming the current password. Add the displayed Base32 key to an authenticator app and confirm setup with a six-digit code within 15 minutes. Setup allows five failed code attempts. After activation, save the ten one-time recovery codes. Disabling TOTP requires the current password and a valid TOTP or unused recovery code.
 - If the email has multiple active account memberships, the API returns the account choices only after password verification. The user selects an account, then the Dashboard repeats login with that account ID. The API verifies the password again before issuing a session.
 - The access token remains in JavaScript memory only. It is not written to localStorage, sessionStorage or IndexedDB.
 - The refresh token is held in a host-only HttpOnly, Secure, SameSite=Lax cookie set by the API. JavaScript cannot read it.
