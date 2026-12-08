@@ -1,3 +1,4 @@
+use aes_gcm::{Aes256Gcm, Nonce, aead::{Aead, KeyInit}};
 use argon2::{
     Argon2,
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},
@@ -22,6 +23,7 @@ use std::{
     net::{IpAddr, SocketAddr},
     str::FromStr,
 };
+use totp_rs::{Builder as TotpBuilder, Secret as TotpSecret, Totp};
 use uuid::Uuid;
 
 use crate::{auth::AuthClaims, error::ApiError};
@@ -46,6 +48,7 @@ pub struct IdentityState {
     allowed_origins: Vec<String>,
     trusted_proxy_ips: Vec<IpAddr>,
     rate_limit_key: Vec<u8>,
+    totp_encryption_key: [u8; 32],
 }
 
 impl IdentityState {
@@ -57,6 +60,7 @@ impl IdentityState {
         audience: &str,
         allowed_origins: Vec<String>,
         trusted_proxy_ips: Vec<IpAddr>,
+        totp_encryption_key: [u8; 32],
     ) -> Self {
         Self {
             pool,
@@ -66,6 +70,7 @@ impl IdentityState {
             allowed_origins,
             trusted_proxy_ips,
             rate_limit_key: secret.to_vec(),
+            totp_encryption_key,
         }
     }
 }
@@ -78,6 +83,7 @@ pub fn routes() -> Router<IdentityState> {
         .route("/password-reset/request", post(request_password_reset))
         .route("/password-reset/confirm", post(confirm_password_reset))
         .route("/login", post(login))
+        .route("/2fa/verify", post(verify_two_factor_login))
         .route("/refresh", post(refresh))
         .route("/logout", post(logout))
 }
@@ -85,6 +91,10 @@ pub fn routes() -> Router<IdentityState> {
 pub fn protected_routes() -> Router<IdentityState> {
     Router::new()
         .route("/api/v1/account/password", put(change_password))
+        .route("/api/v1/account/2fa/status", get(two_factor_status))
+        .route("/api/v1/account/2fa/enroll", post(enroll_two_factor))
+        .route("/api/v1/account/2fa/confirm", post(confirm_two_factor_enrollment))
+        .route("/api/v1/account/2fa/disable", post(disable_two_factor))
         .route(
             "/api/v1/account/profile",
             get(get_profile).put(update_profile),
@@ -170,6 +180,39 @@ struct LoginRequest {
     email: String,
     password: String,
     account_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TwoFactorCodeRequest {
+    challenge_token: String,
+    code: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TwoFactorPasswordRequest {
+    password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TwoFactorConfirmRequest {
+    code: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TwoFactorDisableRequest {
+    password: String,
+    code: String,
+}
+
+#[derive(Serialize)]
+struct TwoFactorChallengeResponse {
+    status: &'static str,
+    challenge_token: String,
+    expires_in: i64,
 }
 
 #[derive(Deserialize)]
@@ -926,11 +969,6 @@ async fn login(
         return ApiError::unauthorized().into_response();
     }
 
-    if let Err(error) = clear_login_failures(&state.pool, &email).await {
-        tracing::error!(error = %error, "successful login throttle reset failed");
-        return ApiError::service_unavailable().into_response();
-    }
-
     if input.account_id.is_none() && rows.len() > 1 {
         return Json(AccountSelectionResponse {
             status: "account_selection_required",
@@ -948,6 +986,48 @@ async fn login(
     let Some(row) = rows.into_iter().next() else {
         return ApiError::unauthorized().into_response();
     };
+    let requires_two_factor = match sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM user_totp_authenticators WHERE user_id = $1 AND enabled_at IS NOT NULL)",
+    )
+    .bind(row.user_id)
+    .fetch_one(&state.pool)
+    .await
+    {
+        Ok(enabled) => enabled,
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor status lookup failed during login");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if requires_two_factor {
+        let challenge_token = format!(
+            "{}{}",
+            Uuid::new_v4().simple(),
+            Uuid::new_v4().simple()
+        );
+        let inserted = sqlx::query(
+            "INSERT INTO identity_2fa_challenges
+             (id, token_hash, user_id, account_id, user_agent, expires_at)
+             VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '5 minutes')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(hash_token(&challenge_token))
+        .bind(row.user_id)
+        .bind(row.account_id)
+        .bind(request_user_agent(&headers))
+        .execute(&state.pool)
+        .await;
+        if let Err(error) = inserted {
+            tracing::error!(error = %error, "two-factor login challenge creation failed");
+            return ApiError::service_unavailable().into_response();
+        }
+        return Json(TwoFactorChallengeResponse {
+            status: "two_factor_required",
+            challenge_token,
+            expires_in: 300,
+        })
+        .into_response();
+    }
     issue_session(&state, row, request_user_agent(&headers)).await
 }
 
@@ -1154,6 +1234,10 @@ async fn issue_session(
     row: LoginRow,
     user_agent: Option<String>,
 ) -> Response {
+    if let Err(error) = clear_login_failures(&state.pool, &row.email).await {
+        tracing::error!(error = %error, "successful login throttle reset failed");
+        return ApiError::service_unavailable().into_response();
+    }
     let permissions = match load_permissions(&state.pool, row.user_id, row.account_id).await {
         Ok(permissions) => permissions,
         Err(error) => {
