@@ -2374,7 +2374,6 @@ async fn remove_role(
     }
 }
 
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MemberStatusRequest {
@@ -2457,9 +2456,7 @@ async fn update_member_status(
     }
 
     let result = async {
-        sqlx::query(
-            "UPDATE account_memberships SET status = $1 WHERE id = $2 AND account_id = $3",
-        )
+        sqlx::query("UPDATE account_memberships SET status = $1 WHERE id = $2 AND account_id = $3")
         .bind(status)
         .bind(membership_id)
         .bind(claims.account_id)
@@ -2484,7 +2481,11 @@ async fn update_member_status(
         .bind(claims.account_id)
         .bind(claims.sub)
         .bind(user_id)
-        .bind(if status == "suspended" { "member.suspended" } else { "member.reactivated" })
+        .bind(if status == "suspended" {
+            "member.suspended"
+        } else {
+            "member.reactivated"
+        })
         .bind(reason)
         .execute(&mut *transaction)
         .await?;
