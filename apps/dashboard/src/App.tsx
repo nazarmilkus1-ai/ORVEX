@@ -313,7 +313,7 @@ function RegisterForm() {
   );
 }
 
-function DashboardHome({ session, onLogout }: { session: SessionData; onLogout: () => void }) {
+function DashboardHome({ session, onLogout, onSessionUpdate }: { session: SessionData; onLogout: () => void; onSessionUpdate: (session: SessionData) => void }) {
   const [identity, setIdentity] = useState<{ subject: string; account_id: string; permissions: string[] } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
@@ -326,6 +326,7 @@ function DashboardHome({ session, onLogout }: { session: SessionData; onLogout: 
         if (Date.now() >= current.expiresAt - 30_000) {
           const rotated = await apiRequest<TokenResponse>("/refresh", { refresh_token: current.refresh_token });
           current = { ...rotated, expiresAt: Date.now() + rotated.expires_in * 1000 };
+          onSessionUpdate(current);
         }
         const response = await fetch(`${API_BASE}/api/v1/me`, {
           headers: { Accept: "application/json", Authorization: `Bearer ${current.access_token}` },
@@ -380,7 +381,7 @@ export default function App() {
       page = <PasswordReset />;
       break;
     case "/auth/login":
-      page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} /> : <LoginForm onLogin={setSession} />;
+      page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <LoginForm onLogin={setSession} />;
       break;
     case "/auth/register":
       page = <RegisterForm />;
@@ -389,7 +390,7 @@ export default function App() {
       page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} /> : <LoginForm onLogin={setSession} />;
       break;
     default:
-      page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} /> : <Home />;
+      page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <Home />;
   }
   return <Shell>{page}</Shell>;
 }
