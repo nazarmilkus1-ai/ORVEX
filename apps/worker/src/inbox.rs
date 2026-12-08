@@ -230,13 +230,17 @@ impl InboxDispatcher {
         report: &mut InboxBatchReport,
     ) -> Result<(), InboxWorkerError> {
         let token = message.lock_token.ok_or(InboxWorkerError::InvalidLease)?;
-        let diagnostic_end = diagnostic
-            .char_indices()
-            .map(|(index, _)| index)
-            .take_while(|index| *index <= 2_000)
-            .last()
-            .unwrap_or(0);
-        let diagnostic = &diagnostic[..diagnostic_end];
+        let diagnostic = if diagnostic.is_empty() {
+            "event handling failed"
+        } else if diagnostic.len() <= 2_000 {
+            diagnostic
+        } else {
+            let mut end = 2_000;
+            while !diagnostic.is_char_boundary(end) {
+                end -= 1;
+            }
+            &diagnostic[..end]
+        };
         if message.attempts >= self.max_attempts {
             if self
                 .repository
