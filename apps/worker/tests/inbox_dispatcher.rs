@@ -1,0 +1,238 @@
+use async_trait::async_trait;
+use orvex_application::{EventConsumer, EventHandlingError, IncomingEvent};
+use orvex_infrastructure_postgres::inbox::{
+    InboxInsertResult, PostgresInboxRepository,
+};
+use orvex_worker::inbox::InboxDispatcher;
+use sqlx::PgPool;
+use std::collections::HashMap;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+use tokio::sync::Notify;
+use uuid::Uuid;
+
+#[derive(Clone, Copy)]
+enum HandlerBehavior {
+    Succeed,
+    Fail,
+    Block,
+}
+
+struct TestConsumer {
+    behavior: HandlerBehavior,
+    calls: AtomicUsize,
+    started: Option<Arc<Notify>>,
+}
+
+impl TestConsumer {
+    fn new(behavior: HandlerBehavior) -> Self {
+        Self {
+            behavior,
+            calls: AtomicUsize::new(0),
+            started: None,
+        }
+    }
+
+    fn blocking(started: Arc<Notify>) -> Self {
+        Self {
+            behavior: HandlerBehavior::Block,
+            calls: AtomicUsize::new(0),
+            started: Some(started),
+        }
+    }
+}
+
+#[async_trait]
+impl EventConsumer for TestConsumer {
+    async fn handle(&self, _event: &IncomingEvent) -> Result<(), EventHandlingError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if let Some(started) = &self.started {
+            started.notify_one();
+        }
+
+        match self.behavior {
+            HandlerBehavior::Succeed => Ok(()),
+            HandlerBehavior::Fail => Err(EventHandlingError::retryable(
+                "simulated consumer failure",
+            )),
+            HandlerBehavior::Block => std::future::pending().await,
+        }
+    }
+}
+
+async fn accept_event(repository: &PostgresInboxRepository, event_type: &str) -> Uuid {
+    let event_id = Uuid::new_v4();
+    let result = repository
+        .accept(
+            "integration-consumer",
+            event_id,
+            Uuid::new_v4(),
+            event_type,
+            serde_json::json!({"value": 42}),
+        )
+        .await
+        .expect("event should be accepted");
+
+    assert_eq!(result, InboxInsertResult::Inserted);
+    event_id
+}
+
+fn dispatcher(
+    repository: PostgresInboxRepository,
+    handler: Arc<dyn EventConsumer>,
+    worker_id: &str,
+    lease_seconds: i64,
+) -> InboxDispatcher {
+    let mut handlers = HashMap::new();
+    handlers.insert("test.event.v1".to_owned(), handler);
+
+    InboxDispatcher::new(
+        repository,
+        "integration-consumer".to_owned(),
+        worker_id.to_owned(),
+        handlers,
+        1,
+        lease_seconds,
+    )
+    .expect("dispatcher configuration should be valid")
+}
+
+#[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+async fn dispatcher_acknowledges_successful_event(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = accept_event(&repository, "test.event.v1").await;
+    let handler = Arc::new(TestConsumer::new(HandlerBehavior::Succeed));
+    let dispatcher = dispatcher(repository, handler.clone(), "success-worker", 30);
+
+    let report = dispatcher
+        .process_batch()
+        .await
+        .expect("event batch should process");
+
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.processed, 1);
+    assert_eq!(report.retried, 0);
+    assert_eq!(report.lease_lost, 0);
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
+
+    let processed_at = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+        "SELECT processed_at FROM inbox_events
+         WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("integration-consumer")
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("processed event should remain inspectable");
+    assert!(processed_at.is_some());
+}
+
+#[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+async fn dispatcher_releases_failed_event_for_retry(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = accept_event(&repository, "test.event.v1").await;
+    let handler = Arc::new(TestConsumer::new(HandlerBehavior::Fail));
+    let dispatcher = dispatcher(repository, handler.clone(), "failure-worker", 30);
+
+    let report = dispatcher
+        .process_batch()
+        .await
+        .expect("failed event should be scheduled for retry");
+
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.processed, 0);
+    assert_eq!(report.retried, 1);
+    assert_eq!(report.lease_lost, 0);
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
+
+    let row = sqlx::query_as::<_, (Option<String>, Option<String>, Option<chrono::DateTime<chrono::Utc>>)>(
+        "SELECT locked_by, last_error, processed_at FROM inbox_events
+         WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("integration-consumer")
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("failed event should remain inspectable");
+
+    assert!(row.0.is_none(), "failed event lease should be released");
+    assert_eq!(row.1.as_deref(), Some("simulated consumer failure"));
+    assert!(row.2.is_none(), "failed event must not be marked processed");
+}
+
+#[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+async fn dispatcher_retries_event_without_registered_handler(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = accept_event(&repository, "unknown.event.v1").await;
+    let handler = Arc::new(TestConsumer::new(HandlerBehavior::Succeed));
+    let dispatcher = dispatcher(repository, handler.clone(), "unhandled-worker", 30);
+
+    let report = dispatcher
+        .process_batch()
+        .await
+        .expect("unhandled event should be scheduled for retry");
+
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.unhandled, 1);
+    assert_eq!(report.retried, 1);
+    assert_eq!(report.processed, 0);
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
+
+    let row = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+        "SELECT locked_by, last_error FROM inbox_events
+         WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("integration-consumer")
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("unhandled event should remain inspectable");
+
+    assert!(row.0.is_none(), "unhandled event lease should be released");
+    assert_eq!(
+        row.1.as_deref(),
+        Some("no handler registered for event type")
+    );
+}
+
+#[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+async fn dispatcher_stops_handling_after_lease_is_reclaimed(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = accept_event(&repository, "test.event.v1").await;
+    let started = Arc::new(Notify::new());
+    let handler = Arc::new(TestConsumer::blocking(started.clone()));
+    let dispatcher = dispatcher(repository.clone(), handler, "original-worker", 6);
+
+    let worker_task = tokio::spawn(async move { dispatcher.process_batch().await });
+    started.notified().await;
+
+    sqlx::query(
+        "UPDATE inbox_events
+         SET locked_until = NOW() - INTERVAL '1 second'
+         WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("integration-consumer")
+    .bind(event_id)
+    .execute(&pool)
+    .await
+    .expect("test should expire the original lease");
+
+    let replacement_claim = repository
+        .claim("integration-consumer", "replacement-worker", 1, 30)
+        .await
+        .expect("replacement worker should reclaim expired event");
+    assert_eq!(replacement_claim.len(), 1);
+
+    let report = tokio::time::timeout(std::time::Duration::from_secs(4), worker_task)
+        .await
+        .expect("dispatcher should detect lost lease")
+        .expect("dispatcher task should not panic")
+        .expect("batch should finish after lease loss");
+
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.processed, 0);
+    assert_eq!(report.lease_lost, 1);
+    assert_eq!(report.retried, 0);
+}
