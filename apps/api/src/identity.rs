@@ -1707,7 +1707,7 @@ async fn get_profile(
             chrono::DateTime<Utc>,
         ),
     >(
-        "SELECT id, email, display_name, email_verified_at, created_at FROM users WHERE id = $1",
+        "SELECT id, email, display_name, email_verified_at, created_at FROM users WHERE id = $1"
     )
     .bind(user_id)
     .fetch_optional(&state.pool)
@@ -1762,7 +1762,14 @@ async fn update_profile(
     .await
     {
         Ok(Some((user_id, email, display_name, email_verified_at, created_at))) => {
-            Json(ProfileView { user_id, email, display_name, email_verified_at, created_at }).into_response()
+            Json(ProfileView {
+                user_id,
+                email,
+                display_name,
+                email_verified_at,
+                created_at,
+            })
+            .into_response()
         }
         Ok(None) => ApiError::not_found().into_response(),
         Err(error) => {
