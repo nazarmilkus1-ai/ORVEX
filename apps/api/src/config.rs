@@ -185,8 +185,8 @@ mod tests {
         assert_eq!(
             parse_ip_list("127.0.0.1, ::1", "ORVEX_TRUSTED_PROXY_IPS").expect("valid IP list"),
             vec![
-                "127.0.0.1".parse().expect("IPv4"),
-                "::1".parse().expect("IPv6")
+                "127.0.0.1".parse::<std::net::IpAddr>().expect("IPv4"),
+                "::1".parse::<std::net::IpAddr>().expect("IPv6")
             ]
         );
         assert!(parse_ip_list("127.0.0.1, proxy.local", "ORVEX_TRUSTED_PROXY_IPS").is_err());
