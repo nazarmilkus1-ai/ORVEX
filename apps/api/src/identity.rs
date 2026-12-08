@@ -64,6 +64,7 @@ pub struct IdentityState {
 
 impl IdentityState {
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         pool: PgPool,
         secret: &[u8],
@@ -1759,8 +1760,8 @@ async fn social_login_start(
     State(state): State<IdentityState>,
     Path(provider): Path<String>,
 ) -> Response {
-    if !social_provider_settings(&provider)
-        .is_some_and(|_| social_config(&state, &provider).is_some())
+    if social_provider_settings(&provider)
+        .is_none_or(|_| social_config(&state, &provider).is_none())
     {
         return ApiError::not_found().into_response();
     }
@@ -1834,6 +1835,7 @@ async fn list_social_identities(
     }
 }
 
+#[allow(clippy::too_many_lines)]
 async fn social_callback(
     State(state): State<IdentityState>,
     Path(provider): Path<String>,
@@ -2294,6 +2296,7 @@ async fn link_social_identity(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 async fn resolve_social_user(
     pool: &PgPool,
     provider: &str,
@@ -2437,6 +2440,7 @@ async fn resolve_social_user(
     Ok(user_id)
 }
 
+#[allow(clippy::too_many_lines)]
 async fn social_exchange(
     State(state): State<IdentityState>,
     headers: HeaderMap,
@@ -2517,7 +2521,7 @@ async fn social_exchange(
             tracing::error!(error = %error, "social login ticket consumption failed");
             return ApiError::service_unavailable().into_response();
         }
-    };
+    }
     if let Err(error) = sqlx::query(
         "INSERT INTO account_audit_events
          (id, account_id, actor_user_id, action, target_type, target_id, details)
