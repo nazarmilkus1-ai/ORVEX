@@ -1637,6 +1637,303 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
         .is_some_and(|code| code == "23505")
 }
 
+
+async fn two_factor_status(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+) -> Response {
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    match sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM user_totp_authenticators WHERE user_id = $1 AND enabled_at IS NOT NULL)",
+    )
+    .bind(user_id)
+    .fetch_one(&state.pool)
+    .await
+    {
+        Ok(enabled) => Json(serde_json::json!({ "enabled": enabled })).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor status query failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn enroll_two_factor(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Json(input): Json<TwoFactorPasswordRequest>,
+) -> Response {
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    let password_hash = match sqlx::query_scalar::<_, String>(
+        "SELECT password_hash FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        Ok(Some(hash)) => hash,
+        Ok(None) => return ApiError::unauthorized().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor enrollment identity lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let parsed = match PasswordHash::new(&password_hash) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            tracing::error!(error = %error, "stored password hash is invalid");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if Argon2::default().verify_password(input.password.as_bytes(), &parsed).is_err() {
+        return ApiError::unauthorized().into_response();
+    }
+    let email = match sqlx::query_scalar::<_, String>("SELECT email FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&state.pool)
+        .await
+    {
+        Ok(email) => email,
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor enrollment email lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let totp = match TotpBuilder::new()
+        .with_secret(TotpSecret::generate())
+        .with_issuer(Some("ORVEX"))
+        .with_account_name(email)
+        .build()
+    {
+        Ok(totp) => totp,
+        Err(error) => {
+            tracing::error!(error = %error, "TOTP configuration failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let (nonce, ciphertext) = match encrypt_totp_secret(
+        &state.totp_encryption_key,
+        totp.secret().as_bytes(),
+    ) {
+        Ok(encrypted) => encrypted,
+        Err(error) => {
+            tracing::error!(error, "TOTP secret encryption failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let result = sqlx::query(
+        "INSERT INTO user_totp_authenticators (user_id, secret_nonce, secret_ciphertext, enabled_at, last_accepted_step)
+         VALUES ($1, $2, $3, NULL, NULL)
+         ON CONFLICT (user_id) DO UPDATE
+         SET secret_nonce = EXCLUDED.secret_nonce,
+             secret_ciphertext = EXCLUDED.secret_ciphertext,
+             enabled_at = NULL,
+             last_accepted_step = NULL,
+             updated_at = NOW()
+         WHERE user_totp_authenticators.enabled_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(nonce)
+    .bind(ciphertext)
+    .execute(&state.pool)
+    .await;
+    match result {
+        Ok(result) if result.rows_affected() == 1 => match totp.to_url() {
+            Ok(otpauth_url) => Json(serde_json::json!({
+                "status": "pending",
+                "secret": totp.secret().to_base32(),
+                "otpauth_url": otpauth_url
+            }))
+            .into_response(),
+            Err(error) => {
+                tracing::error!(error = %error, "TOTP enrollment URI generation failed");
+                ApiError::service_unavailable().into_response()
+            }
+        },
+        Ok(_) => ApiError::conflict(
+            "two_factor_already_enabled",
+            "Two-factor authentication is already enabled",
+        )
+        .into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "TOTP enrollment storage failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn confirm_two_factor_enrollment(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Json(input): Json<TwoFactorConfirmRequest>,
+) -> Response {
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    if input.code.len() != 6 || !input.code.bytes().all(|byte| byte.is_ascii_digit()) {
+        return ApiError::invalid_input().into_response();
+    }
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "TOTP confirmation transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let row = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, Option<chrono::DateTime<Utc>>)>(
+        "SELECT secret_nonce, secret_ciphertext, enabled_at
+         FROM user_totp_authenticators WHERE user_id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+    let (nonce, ciphertext, enabled_at) = match row {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return ApiError::conflict(
+                "two_factor_enrollment_missing",
+                "Start two-factor setup first",
+            )
+            .into_response();
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "TOTP pending enrollment lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if enabled_at.is_some() {
+        return ApiError::conflict(
+            "two_factor_already_enabled",
+            "Two-factor authentication is already enabled",
+        )
+        .into_response();
+    }
+    let secret = match decrypt_totp_secret(&state.totp_encryption_key, &nonce, &ciphertext) {
+        Ok(secret) => secret,
+        Err(error) => {
+            tracing::error!(error, "TOTP secret decryption failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let totp = match build_totp(&secret, "ORVEX account") {
+        Ok(totp) => totp,
+        Err(error) => {
+            tracing::error!(error, "TOTP verifier construction failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let Some(step) = totp.check_current(&input.code) else {
+        return ApiError::unauthorized().into_response();
+    };
+    let recovery_codes = generate_recovery_codes();
+    let update = sqlx::query(
+        "UPDATE user_totp_authenticators
+         SET enabled_at = NOW(), last_accepted_step = $2, updated_at = NOW()
+         WHERE user_id = $1 AND enabled_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(i64::try_from(step).unwrap_or(i64::MAX))
+    .execute(&mut *transaction)
+    .await;
+    match update {
+        Ok(result) if result.rows_affected() == 1 => {}
+        Ok(_) => {
+            return ApiError::conflict(
+                "two_factor_state_changed",
+                "Two-factor setup state changed",
+            )
+            .into_response();
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "TOTP activation failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+    for code in &recovery_codes {
+        if let Err(error) = sqlx::query(
+            "INSERT INTO user_totp_recovery_codes (id, user_id, code_hash) VALUES ($1, $2, $3)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(hash_token(code))
+        .execute(&mut *transaction)
+        .await
+        {
+            tracing::error!(error = %error, "TOTP recovery code storage failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+    if let Err(error) = sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         SELECT gen_random_uuid(), account_id, $1, 'auth.two_factor_enabled',
+                'account_security', $1::text, '{}'::jsonb
+         FROM account_memberships WHERE user_id = $1 AND status = 'active'",
+    )
+    .bind(user_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "TOTP activation audit write failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "TOTP activation transaction commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    Json(serde_json::json!({
+        "status": "enabled",
+        "recovery_codes": recovery_codes
+    }))
+    .into_response()
+}
+
+fn encrypt_totp_secret(
+    key: &[u8; 32],
+    secret: &[u8],
+) -> Result<(Vec<u8>, Vec<u8>), &'static str> {
+    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "invalid TOTP encryption key")?;
+    let nonce = Uuid::new_v4();
+    let nonce_bytes = &nonce.as_bytes()[..12];
+    let ciphertext = cipher
+        .encrypt(Nonce::from_slice(nonce_bytes), secret)
+        .map_err(|_| "TOTP encryption failed")?;
+    Ok((nonce_bytes.to_vec(), ciphertext))
+}
+
+fn decrypt_totp_secret(
+    key: &[u8; 32],
+    nonce: &[u8],
+    ciphertext: &[u8],
+) -> Result<Vec<u8>, &'static str> {
+    if nonce.len() != 12 {
+        return Err("invalid TOTP nonce");
+    }
+    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "invalid TOTP encryption key")?;
+    cipher
+        .decrypt(Nonce::from_slice(nonce), ciphertext)
+        .map_err(|_| "TOTP secret decryption failed")
+}
+
+fn build_totp(secret: &[u8], account_name: &str) -> Result<Totp, &'static str> {
+    TotpBuilder::new()
+        .with_secret(TotpSecret::from(secret))
+        .with_issuer(Some("ORVEX"))
+        .with_account_name(account_name.to_owned())
+        .build()
+        .map_err(|_| "invalid TOTP configuration")
+}
+
+fn generate_recovery_codes() -> Vec<String> {
+    (0..10)
+        .map(|_| format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
