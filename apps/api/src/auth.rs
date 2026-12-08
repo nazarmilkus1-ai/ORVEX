@@ -142,11 +142,17 @@ mod tests {
     #[test]
     fn bearer_header_requires_exact_scheme_and_single_token() {
         let mut headers = HeaderMap::new();
-        headers.insert(AUTHORIZATION, "Bearer abc.def.ghi".parse().expect("valid header"));
+        headers.insert(
+            AUTHORIZATION,
+            "Bearer abc.def.ghi".parse().expect("valid header"),
+        );
         assert_eq!(bearer_token(&headers), Some("abc.def.ghi"));
         headers.insert(AUTHORIZATION, "Basic abc".parse().expect("valid header"));
         assert_eq!(bearer_token(&headers), None);
-        headers.insert(AUTHORIZATION, "Bearer two tokens".parse().expect("valid header"));
+        headers.insert(
+            AUTHORIZATION,
+            "Bearer two tokens".parse().expect("valid header"),
+        );
         assert_eq!(bearer_token(&headers), None);
     }
 }
