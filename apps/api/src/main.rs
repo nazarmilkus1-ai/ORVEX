@@ -17,6 +17,7 @@ use error::ApiError;
 use observability::{MetricsState, prometheus_metrics, request_context};
 use orvex_infrastructure_postgres::PostgresServerRepository;
 use serde::Serialize;
+use std::error::Error;
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
