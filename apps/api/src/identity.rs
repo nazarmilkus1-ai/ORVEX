@@ -492,7 +492,7 @@ async fn refresh(
         .bind(account_id)
         .bind(new_hash)
         .bind(new_expires_at)
-        .execute(&mut **(&mut transaction))
+        .execute(&mut *transaction)
         .await?;
         Ok::<(), sqlx::Error>(())
     }
