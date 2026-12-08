@@ -122,7 +122,6 @@ async fn current_identity(axum::Extension(claims): axum::Extension<AuthClaims>) 
     .into_response()
 }
 
-
 #[derive(Serialize)]
 struct HealthResponse {
     status: &'static str,
