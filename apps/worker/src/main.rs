@@ -41,6 +41,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             "identity.email_verification_requested".to_owned(),
             "identity.password_reset_requested".to_owned(),
             "identity.account_invitation_requested".to_owned(),
+            "identity.new_browser_login_detected".to_owned(),
         ])?;
 
     tracing::info!(worker_id, "ORVEX SMTP outbox worker started");
