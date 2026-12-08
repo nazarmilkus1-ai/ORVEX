@@ -222,7 +222,7 @@ async fn create_server(
     .bind(Uuid::new_v4())
     .bind(claims.account_id)
     .bind(user_id)
-    .bind(server_id)
+    .bind(server_id.to_string())
     .bind(json!({"name": name}))
     .execute(&mut *transaction)
     .await
@@ -339,7 +339,7 @@ async fn regenerate_pairing_token(
     .bind(Uuid::new_v4())
     .bind(claims.account_id)
     .bind(user_id)
-    .bind(server_id)
+    .bind(server_id.to_string())
     .execute(&mut *transaction)
     .await
     {
@@ -420,7 +420,7 @@ async fn disconnect_agent(
     .bind(Uuid::new_v4())
     .bind(claims.account_id)
     .bind(user_id)
-    .bind(server_id)
+    .bind(server_id.to_string())
     .execute(&mut *transaction)
     .await
     {
@@ -522,7 +522,7 @@ async fn pair_agent(State(state): State<AgentState>, Json(request): Json<PairReq
     .bind(Uuid::new_v4())
     .bind(account_id)
     .bind(created_by)
-    .bind(server_id)
+    .bind(server_id.to_string())
     .execute(&mut *transaction)
     .await
     {

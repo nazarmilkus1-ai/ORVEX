@@ -112,3 +112,17 @@ npm test
 ```
 
 The API error translation tests run on Node.js 22 using the built-in test runner. They cover every registered stable API error code in Ukrainian, English and Russian, plus unknown-code and missing-code fallback behavior.
+
+
+## Paper server connection
+
+The Dashboard now has a **Connected servers** section.
+
+- Create a server with `POST /api/v1/servers`. The response includes a one-time pairing token valid for 10 minutes.
+- Copy the token into `plugins/ORVEX/config.yml` on the Paper server and set `api-url`.
+- Start Paper. The ORVEX plugin exchanges the pairing token for a server-specific credential and clears the one-time token from its config.
+- The Dashboard lists connection state, Paper/Minecraft/plugin versions, last heartbeat, player count, and available JVM metrics.
+- Generate a replacement token if the original expires. Revoke the agent credential to disconnect the server.
+- Pairing tokens and server credentials are shown only when issued. The API stores only SHA-256 hashes.
+
+The first Paper plugin release targets Paper 1.21.4 and Java 21. It reports server status and maintains an outbound WebSocket connection. Remote commands and the remaining server-management modules are future protocol stages.

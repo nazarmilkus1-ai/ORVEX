@@ -110,7 +110,9 @@ public final class OrvexPlugin extends JavaPlugin {
             JsonObject result = gson.fromJson(response.body(), JsonObject.class);
             String receivedServerId = result.get("server_id").getAsString();
             String receivedCredential = result.get("credential").getAsString();
-            if (receivedCredential.length() != 64 || receivedServerId.isBlank()) {
+            int protocolVersion = result.get("protocol_version").getAsInt();
+            if (protocolVersion != PROTOCOL_VERSION
+                    || receivedCredential.length() != 64 || receivedServerId.isBlank()) {
                 getLogger().severe("ORVEX returned an invalid pairing response.");
                 return;
             }
