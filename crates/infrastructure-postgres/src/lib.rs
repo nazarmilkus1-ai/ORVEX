@@ -59,6 +59,46 @@ impl PostgresServerRepository {
         Self { pool }
     }
 
+    /// Creates a pool with an explicit connection-acquisition timeout.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when PostgreSQL cannot be reached or the pool cannot be created.
+    pub async fn connect_with_timeout(
+        database_url: &str,
+        max_connections: u32,
+        acquire_timeout: std::time::Duration,
+    ) -> Result<Self, sqlx::Error> {
+        if max_connections == 0 || acquire_timeout.is_zero() {
+            return Err(sqlx::Error::Configuration(
+                "pool size and acquire timeout must be positive".into(),
+            ));
+        }
+
+        let pool = PgPoolOptions::new()
+            .max_connections(max_connections)
+            .acquire_timeout(acquire_timeout)
+            .connect(database_url)
+            .await?;
+
+        Ok(Self { pool })
+    }
+
+    /// Checks whether PostgreSQL can execute a lightweight query.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the database is unavailable.
+    pub async fn ping(&self) -> Result<(), sqlx::Error> {
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        Ok(())
+    }
+
+    /// Closes the connection pool and waits for active connections to finish.
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+
     /// Applies all embedded database migrations.
     ///
     /// # Errors
