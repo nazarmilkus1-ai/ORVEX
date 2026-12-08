@@ -1123,6 +1123,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn refresh_cookie_parser_accepts_one_valid_cookie_only() {
+        let token = "0123456789abcdef0123456789abcdef";
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            COOKIE,
+            format!("theme=dark; {REFRESH_COOKIE_NAME}={token}")
+                .parse()
+                .expect("test cookie header should be valid"),
+        );
+        assert_eq!(refresh_token_from_headers(&headers).as_deref(), Some(token));
+
+        headers.append(
+            COOKIE,
+            format!("{REFRESH_COOKIE_NAME}={token}")
+                .parse()
+                .expect("duplicate test cookie should be valid"),
+        );
+        assert_eq!(refresh_token_from_headers(&headers), None);
+    }
+
+    #[test]
+    fn access_token_response_does_not_include_refresh_token() {
+        let response = TokenResponse {
+            token_type: "Bearer",
+            access_token: "access-token".to_owned(),
+            expires_in: ACCESS_TOKEN_SECONDS,
+            user_id: Uuid::nil(),
+            account_id: Uuid::nil(),
+            account_name: "Test".to_owned(),
+            permissions: Vec::new(),
+        };
+        let value = serde_json::to_value(response).expect("token response should serialize");
+        assert!(value.get("access_token").is_some());
+        assert!(value.get("refresh_token").is_none());
+    }
+
+    #[test]
     fn cookie_auth_requires_an_exact_allowed_origin() {
         let mut headers = HeaderMap::new();
         headers.insert(
