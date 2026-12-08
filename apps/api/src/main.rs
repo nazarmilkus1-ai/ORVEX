@@ -116,12 +116,17 @@ async fn readiness(State(state): State<AppState>) -> Response {
 
 async fn current_identity(
     axum::Extension(claims): axum::Extension<AuthClaims>,
-) -> Json<IdentityResponse> {
+) -> Response {
+    if !claims.has_permission("account.read") {
+        return auth::forbidden();
+    }
+
     Json(IdentityResponse {
         subject: claims.sub,
         account_id: claims.account_id,
         permissions: claims.permissions,
     })
+    .into_response()
 }
 
 async fn request_context(request: axum::extract::Request, next: middleware::Next) -> Response {
