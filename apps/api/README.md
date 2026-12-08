@@ -6,6 +6,7 @@ Copy `.env.example` into the deployment environment and replace every placeholde
 
 - `ORVEX_DATABASE_URL`: PostgreSQL connection URL.
 - `ORVEX_JWT_SECRET`: shared HS256 verification key, at least 32 bytes.
+- `ORVEX_TOTP_ENCRYPTION_KEY`: separate Base64-encoded 32-byte key for AES-256-GCM encryption of authenticator secrets. Keep it stable and store it in deployment secrets. Losing or changing it makes existing TOTP secrets unreadable.
 - `ORVEX_JWT_ISSUER` and `ORVEX_JWT_AUDIENCE`: token issuer and audience. Defaults are shown in the example.
 - `ORVEX_BIND` and `ORVEX_PORT`: listener address. Defaults are `0.0.0.0` and `8080`.
 - `ORVEX_DB_MAX_CONNECTIONS`: pool size, default 10.
@@ -39,7 +40,8 @@ SIGINT and SIGTERM trigger graceful HTTP shutdown and close the database pool.
 - `POST /api/v1/auth/resend-verification`: requests a replacement confirmation email. Responses do not reveal whether the address exists.
 - `POST /api/v1/auth/password-reset/request`: requests a password reset email. Responses do not reveal whether the address exists.
 - `POST /api/v1/auth/password-reset/confirm`: consumes a one-time reset token and changes the password.
-- `POST /api/v1/auth/login`: accepts a verified email and password. If the user has multiple active account memberships, it returns the account choices after password verification. The client repeats login with the selected `account_id`. An exact allowed `Origin` header is required.
+- `POST /api/v1/auth/login`: accepts a verified email and password. If the user has multiple active account memberships, it returns the account choices after password verification. The client repeats login with the selected `account_id`. If TOTP is enabled, it returns a short-lived second-factor challenge instead of issuing a session. An exact allowed `Origin` header is required.
+- `POST /api/v1/auth/2fa/verify`: consumes a five-minute login challenge using a current authenticator code or a one-time recovery code. No access or refresh token is issued before this succeeds.
 - `POST /api/v1/auth/refresh`: reads the HttpOnly refresh cookie, rotates it in the same transaction, and returns a new access token. The previous token is revoked.
 - `POST /api/v1/auth/logout`: revokes the refresh session from the HttpOnly cookie and clears the cookie. An exact allowed `Origin` header is required.
 
