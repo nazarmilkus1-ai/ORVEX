@@ -1,0 +1,31 @@
+name: Paper Plugin CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/paper-plugin/**"
+      - ".github/workflows/paper-plugin.yml"
+  pull_request:
+    paths:
+      - "apps/paper-plugin/**"
+      - ".github/workflows/paper-plugin.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Paper plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - run: gradle -p apps/paper-plugin clean build

@@ -1,0 +1,309 @@
+package dev.orvex.paper;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
+import java.nio.file.Files;
+import java.nio.file.attribute.PosixFilePermission;
+import java.time.Duration;
+import java.util.EnumSet;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class OrvexPlugin extends JavaPlugin {
+    private static final int PROTOCOL_VERSION = 1;
+    private static final long HEARTBEAT_TICKS = 20L * 15L;
+
+    private final Gson gson = new Gson();
+    private final AtomicBoolean connecting = new AtomicBoolean(false);
+
+    private HttpClient httpClient;
+    private String apiBase;
+    private String serverId;
+    private String credential;
+    private volatile WebSocket socket;
+    private BukkitTask heartbeatTask;
+    private int reconnectAttempts;
+    private volatile boolean stopping;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        apiBase = getConfig().getString("api-url", "").trim().replaceAll("/+$", "");
+        serverId = getConfig().getString("server-id", "").trim();
+        credential = getConfig().getString("credential", "").trim();
+        String pairingToken = getConfig().getString("pairing-token", "").trim();
+
+        if (!validApiBase(apiBase)) {
+            getLogger().severe("Set api-url to an HTTPS ORVEX API URL (HTTP is allowed only for localhost development).");
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+
+        httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
+
+        if (credential.isEmpty()) {
+            if (pairingToken.isEmpty()) {
+                getLogger().severe("No server credential or pairing token is configured. Add a one-time pairing token in config.yml.");
+                getServer().getPluginManager().disablePlugin(this);
+                return;
+            }
+            CompletableFutureRunner.run(this, () -> pairAndConnect(pairingToken));
+        } else {
+            connect();
+        }
+    }
+
+    private static boolean validApiBase(String value) {
+        try {
+            URI uri = URI.create(value);
+            if (uri.getHost() == null || uri.getUserInfo() != null
+                    || uri.getQuery() != null || uri.getFragment() != null) {
+                return false;
+            }
+            if ("https".equalsIgnoreCase(uri.getScheme())) {
+                return true;
+            }
+            return "http".equalsIgnoreCase(uri.getScheme())
+                    && ("localhost".equalsIgnoreCase(uri.getHost())
+                    || "127.0.0.1".equals(uri.getHost())
+                    || "::1".equals(uri.getHost()));
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
+    private void pairAndConnect(String pairingToken) {
+        try {
+            JsonObject body = new JsonObject();
+            body.addProperty("pairing_token", pairingToken);
+            HttpRequest request = HttpRequest.newBuilder(apiUri("/api/v1/agent/pair"))
+                    .timeout(Duration.ofSeconds(15))
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(body)))
+                    .build();
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                getLogger().severe("Pairing failed with HTTP " + response.statusCode() + ". Generate a new token in the ORVEX dashboard.");
+                return;
+            }
+
+            JsonObject result = gson.fromJson(response.body(), JsonObject.class);
+            String receivedServerId = result.get("server_id").getAsString();
+            String receivedCredential = result.get("credential").getAsString();
+            if (receivedCredential.length() != 64 || receivedServerId.isBlank()) {
+                getLogger().severe("ORVEX returned an invalid pairing response.");
+                return;
+            }
+
+            getServer().getScheduler().runTask(this, () -> {
+                serverId = receivedServerId;
+                credential = receivedCredential;
+                getConfig().set("server-id", serverId);
+                getConfig().set("credential", credential);
+                getConfig().set("pairing-token", "");
+                saveConfig();
+                restrictConfigFile();
+                getLogger().info("Paper server paired with ORVEX. The one-time pairing token has been cleared.");
+                connect();
+            });
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            getLogger().severe("ORVEX pairing was interrupted.");
+        } catch (IOException | RuntimeException exception) {
+            getLogger().severe("ORVEX pairing request failed: " + exception.getClass().getSimpleName());
+        }
+    }
+
+    private URI apiUri(String path) {
+        return URI.create(apiBase + path);
+    }
+
+    private URI websocketUri() {
+        String scheme = apiBase.startsWith("https://") ? "wss://" : "ws://";
+        String authority = apiBase.substring(apiBase.indexOf("://") + 3);
+        return URI.create(scheme + authority + "/api/v1/agent/connect");
+    }
+
+    private void connect() {
+        if (stopping || credential == null || credential.isBlank()
+                || !connecting.compareAndSet(false, true)) {
+            return;
+        }
+
+        httpClient.newWebSocketBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .header("Authorization", "Bearer " + credential)
+                .buildAsync(websocketUri(), new AgentListener())
+                .whenComplete((connected, error) -> {
+                    connecting.set(false);
+                    if (error != null && !stopping) {
+                        getLogger().warning("ORVEX connection failed. Reconnecting with backoff.");
+                        scheduleReconnect();
+                    } else if (connected != null) {
+                        socket = connected;
+                    }
+                });
+    }
+
+    private void sendHello(WebSocket webSocket) {
+        JsonObject payload = new JsonObject();
+        payload.addProperty("plugin_version", getDescription().getVersion());
+        payload.addProperty("paper_version", Bukkit.getVersion());
+        payload.addProperty("minecraft_version", Bukkit.getBukkitVersion().split("-")[0]);
+        payload.addProperty("java_version", System.getProperty("java.version", "unknown"));
+        JsonArray capabilities = new JsonArray();
+        capabilities.add("heartbeat");
+        capabilities.add("server.status");
+        payload.add("capabilities", capabilities);
+        sendEnvelope(webSocket, "hello", payload);
+
+        getServer().getScheduler().runTask(this, () -> {
+            if (heartbeatTask != null) {
+                heartbeatTask.cancel();
+            }
+            heartbeatTask = getServer().getScheduler().runTaskTimer(
+                    this,
+                    this::sendHeartbeatAndStatus,
+                    HEARTBEAT_TICKS,
+                    HEARTBEAT_TICKS
+            );
+        });
+    }
+
+    private void sendHeartbeatAndStatus() {
+        WebSocket current = socket;
+        if (current == null || stopping) {
+            return;
+        }
+
+        sendEnvelope(current, "heartbeat", new JsonObject());
+
+        Runtime runtime = Runtime.getRuntime();
+        JsonObject status = new JsonObject();
+        status.addProperty("online_players", Bukkit.getOnlinePlayers().size());
+        status.addProperty("max_players", Bukkit.getMaxPlayers());
+        status.addProperty("memory_used_bytes", runtime.totalMemory() - runtime.freeMemory());
+        status.addProperty("memory_max_bytes", runtime.maxMemory());
+        status.addProperty("uptime_seconds",
+                java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime() / 1000L);
+        sendEnvelope(current, "server.status", status);
+    }
+
+    private void sendEnvelope(WebSocket webSocket, String type, JsonObject payload) {
+        JsonObject envelope = new JsonObject();
+        envelope.addProperty("protocol_version", PROTOCOL_VERSION);
+        envelope.addProperty("message_id", UUID.randomUUID().toString());
+        envelope.addProperty("message_type", type);
+        envelope.add("payload", payload);
+        webSocket.sendText(gson.toJson(envelope), true);
+    }
+
+    private void scheduleReconnect() {
+        if (stopping) {
+            return;
+        }
+        getServer().getScheduler().runTask(this, () -> {
+            if (heartbeatTask != null) {
+                heartbeatTask.cancel();
+                heartbeatTask = null;
+            }
+            long baseDelay = Math.min(5L << Math.min(reconnectAttempts, 6), 300L);
+            long jitter = ThreadLocalRandom.current().nextLong(0, 6);
+            reconnectAttempts++;
+            getServer().getScheduler().runTaskLater(this, this::connect, (baseDelay + jitter) * 20L);
+        });
+    }
+
+    private void restrictConfigFile() {
+        try {
+            Set<PosixFilePermission> permissions = EnumSet.of(
+                    PosixFilePermission.OWNER_READ,
+                    PosixFilePermission.OWNER_WRITE
+            );
+            Files.setPosixFilePermissions(getDataFolder().toPath().resolve("config.yml"), permissions);
+        } catch (IOException | UnsupportedOperationException exception) {
+            getLogger().warning("Could not restrict config.yml permissions on this filesystem. Protect the server directory.");
+        }
+    }
+
+    @Override
+    public void onDisable() {
+        stopping = true;
+        if (heartbeatTask != null) {
+            heartbeatTask.cancel();
+            heartbeatTask = null;
+        }
+        WebSocket current = socket;
+        socket = null;
+        if (current != null) {
+            current.sendClose(WebSocket.NORMAL_CLOSURE, "plugin disabled");
+        }
+    }
+
+    private final class AgentListener implements WebSocket.Listener {
+        @Override
+        public void onOpen(WebSocket webSocket) {
+            socket = webSocket;
+            reconnectAttempts = 0;
+            getLogger().info("Connected to ORVEX Agent Gateway.");
+            sendHello(webSocket);
+            webSocket.request(1);
+        }
+
+        @Override
+        public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+            webSocket.request(1);
+            return null;
+        }
+
+        @Override
+        public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+            socket = null;
+            if (!stopping) {
+                getLogger().warning("ORVEX connection closed. Reconnecting.");
+                scheduleReconnect();
+            }
+            return null;
+        }
+
+        @Override
+        public void onError(WebSocket webSocket, Throwable error) {
+            socket = null;
+            if (!stopping) {
+                getLogger().warning("ORVEX connection error: " + error.getClass().getSimpleName());
+                scheduleReconnect();
+            }
+        }
+    }
+
+    private static final class CompletableFutureRunner {
+        private CompletableFutureRunner() {
+        }
+
+        private static void run(JavaPlugin plugin, Runnable action) {
+            java.util.concurrent.CompletableFuture.runAsync(action)
+                    .exceptionally(error -> {
+                        plugin.getLogger().severe("ORVEX background initialization failed: "
+                                + error.getClass().getSimpleName());
+                        return null;
+                    });
+        }
+    }
+}

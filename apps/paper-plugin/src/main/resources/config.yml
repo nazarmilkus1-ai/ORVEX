@@ -1,0 +1,10 @@
+# ORVEX API base URL. Use HTTPS outside localhost development.
+api-url: "https://api.example.com"
+
+# Paste a one-time pairing token generated in the ORVEX Dashboard.
+# The plugin clears this value after successful pairing.
+pairing-token: ""
+
+# Managed by the plugin after successful pairing. Do not share this credential.
+server-id: ""
+credential: ""
