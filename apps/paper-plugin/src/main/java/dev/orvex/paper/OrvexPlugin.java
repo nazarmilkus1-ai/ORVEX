@@ -177,9 +177,6 @@ public final class OrvexPlugin extends JavaPlugin {
         payload.add("capabilities", capabilities);
         sendEnvelope(webSocket, "hello", payload);
 
-        if (!reconnectScheduled.compareAndSet(false, true)) {
-            return;
-        }
         getServer().getScheduler().runTask(this, () -> {
             if (heartbeatTask != null) {
                 heartbeatTask.cancel();
@@ -222,7 +219,7 @@ public final class OrvexPlugin extends JavaPlugin {
     }
 
     private void scheduleReconnect() {
-        if (stopping) {
+        if (stopping || !reconnectScheduled.compareAndSet(false, true)) {
             return;
         }
         getServer().getScheduler().runTask(this, () -> {
