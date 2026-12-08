@@ -387,7 +387,7 @@ export default function App() {
       page = <RegisterForm />;
       break;
     case "/dashboard":
-      page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} /> : <LoginForm onLogin={setSession} />;
+      page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <LoginForm onLogin={setSession} />;
       break;
     default:
       page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <Home />;
