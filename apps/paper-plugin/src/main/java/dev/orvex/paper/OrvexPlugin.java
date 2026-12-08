@@ -20,6 +20,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -72,7 +73,7 @@ public final class OrvexPlugin extends JavaPlugin {
     private static boolean validApiBase(String value) {
         try {
             URI uri = URI.create(value);
-            if (uri.getHost() == null || uri.getUserInfo() != null
+            if (uri.getHost() == null || (uri.getRawPath() != null && !uri.getRawPath().isEmpty() && !"/".equals(uri.getRawPath())) || uri.getUserInfo() != null
                     || uri.getQuery() != null || uri.getFragment() != null) {
                 return false;
             }
@@ -136,9 +137,9 @@ public final class OrvexPlugin extends JavaPlugin {
     }
 
     private URI websocketUri() {
-        String scheme = apiBase.startsWith("https://") ? "wss://" : "ws://";
-        String authority = apiBase.substring(apiBase.indexOf("://") + 3);
-        return URI.create(scheme + authority + "/api/v1/agent/connect");
+        URI base = URI.create(apiBase);
+        String scheme = "https".equalsIgnoreCase(base.getScheme()) ? "wss://" : "ws://";
+        return URI.create(scheme + base.getRawAuthority() + "/api/v1/agent/connect");
     }
 
     private void connect() {
@@ -270,7 +271,7 @@ public final class OrvexPlugin extends JavaPlugin {
         @Override
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
             webSocket.request(1);
-            return null;
+            return CompletableFuture.completedFuture(null);
         }
 
         @Override
@@ -280,7 +281,7 @@ public final class OrvexPlugin extends JavaPlugin {
                 getLogger().warning("ORVEX connection closed. Reconnecting.");
                 scheduleReconnect();
             }
-            return null;
+            return CompletableFuture.completedFuture(null);
         }
 
         @Override

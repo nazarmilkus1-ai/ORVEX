@@ -217,6 +217,7 @@ The Rust test suite checks the envelope shape, non-empty safe message, stable co
 - `POST /api/v1/servers/{server_id}/pairing-token` rotates the pending pairing token for a server. Requires `servers.manage`.
 - `DELETE /api/v1/servers/{server_id}/agent-credential` revokes the active server credential and disconnects its current connection. Requires `servers.manage`.
 - `GET /api/v1/agent/connect` upgrades to an outbound TLS WebSocket connection authenticated by the server credential in the Authorization header. Credentials must never be placed in URL query parameters.
+- The initial Paper plugin is in `apps/paper-plugin`. It exchanges the one-time token, saves the server credential locally, connects over WebSocket, sends hello, and publishes heartbeat/status snapshots every 15 seconds.
 - Protocol v1 requires a `hello` envelope before heartbeat or status messages. Heartbeats are expected at least every 45 seconds. The server status snapshot is validated and stored as current state.
 - Each connection has a fencing ID. A newer connection replaces the previous one, and old sockets cannot update the server state after replacement.
 - Agent messages are limited to 64 KiB. Unknown message types, invalid payloads, and protocol mismatches close the connection.
