@@ -123,3 +123,13 @@ button, input { font: inherit; }
 .permission-editor label small { color: var(--muted); font-size: 9px; }
 .permission-actions { display: flex; align-items: center; gap: 12px; }
 .permission-actions .primary-button { flex: 1; }
+
+
+.member-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; }
+.member-actions select { max-width: 150px; min-height: 36px; }
+.danger-button { color: #ffaaaa; }
+.danger-button:hover { color: #ffd0d0; }
+@media (max-width: 560px) {
+  .member-actions { width: 100%; justify-content: flex-start; }
+  .member-actions select { max-width: none; width: 100%; }
+}
