@@ -289,6 +289,26 @@ function LoginForm({ onLogin }: { onLogin: (session: SessionData) => void }) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [challengeToken, setChallengeToken] = useState("");
   const [twoFactorCode, setTwoFactorCode] = useState("");
+  const [socialProviders, setSocialProviders] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE}/api/v1/auth/oauth/providers`, { credentials: "include", headers: { Accept: "application/json" } })
+      .then(async (response) => response.ok ? response.json() as Promise<string[]> : [])
+      .then((providers) => { if (active) setSocialProviders(providers); })
+      .catch(() => { if (active) setSocialProviders([]); });
+    const oauthError = new URLSearchParams(window.location.search).get("oauth_error");
+    if (oauthError) {
+      const messages: Record<string, string> = {
+        telegram_needs_link: "Спочатку увійди через email і пароль та підключи Telegram у профілі.",
+        email_not_verified: "Провайдер не підтвердив email. Перевір налаштування email у провайдера.",
+        cancelled: "Вхід скасовано.",
+        provider_unavailable: "Цей спосіб входу ще не налаштовано.",
+      };
+      setNotice({ kind: "error", message: messages[oauthError] ?? "Не вдалося завершити соціальний вхід." });
+    }
+    return () => { active = false; };
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -363,10 +383,86 @@ function LoginForm({ onLogin }: { onLogin: (session: SessionData) => void }) {
           <button className="primary-button" type="submit" disabled={busy || (accounts.length > 0 && !accountId)}>{busy ? "Входимо…" : accounts.length > 0 ? "Продовжити" : "Увійти"}</button>
         </form>
       )}
+      {!challengeToken && socialProviders.length > 0 && <div className="social-auth">
+        <div className="social-auth-divider">Або увійди через</div>
+        {socialProviders.map((provider) => <a className="social-auth-button" key={provider} href={`${API_BASE}/api/v1/auth/oauth/${provider}/start`}>
+          {provider === "google" ? "Google" : provider === "discord" ? "Discord" : "Telegram"}
+        </a>)}
+      </div>}
       {!challengeToken && <a className="text-link" href="/auth/forgot-password">Забув пароль?</a>}
       {!challengeToken && <div className="auth-switch">Ще немає акаунта? <a href="/auth/register">Зареєструватися</a></div>}
     </AuthCard>
   );
+}
+
+
+function OAuthCallback({ onLogin }: { onLogin: (session: SessionData) => void }) {
+  const [accounts, setAccounts] = useState<AccountChoice[]>([]);
+  const [accountId, setAccountId] = useState("");
+  const [challengeToken, setChallengeToken] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>({ kind: "info", message: "Завершуємо захищений вхід…" });
+
+  async function exchange(selectedAccount?: string) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await apiRequest<LoginResult>("/oauth/exchange", selectedAccount ? { account_id: selectedAccount } : {});
+      if (isAccountSelection(result)) {
+        setAccounts(result.accounts);
+        setAccountId(result.accounts[0]?.id ?? "");
+        setNotice({ kind: "info", message: "Обери акаунт ORVEX для входу." });
+      } else if (isTwoFactorRequired(result)) {
+        setChallengeToken(result.challenge_token);
+        setNotice({ kind: "info", message: "Введи код другого фактора." });
+      } else {
+        onLogin({ ...result, expiresAt: Date.now() + result.expires_in * 1000 });
+      }
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося завершити вхід." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    void exchange();
+  }, []);
+
+  async function verifyTwoFactor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await apiRequest<TokenResponse>("/2fa/verify", {
+        challenge_token: challengeToken,
+        code: code.trim(),
+      });
+      onLogin({ ...result, expiresAt: Date.now() + result.expires_in * 1000 });
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Код не прийнято." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <AuthCard title="Вхід через провайдера" subtitle="Підтвердження облікового запису ORVEX">
+    {accounts.length > 0 && !challengeToken && <form className="form-stack" onSubmit={(event) => { event.preventDefault(); void exchange(accountId); }}>
+      <label>Акаунт
+        <select value={accountId} onChange={(event) => setAccountId(event.target.value)} required>
+          {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+        </select>
+      </label>
+      <button className="primary-button" type="submit" disabled={busy || !accountId}>Продовжити</button>
+    </form>}
+    {challengeToken && <form className="form-stack" onSubmit={verifyTwoFactor}>
+      <label>Код або резервний код<input value={code} onChange={(event) => setCode(event.target.value)} autoComplete="one-time-code" maxLength={64} required /></label>
+      <button className="primary-button" type="submit" disabled={busy || !code.trim()}>Підтвердити</button>
+    </form>}
+    <NoticeView notice={notice} />
+    {notice?.kind === "error" && <a className="primary-link" href="/auth/login">Повернутися до входу <span>→</span></a>}
+  </AuthCard>;
 }
 
 function RegisterForm() {
@@ -472,6 +568,7 @@ type ActiveSessionData = {
   last_seen_at: string;
   is_current: boolean;
 };
+type SocialIdentityData = { provider: string; linked_at: string };
 
 function DashboardHome({ session, onLogout, onSessionUpdate }: { session: SessionData; onLogout: () => void; onSessionUpdate: (session: SessionData) => void }) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
@@ -489,6 +586,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [accountAuditBusy, setAccountAuditBusy] = useState(false);
   const [sessions, setSessions] = useState<ActiveSessionData[]>([]);
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
+  const [linkedSocialProviders, setLinkedSocialProviders] = useState<SocialIdentityData[]>([]);
   const [twoFactorSetup, setTwoFactorSetup] = useState<{ secret: string; otpauth_url: string } | null>(null);
   const [twoFactorRecoveryCodes, setTwoFactorRecoveryCodes] = useState<string[]>([]);
   const [twoFactorPassword, setTwoFactorPassword] = useState("");
@@ -532,6 +630,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       canReadAudit ? protectedRequest<AccountAuditEvent[]>("/api/v1/account/audit/events?limit=50", session) : Promise.resolve([]),
       canReadSessions ? protectedRequest<ActiveSessionData[]>("/api/v1/account/sessions", session) : Promise.resolve([]),
       protectedRequest<{ enabled: boolean }>("/api/v1/account/2fa/status", session),
+      protectedRequest<SocialIdentityData[]>("/api/v1/account/auth-providers", session),
     ]);
     setProfile(results[0]);
     setDisplayName(results[0].display_name);
@@ -545,6 +644,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     setAccountAuditHasMore(results[6].length === 50);
     setSessions(results[7]);
     setTwoFactorEnabled(results[8].enabled);
+    setLinkedSocialProviders(results[9]);
   }
 
   useEffect(() => {
@@ -765,6 +865,24 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     }, "Двофакторну автентифікацію вимкнено.");
   }
 
+
+  async function linkSocialProvider(provider: string) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await protectedRequest<{ authorization_url: string }>(
+        `/api/v1/account/auth-providers/${provider}/link`,
+        session,
+        "POST",
+        {},
+      );
+      window.location.assign(result.authorization_url);
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося почати підключення." });
+      setBusy(false);
+    }
+  }
+
   async function logout() {
     setBusy(true);
     setNotice(null);
@@ -824,6 +942,23 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
           <div className="recovery-code-list">{twoFactorRecoveryCodes.map((code) => <code key={code}>{code}</code>)}</div>
           <div className="field-hint">Кожен код працює один раз. Після закриття сторінки ORVEX більше не показуватиме їх.</div>
         </div>}
+      </section>
+
+
+      <section className="dashboard-section">
+        <h3>Способи входу</h3>
+        <div className="field-hint">Підключені провайдери дозволяють входити до цього ORVEX акаунта. Telegram не передає email, тому його спочатку потрібно прив'язати тут.</div>
+        <div className="social-provider-list">
+          {(["google", "discord", "telegram"] as const).map((provider) => {
+            const linked = linkedSocialProviders.some((item) => item.provider === provider);
+            return <div className="social-provider-row" key={provider}>
+              <span>{provider === "google" ? "Google" : provider === "discord" ? "Discord" : "Telegram"}</span>
+              {linked
+                ? <span className="provider-linked">Підключено</span>
+                : <button type="button" className="secondary-button" onClick={() => void linkSocialProvider(provider)} disabled={busy}>Підключити</button>}
+            </div>;
+          })}
+        </div>
       </section>
 
       {canReadSessions && <section className="dashboard-section">
@@ -1030,6 +1165,9 @@ export default function App() {
       break;
     case "/auth/login":
       page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <LoginForm onLogin={setSession} />;
+      break;
+    case "/auth/oauth/callback":
+      page = <OAuthCallback onLogin={setSession} />;
       break;
     case "/auth/register":
       page = <RegisterForm />;
