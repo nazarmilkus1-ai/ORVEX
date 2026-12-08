@@ -41,11 +41,6 @@ async fn main() {
 
 async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     let config = AppConfig::from_env()?;
-    let auth_state = AuthState::new(
-        config.jwt_secret.as_bytes(),
-        &config.jwt_issuer,
-        &config.jwt_audience,
-    );
     let database = PostgresServerRepository::connect_with_timeout(
         &config.database_url,
         config.max_db_connections,
@@ -56,6 +51,12 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     database.migrate().await?;
     database.ping().await?;
 
+    let auth_state = AuthState::with_pool(
+        config.jwt_secret.as_bytes(),
+        &config.jwt_issuer,
+        &config.jwt_audience,
+        database.pool().clone(),
+    );
     let identity_state = IdentityState::new(
         database.pool().clone(),
         config.jwt_secret.as_bytes(),
