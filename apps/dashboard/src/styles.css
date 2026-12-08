@@ -92,3 +92,23 @@ button, input { font: inherit; }
   .intro-footer { margin-top: 28px; flex-wrap: wrap; gap: 12px 20px; }
   .form-wrap { max-width: none; }
 }
+
+
+.dashboard-section { display: grid; gap: 13px; margin: 24px 0; padding-top: 20px; border-top: 1px solid var(--line); }
+.dashboard-section h3 { margin: 0; color: #e0eee5; font-size: 15px; font-weight: 650; }
+.dashboard-section h4 { margin: 8px 0 2px; color: #cbdcd1; font-size: 11px; }
+.section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.section-heading > span, .role-row > span { color: var(--muted); font-size: 10px; }
+.member-list, .invitation-list, .role-list { display: grid; gap: 8px; }
+.member-row, .invitation-row, .role-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(3, 12, 8, 0.22); }
+.member-info, .invitation-row > div { display: grid; min-width: 0; gap: 4px; }
+.member-info strong, .invitation-row strong, .role-row strong { overflow-wrap: anywhere; color: #dcebe2; font-size: 12px; font-weight: 650; }
+.member-info span, .invitation-row span, .member-info small { overflow-wrap: anywhere; color: var(--muted); font-size: 10px; }
+.member-row select { max-width: 145px; min-height: 36px; }
+.text-button { flex: 0 0 auto; border: 0; color: #a8e8c0; background: transparent; font: inherit; font-size: 10px; cursor: pointer; }
+.text-button:disabled { opacity: .5; cursor: wait; }
+.role-create { margin-top: 10px; }
+@media (max-width: 560px) {
+  .member-row, .invitation-row { align-items: flex-start; flex-direction: column; }
+  .member-row select { max-width: none; width: 100%; }
+}
