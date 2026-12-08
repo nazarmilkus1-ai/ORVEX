@@ -391,13 +391,17 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
 
   async function logout() {
     setBusy(true);
+    setNotice(null);
     try {
       await apiRequest("/logout");
-    } catch {
-      // Clear the local in-memory session even if the API is unavailable.
+      onLogout();
+    } catch (error) {
+      setNotice({
+        kind: "error",
+        message: error instanceof Error ? error.message : "Не вдалося завершити сесію. Перевір підключення та повтори.",
+      });
     } finally {
       setBusy(false);
-      onLogout();
     }
   }
 
