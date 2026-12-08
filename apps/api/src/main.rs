@@ -1,6 +1,7 @@
 mod auth;
 mod config;
 mod error;
+mod observability;
 
 use auth::{AuthClaims, AuthState, authenticate};
 use axum::{
@@ -13,9 +14,9 @@ use axum::{
 };
 use config::AppConfig;
 use error::ApiError;
+use observability::{MetricsState, prometheus_metrics, request_context};
 use orvex_infrastructure_postgres::PostgresServerRepository;
 use serde::Serialize;
-use std::{error::Error, time::Instant};
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
@@ -53,6 +54,7 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     database.ping().await?;
 
     let state = AppState { database };
+    let metrics = MetricsState::default();
     let protected_routes = Router::new()
         .route("/api/v1/me", get(current_identity))
         .route_layer(middleware::from_fn_with_state(auth_state, authenticate));
@@ -61,10 +63,11 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         .route("/health", get(liveness))
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
+        .route("/metrics", get(prometheus_metrics))
         .merge(protected_routes)
         .fallback(|| async { ApiError::not_found().into_response() })
         .with_state(state.clone())
-        .layer(middleware::from_fn(request_context));
+        .layer(middleware::from_fn_with_state(metrics, request_context));
 
     let listener = tokio::net::TcpListener::bind(config.bind_address).await?;
     tracing::info!(
@@ -119,27 +122,6 @@ async fn current_identity(axum::Extension(claims): axum::Extension<AuthClaims>) 
     .into_response()
 }
 
-async fn request_context(request: axum::extract::Request, next: middleware::Next) -> Response {
-    let request_id = Uuid::new_v4();
-    let method = request.method().clone();
-    let path = request.uri().path().to_owned();
-    let started = Instant::now();
-
-    let mut response = next.run(request).await;
-    if let Ok(value) = HeaderValue::from_str(&request_id.to_string()) {
-        response.headers_mut().insert("x-request-id", value);
-    }
-
-    tracing::info!(
-        %request_id,
-        %method,
-        %path,
-        status = response.status().as_u16(),
-        elapsed_ms = started.elapsed().as_millis(),
-        "HTTP request completed"
-    );
-    response
-}
 
 #[derive(Serialize)]
 struct HealthResponse {
