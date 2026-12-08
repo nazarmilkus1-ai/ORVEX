@@ -330,8 +330,13 @@ async fn verify_email(
     .fetch_optional(&mut *transaction)
     .await;
 
-    let Ok(Some((token_id, user_id))) = token else {
-        return ApiError::invalid_or_expired_token().into_response();
+    let (token_id, user_id) = match token {
+        Ok(Some(token)) => token,
+        Ok(None) => return ApiError::invalid_or_expired_token().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "email verification token lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
     };
 
     let result = async {
@@ -389,12 +394,19 @@ async fn resend_verification(
     .bind(&email)
     .fetch_optional(&mut *transaction)
     .await;
-    let Ok(Some((user_id, stored_email))) = user else {
-        if let Err(error) = transaction.commit().await {
-            tracing::error!(error = %error, "verification resend transaction commit failed");
+    let (user_id, stored_email) = match user {
+        Ok(Some(user)) => user,
+        Ok(None) => {
+            if let Err(error) = transaction.commit().await {
+                tracing::error!(error = %error, "verification resend transaction commit failed");
+                return ApiError::service_unavailable().into_response();
+            }
+            return email_request_accepted();
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "verification resend user lookup failed");
             return ApiError::service_unavailable().into_response();
         }
-        return email_request_accepted();
     };
 
     let token = Uuid::new_v4().simple().to_string();
@@ -470,12 +482,19 @@ async fn request_password_reset(
     .bind(&email)
     .fetch_optional(&mut *transaction)
     .await;
-    let Ok(Some((user_id, stored_email))) = user else {
-        if let Err(error) = transaction.commit().await {
-            tracing::error!(error = %error, "password reset request transaction commit failed");
+    let (user_id, stored_email) = match user {
+        Ok(Some(user)) => user,
+        Ok(None) => {
+            if let Err(error) = transaction.commit().await {
+                tracing::error!(error = %error, "password reset request transaction commit failed");
+                return ApiError::service_unavailable().into_response();
+            }
+            return email_request_accepted();
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "password reset user lookup failed");
             return ApiError::service_unavailable().into_response();
         }
-        return email_request_accepted();
     };
 
     let token = Uuid::new_v4().simple().to_string();
@@ -548,8 +567,13 @@ async fn confirm_password_reset(
     .bind(hash_token(&input.token))
     .fetch_optional(&mut *transaction)
     .await;
-    let Ok(Some((token_id, user_id))) = token else {
-        return ApiError::invalid_or_expired_token().into_response();
+    let (token_id, user_id) = match token {
+        Ok(Some(token)) => token,
+        Ok(None) => return ApiError::invalid_or_expired_token().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "password reset token lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
     };
     let result = async {
         sqlx::query("UPDATE users SET password_hash = $1, password_changed_at = NOW(), updated_at = NOW() WHERE id = $2")
@@ -583,6 +607,7 @@ async fn confirm_password_reset(
     StatusCode::NO_CONTENT.into_response()
 }
 
+#[allow(clippy::too_many_lines)]
 async fn change_password(
     State(state): State<IdentityState>,
     Extension(claims): Extension<AuthClaims>,
@@ -594,11 +619,18 @@ async fn change_password(
     let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
         return ApiError::unauthorized().into_response();
     };
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "password change transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
     let stored_hash = sqlx::query_scalar::<_, String>(
-        "SELECT password_hash FROM users WHERE id = $1",
+        "SELECT password_hash FROM users WHERE id = $1 FOR UPDATE",
     )
     .bind(user_id)
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *transaction)
     .await;
     let stored_hash = match stored_hash {
         Ok(Some(hash)) => hash,
@@ -625,13 +657,6 @@ async fn change_password(
         Ok(hash) => hash,
         Err(error) => {
             tracing::error!(error = %error, "password change hashing failed");
-            return ApiError::service_unavailable().into_response();
-        }
-    };
-    let mut transaction = match state.pool.begin().await {
-        Ok(transaction) => transaction,
-        Err(error) => {
-            tracing::error!(error = %error, "password change transaction could not start");
             return ApiError::service_unavailable().into_response();
         }
     };
