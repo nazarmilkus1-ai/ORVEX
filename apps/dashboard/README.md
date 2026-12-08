@@ -63,3 +63,6 @@ For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_
 - Logout revokes the server-side refresh session and clears the cookie.
 - Login, refresh and logout require an exact Origin match. Configure `ORVEX_CORS_ALLOWED_ORIGINS` with the Dashboard's full origin.
 - Dashboard and API should be on the same site, such as subdomains of one domain. For unrelated sites, use a same-origin reverse proxy or BFF.
+
+
+The account audit section also displays security events: successful and failed sign-ins, session rotation and logout, password changes and recovery, and email verification. Access is controlled by the `audit.read` permission. Secret credentials are never rendered in audit details.
