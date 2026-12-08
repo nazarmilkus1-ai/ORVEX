@@ -272,7 +272,7 @@ async fn dispatcher_schedules_retry_when_handler_times_out(pool: PgPool) {
     assert_eq!(report.processed, 0);
     assert_eq!(report.retried, 1);
     assert_eq!(report.lease_lost, 0);
-    assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
 
     let row = sqlx::query_as::<
         _,
