@@ -751,6 +751,9 @@ async fn request_email_change(
     }
     .await;
     if let Err(error) = result {
+        if is_unique_violation(&error) {
+            return email_request_accepted();
+        }
         tracing::error!(error = %error, "email change request could not be stored");
         return ApiError::service_unavailable().into_response();
     }
@@ -804,6 +807,27 @@ async fn confirm_email_change(
             return ApiError::service_unavailable().into_response();
         }
     };
+    let email_in_use = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE email_normalized = $1 AND id <> $2)",
+    )
+    .bind(&new_email_normalized)
+    .bind(user_id)
+    .fetch_one(&mut *transaction)
+    .await;
+    match email_in_use {
+        Ok(true) => {
+            return ApiError::conflict(
+                "email_already_registered",
+                "This email address is already in use",
+            )
+            .into_response();
+        }
+        Ok(false) => {}
+        Err(error) => {
+            tracing::error!(error = %error, "email change confirmation uniqueness check failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
     let result = async {
         sqlx::query(
             "UPDATE users SET email = $2, email_normalized = $3, email_verified_at = NOW(), updated_at = NOW()
@@ -860,6 +884,13 @@ async fn confirm_email_change(
     }
     .await;
     if let Err(error) = result {
+        if is_unique_violation(&error) {
+            return ApiError::conflict(
+                "email_already_registered",
+                "This email address is already in use",
+            )
+            .into_response();
+        }
         tracing::error!(error = %error, "email change confirmation failed");
         return ApiError::service_unavailable().into_response();
     }
