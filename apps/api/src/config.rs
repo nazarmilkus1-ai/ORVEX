@@ -190,10 +190,9 @@ mod tests {
             ]
         );
         assert!(parse_ip_list("127.0.0.1, proxy.local", "ORVEX_TRUSTED_PROXY_IPS").is_err());
-        assert!(
-            parse_ip_list("", "ORVEX_TRUSTED_PROXY_IPS")
-                .expect("empty list")
-                .is_empty()
+        assert_eq!(
+            parse_ip_list("", "ORVEX_TRUSTED_PROXY_IPS").expect("empty list"),
+            Vec::<std::net::IpAddr>::new()
         );
     }
 
