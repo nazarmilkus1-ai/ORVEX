@@ -66,7 +66,10 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         .nest("/api/v1/auth", identity::routes())
         .with_state(identity_state.clone());
     let protected_identity_routes = identity::protected_routes()
-        .route_layer(middleware::from_fn_with_state(auth_state.clone(), authenticate))
+        .route_layer(middleware::from_fn_with_state(
+            auth_state.clone(),
+            authenticate,
+        ))
         .with_state(identity_state);
 
     let state = AppState { database };
