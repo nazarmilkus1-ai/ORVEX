@@ -641,7 +641,9 @@ async fn change_password(
             .await;
     let stored_hash = match stored_hash {
         Ok(Some(hash)) => hash,
-        Ok(None) => return ApiError::unauthorized().into_response(),
+        Ok(None) => {
+            return attach_refresh_cookie(ApiError::unauthorized().into_response(), None);
+        }
         Err(error) => {
             tracing::error!(error = %error, "password change lookup failed");
             return ApiError::service_unavailable().into_response();
@@ -813,7 +815,7 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
     .await;
 
     let Ok(Some((session_id, user_id, account_id))) = session else {
-        return ApiError::unauthorized().into_response();
+        return attach_refresh_cookie(ApiError::unauthorized().into_response(), None);
     };
 
     let row = sqlx::query_as::<_, LoginRow>(
