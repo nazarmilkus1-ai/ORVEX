@@ -2,7 +2,7 @@ use axum::{
     extract::Request,
     http::{HeaderMap, header::AUTHORIZATION},
     middleware::Next,
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use crate::error::ApiError;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
