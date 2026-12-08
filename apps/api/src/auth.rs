@@ -1,10 +1,10 @@
+use crate::error::ApiError;
 use axum::{
     extract::Request,
     http::{HeaderMap, header::AUTHORIZATION},
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use crate::error::ApiError;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
