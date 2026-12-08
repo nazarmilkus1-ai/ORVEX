@@ -119,3 +119,12 @@ Do not expose the HS256 secret to dashboard clients. Supply it only as a deploym
 ### Account security audit
 
 Security-relevant identity actions are written to the account audit stream in the same PostgreSQL transaction as the session or credential change where applicable. Events include successful and failed password logins, refresh-session rotation and revocation, password changes and resets, and email verification. Failed attempts are associated only with known users and their active account memberships. Audit records contain action identifiers and session IDs, never passwords, access tokens, refresh tokens, verification tokens, reset tokens, or password hashes. Read events through `GET /api/v1/account/audit/events` with the `audit.read` permission.
+
+
+### Active account sessions
+
+- `GET /api/v1/account/sessions` requires `sessions.read` and returns active, unexpired sessions for the authenticated user and selected account.
+- `DELETE /api/v1/account/sessions/{session_id}` requires `sessions.manage`. It revokes only a session belonging to the authenticated user and account, and writes `auth.session_revoked` to the account audit stream in the same transaction.
+- The current browser session is identified by comparing the HttpOnly refresh-cookie hash on the server. It cannot be revoked through the remote-session endpoint; use logout instead.
+- Session metadata includes creation time, expiry, last refresh time and a bounded User-Agent string. IP addresses and refresh-token values are not stored or exposed.
+- The migration grants the two session permissions to existing Owner roles and to future Owner roles through the permission catalog.
