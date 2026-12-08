@@ -58,7 +58,7 @@ Login request:
 }
 ```
 
-Access tokens are HS256 JWTs valid for 15 minutes. Refresh tokens are random opaque values valid for 30 days. Only SHA-256 hashes of refresh and email-verification tokens are stored in PostgreSQL. Passwords are hashed with Argon2id through the Argon2 crate defaults. The API never returns password hashes or stored token hashes.
+Access tokens are HS256 JWTs valid for 15 minutes. Refresh tokens are random opaque values valid for 30 days. Only SHA-256 hashes of refresh, email-verification, and password-reset tokens are stored in PostgreSQL. Passwords are hashed with Argon2id through the Argon2 crate defaults. The API never returns password hashes or stored token hashes.
 
 Email requests are written to the PostgreSQL outbox in the same transaction as their one-time tokens. Event types are `identity.email_verification_requested` and `identity.password_reset_requested`. The event payload contains the recipient address and one-time token for the mail worker. The API applies a per-address cooldown of 60 seconds and a maximum of five requests per action per day. The response is generic to prevent account enumeration.
 
