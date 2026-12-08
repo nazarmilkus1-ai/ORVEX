@@ -19,7 +19,7 @@ use identity::IdentityState;
 use observability::{MetricsState, prometheus_metrics, request_context};
 use orvex_infrastructure_postgres::PostgresServerRepository;
 use serde::Serialize;
-use std::error::Error;
+use std::{error::Error, net::SocketAddr};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
@@ -64,6 +64,7 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         &config.jwt_issuer,
         &config.jwt_audience,
         config.cors_allowed_origins.clone(),
+        config.trusted_proxy_ips.clone(),
     );
     let identity_routes = Router::new()
         .nest("/api/v1/auth", identity::routes())
@@ -118,7 +119,10 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         "ORVEX API is ready"
     );
 
-    let result = axum::serve(listener, app)
+    let result = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
         .with_graceful_shutdown(shutdown_signal())
         .await;
 
