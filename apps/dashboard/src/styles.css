@@ -112,3 +112,14 @@ button, input { font: inherit; }
   .member-row, .invitation-row { align-items: flex-start; flex-direction: column; }
   .member-row select { max-width: none; width: 100%; }
 }
+
+
+.role-card { display: grid; gap: 10px; }
+.permission-editor { display: grid; gap: 9px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(3, 12, 8, 0.22); }
+.permission-editor > label { display: flex; align-items: flex-start; gap: 9px; color: #dcebe2; font-size: 11px; cursor: pointer; }
+.permission-editor input { width: 15px; height: 15px; margin: 1px 0 0; accent-color: #9be4bd; }
+.permission-editor label span { display: grid; gap: 3px; }
+.permission-editor label strong { font-size: 11px; font-weight: 550; }
+.permission-editor label small { color: var(--muted); font-size: 9px; }
+.permission-actions { display: flex; align-items: center; gap: 12px; }
+.permission-actions .primary-button { flex: 1; }
