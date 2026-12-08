@@ -180,3 +180,14 @@ button, input { font: inherit; }
   background: rgba(0,0,0,.18);
   font-size: 12px;
 }
+
+
+.social-auth { display: grid; gap: 10px; margin-top: 20px; }
+.social-auth-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 11px; }
+.social-auth-divider::before, .social-auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.social-auth-button { display: flex; align-items: center; justify-content: center; min-height: 44px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,0.025); color: #e8f1ed; font-size: 13px; font-weight: 700; transition: border-color .15s ease, background .15s ease; }
+.social-auth-button:hover { border-color: rgba(155,228,189,.45); background: rgba(155,228,189,.06); }
+.social-provider-list { display: grid; gap: 10px; margin-top: 14px; }
+.social-provider-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.social-provider-row > span:first-child { font-weight: 700; font-size: 13px; }
+.provider-linked { color: var(--green); font-size: 12px; font-weight: 700; }
