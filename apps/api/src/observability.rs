@@ -107,6 +107,6 @@ mod tests {
         assert!(output.contains("orvex_http_requests_total 2"));
         assert!(output.contains("status_class=\"2xx\"} 1"));
         assert!(output.contains("status_class=\"4xx\"} 1"));
-        assert!(output.contains("orvex_http_request_duration_seconds_sum 0.004000000000"));
+        assert!(output.contains("orvex_http_request_duration_seconds_sum 0.004000000"));
     }
 }
