@@ -1083,6 +1083,221 @@ mod tests {
         assert_eq!(hash_token("test"), hash_token("test"));
         assert_ne!(hash_token("test"), hash_token("other"));
     }
+
+    async fn test_pool() -> Option<PgPool> {
+        let database_url = std::env::var("DATABASE_URL").ok()?;
+        let repository = orvex_infrastructure_postgres::PostgresServerRepository::connect(
+            &database_url,
+            5,
+        )
+        .await
+        .ok()?;
+        repository.migrate().await.ok()?;
+        Some(repository.pool().clone())
+    }
+
+    #[tokio::test]
+    async fn email_request_throttle_enforces_cooldown_and_daily_limit() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let email = format!("throttle-{}@example.com", Uuid::new_v4());
+        let email_hash = hash_token(&email);
+
+        assert!(reserve_email_request(&pool, "password_reset", &email)
+            .await
+            .expect("first request should be accepted"));
+        assert!(!reserve_email_request(&pool, "password_reset", &email)
+            .await
+            .expect("cooldown check should succeed"));
+
+        for expected_count in 2..=5 {
+            sqlx::query(
+                "UPDATE identity_email_request_limits
+                 SET last_requested_at = NOW() - INTERVAL '61 seconds'
+                 WHERE action = 'password_reset' AND email_hash = $1",
+            )
+            .bind(&email_hash)
+            .execute(&pool)
+            .await
+            .expect("test should advance the cooldown");
+
+            assert!(reserve_email_request(&pool, "password_reset", &email)
+                .await
+                .expect("request inside daily limit should be accepted"));
+            let count = sqlx::query_scalar::<_, i32>(
+                "SELECT request_count FROM identity_email_request_limits
+                 WHERE action = 'password_reset' AND email_hash = $1",
+            )
+            .bind(&email_hash)
+            .fetch_one(&pool)
+            .await
+            .expect("request count should be readable");
+            assert_eq!(count, expected_count);
+        }
+
+        sqlx::query(
+            "UPDATE identity_email_request_limits
+             SET last_requested_at = NOW() - INTERVAL '61 seconds'
+             WHERE action = 'password_reset' AND email_hash = $1",
+        )
+        .bind(&email_hash)
+        .execute(&pool)
+        .await
+        .expect("test should advance the cooldown");
+        assert!(!reserve_email_request(&pool, "password_reset", &email)
+            .await
+            .expect("daily limit check should succeed"));
+
+        sqlx::query(
+            "UPDATE identity_email_request_limits
+             SET window_started_at = NOW() - INTERVAL '1 day 1 second',
+                 last_requested_at = NOW() - INTERVAL '61 seconds'
+             WHERE action = 'password_reset' AND email_hash = $1",
+        )
+        .bind(&email_hash)
+        .execute(&pool)
+        .await
+        .expect("test should expire the daily window");
+        assert!(reserve_email_request(&pool, "password_reset", &email)
+            .await
+            .expect("new daily window should accept a request"));
+
+        let reset_count = sqlx::query_scalar::<_, i32>(
+            "SELECT request_count FROM identity_email_request_limits
+             WHERE action = 'password_reset' AND email_hash = $1",
+        )
+        .bind(&email_hash)
+        .fetch_one(&pool)
+        .await
+        .expect("reset request count should be readable");
+        assert_eq!(reset_count, 1);
+
+        assert!(reserve_email_request(&pool, "email_verification", &email)
+            .await
+            .expect("each email action has an independent limit"));
+
+        sqlx::query("DELETE FROM identity_email_request_limits WHERE email_hash = $1")
+            .bind(email_hash)
+            .execute(&pool)
+            .await
+            .expect("test throttle rows should be removed");
+    }
+
+    #[tokio::test]
+    async fn password_reset_token_is_single_use_and_revokes_refresh_sessions() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let session_id = Uuid::new_v4();
+        let reset_token_id = Uuid::new_v4();
+        let email = format!("reset-{}@example.com", user_id);
+        let reset_token = Uuid::new_v4().simple().to_string();
+        let old_password_hash = hash_password("old-password-long")
+            .expect("test password should be hashed");
+
+        sqlx::query(
+            "INSERT INTO users
+             (id, email, email_normalized, display_name, password_hash, email_verified_at)
+             VALUES ($1, $2, $2, 'Reset Test', $3, NOW())",
+        )
+        .bind(user_id)
+        .bind(&email)
+        .bind(old_password_hash)
+        .execute(&pool)
+        .await
+        .expect("test user should be inserted");
+        sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, 'Reset Test', $2)")
+            .bind(account_id)
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be inserted");
+        sqlx::query(
+            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days')",
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .bind(account_id)
+        .bind(hash_token("test-refresh-token"))
+        .execute(&pool)
+        .await
+        .expect("test refresh session should be inserted");
+        sqlx::query(
+            "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at)
+             VALUES ($1, $2, $3, NOW() + INTERVAL '1 hour')",
+        )
+        .bind(reset_token_id)
+        .bind(user_id)
+        .bind(hash_token(&reset_token))
+        .execute(&pool)
+        .await
+        .expect("test reset token should be inserted");
+
+        let state = IdentityState::new(
+            pool.clone(),
+            b"orvex-test-secret-long-enough-for-hmac",
+            "orvex-test",
+            "orvex-dashboard",
+        );
+        let response = confirm_password_reset(
+            State(state.clone()),
+            Json(PasswordResetRequest {
+                token: reset_token.clone(),
+                new_password: "new-password-long".to_owned(),
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+        let stored_hash = sqlx::query_scalar::<_, String>(
+            "SELECT password_hash FROM users WHERE id = $1",
+        )
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .expect("updated password hash should be readable");
+        let parsed_hash =
+            PasswordHash::new(&stored_hash).expect("updated password hash should be valid");
+        assert!(
+            Argon2::default()
+                .verify_password("new-password-long".as_bytes(), &parsed_hash)
+                .is_ok()
+        );
+
+        let revoked_at = sqlx::query_scalar::<_, Option<chrono::DateTime<Utc>>>(
+            "SELECT revoked_at FROM refresh_sessions WHERE id = $1",
+        )
+        .bind(session_id)
+        .fetch_one(&pool)
+        .await
+        .expect("refresh session should be readable");
+        assert!(revoked_at.is_some());
+
+        let replay = confirm_password_reset(
+            State(state),
+            Json(PasswordResetRequest {
+                token: reset_token,
+                new_password: "another-password-long".to_owned(),
+            }),
+        )
+        .await;
+        assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+
+        sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be removed");
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
+    }
 }
 
 #[derive(Serialize)]
