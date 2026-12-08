@@ -55,10 +55,17 @@ CREATE TABLE role_permissions (
 );
 
 CREATE TABLE membership_roles (
-    membership_id UUID NOT NULL REFERENCES account_memberships(id) ON DELETE CASCADE,
-    role_id UUID NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    membership_id UUID NOT NULL,
+    role_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (membership_id, role_id)
+    PRIMARY KEY (membership_id, role_id),
+    CONSTRAINT membership_roles_membership_fk
+        FOREIGN KEY (account_id, membership_id)
+        REFERENCES account_memberships(account_id, id) ON DELETE CASCADE,
+    CONSTRAINT membership_roles_role_fk
+        FOREIGN KEY (account_id, role_id)
+        REFERENCES roles(account_id, id) ON DELETE CASCADE
 );
 
 CREATE TABLE refresh_sessions (
