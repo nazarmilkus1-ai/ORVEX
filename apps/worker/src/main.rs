@@ -43,7 +43,11 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         &from,
         &public_base_url,
     )?;
-    let worker = OutboxWorker::new(repository, publisher, worker_id.clone(), 10, 30)?;
+    let worker = OutboxWorker::new(repository, publisher, worker_id.clone(), 10, 30)?
+        .with_event_types(vec![
+            "identity.email_verification_requested".to_owned(),
+            "identity.password_reset_requested".to_owned(),
+        ])?;
 
     tracing::info!(worker_id, "ORVEX SMTP outbox worker started");
     let shutdown = tokio::signal::ctrl_c();
