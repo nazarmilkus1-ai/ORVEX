@@ -31,7 +31,9 @@ If the consumer's effect is in a different system that cannot share a transactio
 ## Lease and timeout behavior
 
 - A lease grants temporary ownership of one delivery attempt.
-- Lease renewal uses a fencing token. A worker with an obsolete token cannot acknowledge or reschedule the event.
+- Lease renewal uses a fencing token. A worker with an obsolete token cannot acknowledge, reschedule, or dead-letter the event.
+- Inbox processing retries failures with bounded exponential delay. After the configured maximum attempts (default 10), the event enters a terminal dead-letter state and is excluded from normal claims.
+- Dead-letter records retain the event payload, attempt count, timestamp, and last diagnostic for later inspection. Reprocessing requires an explicit administrative workflow, which is not implemented yet.
 - A delivery timeout means the outcome is **unknown**, not that the destination definitely did nothing.
 - When a lease is lost, the worker stops waiting for that publisher future and does not acknowledge the event.
 - External consumers must tolerate duplicate requests even when the worker cancels its local future.
@@ -45,6 +47,6 @@ If the consumer's effect is in a different system that cannot share a transactio
 
 ## Current implementation boundary
 
-The worker currently implements PostgreSQL claiming, lease renewal, retry scheduling, timeout handling, and acknowledgement. A concrete transport publisher and its durable consumer inbox are not implemented yet.
+The worker currently implements PostgreSQL claiming, lease renewal, retry scheduling, timeout handling, acknowledgement, and bounded inbox dead-lettering. A concrete transport publisher is not implemented yet.
 
 Do not connect a publisher that returns success without delivering the event. The worker must only acknowledge after a real destination confirms durable acceptance.
