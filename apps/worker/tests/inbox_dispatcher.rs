@@ -1,8 +1,6 @@
 use async_trait::async_trait;
 use orvex_application::{EventConsumer, EventHandlingError, IncomingEvent};
-use orvex_infrastructure_postgres::inbox::{
-    InboxInsertResult, PostgresInboxRepository,
-};
+use orvex_infrastructure_postgres::inbox::{InboxInsertResult, PostgresInboxRepository};
 use orvex_worker::inbox::InboxDispatcher;
 use sqlx::PgPool;
 use std::collections::HashMap;
@@ -54,9 +52,9 @@ impl EventConsumer for TestConsumer {
 
         match self.behavior {
             HandlerBehavior::Succeed => Ok(()),
-            HandlerBehavior::Fail => Err(EventHandlingError::retryable(
-                "simulated consumer failure",
-            )),
+            HandlerBehavior::Fail => {
+                Err(EventHandlingError::retryable("simulated consumer failure"))
+            }
             HandlerBehavior::Block => std::future::pending().await,
         }
     }
@@ -147,7 +145,14 @@ async fn dispatcher_releases_failed_event_for_retry(pool: PgPool) {
     assert_eq!(report.lease_lost, 0);
     assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
 
-    let row = sqlx::query_as::<_, (Option<String>, Option<String>, Option<chrono::DateTime<chrono::Utc>>)>(
+    let row = sqlx::query_as::<
+        _,
+        (
+            Option<String>,
+            Option<String>,
+            Option<chrono::DateTime<chrono::Utc>>,
+        ),
+    >(
         "SELECT locked_by, last_error, processed_at FROM inbox_events
          WHERE consumer_name = $1 AND event_id = $2",
     )
