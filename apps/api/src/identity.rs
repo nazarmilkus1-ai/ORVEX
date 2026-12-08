@@ -1177,7 +1177,7 @@ async fn issue_session(
         .bind(row.account_id)
         .bind(hash_token(&refresh_token))
         .bind(Utc::now() + Duration::days(REFRESH_TOKEN_DAYS))
-        .bind(user_agent)
+        .bind(user_agent.as_deref())
         .execute(&mut *transaction)
         .await?;
         if has_prior_sessions && !known_browser && user_agent.is_some() {
