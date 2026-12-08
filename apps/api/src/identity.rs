@@ -1689,7 +1689,10 @@ async fn enroll_two_factor(
             return ApiError::service_unavailable().into_response();
         }
     };
-    if Argon2::default().verify_password(input.password.as_bytes(), &parsed).is_err() {
+    if Argon2::default()
+        .verify_password(input.password.as_bytes(), &parsed)
+        .is_err()
+    {
         return ApiError::unauthorized().into_response();
     }
     let email = match sqlx::query_scalar::<_, String>("SELECT email FROM users WHERE id = $1")
@@ -1934,13 +1937,12 @@ async fn disable_two_factor(
     let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
         return ApiError::unauthorized().into_response();
     };
-    let password_hash = match sqlx::query_scalar::<_, String>(
-        "SELECT password_hash FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_optional(&state.pool)
-    .await
-    {
+    let password_hash =
+        match sqlx::query_scalar::<_, String>("SELECT password_hash FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&state.pool)
+            .await
+        {
         Ok(Some(hash)) => hash,
         Ok(None) => return ApiError::unauthorized().into_response(),
         Err(error) => {
@@ -2032,12 +2034,11 @@ async fn disable_two_factor(
                 return ApiError::service_unavailable().into_response();
             }
         };
-        if let Err(error) = sqlx::query(
-            "UPDATE user_totp_recovery_codes SET used_at = NOW() WHERE id = $1",
-        )
-        .bind(recovery_id)
-        .execute(&mut *transaction)
-        .await
+        if let Err(error) =
+            sqlx::query("UPDATE user_totp_recovery_codes SET used_at = NOW() WHERE id = $1")
+                .bind(recovery_id)
+                .execute(&mut *transaction)
+                .await
         {
             tracing::error!(error = %error, "TOTP recovery code consumption failed");
             return ApiError::service_unavailable().into_response();
