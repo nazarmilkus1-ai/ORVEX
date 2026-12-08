@@ -3,6 +3,7 @@
 //! This crate coordinates domain behavior through ports. It does not depend on
 //! HTTP, database drivers, or infrastructure implementations.
 
+pub mod dead_letters;
 pub mod events;
 
 pub use events::{EventConsumer, EventHandlingError, EventValidationError, IncomingEvent};
