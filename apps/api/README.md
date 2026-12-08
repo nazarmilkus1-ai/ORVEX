@@ -223,3 +223,6 @@ The Rust test suite checks the envelope shape, non-empty safe message, stable co
 - Agent messages are limited to 64 KiB. Unknown message types, invalid payloads, and protocol mismatches close the connection.
 - The server list reports a connection as `stale` when the last heartbeat is older than 45 seconds. A disconnected socket is marked `offline`.
 - The first protocol slice supports `hello`, `heartbeat`, `server.status`, `welcome`, `heartbeat.ack`, and `server.status.ack`. Remote command execution is a later protocol stage.
+
+
+Pairing and credential lifecycle is audited in `account_audit_events`. PostgreSQL enforces at most one unused pairing token and one active agent credential per server, including concurrent pairing attempts. The API records the last credential use time. A connection that stops heartbeating for 45 seconds is marked `stale`; a clean disconnect is marked `offline`.

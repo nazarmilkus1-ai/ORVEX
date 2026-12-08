@@ -3,3 +3,5 @@ version: ${version}
 main: dev.orvex.paper.OrvexPlugin
 api-version: '1.21'
 description: Secure Paper server connection for the ORVEX platform
+libraries:
+  - com.google.code.gson:gson:2.11.0

@@ -455,8 +455,8 @@ async fn pair_agent(State(state): State<AgentState>, Json(request): Json<PairReq
         }
     };
 
-    let pairing = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
-        "SELECT id, account_id, server_id
+    let pairing = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
+        "SELECT id, account_id, server_id, created_by
          FROM server_pairing_tokens
          WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()
          FOR UPDATE",
@@ -465,7 +465,7 @@ async fn pair_agent(State(state): State<AgentState>, Json(request): Json<PairReq
     .fetch_optional(&mut *transaction)
     .await;
 
-    let Some((pairing_id, _account_id, server_id)) = (match pairing {
+    let Some((pairing_id, account_id, server_id, created_by)) = (match pairing {
         Ok(pairing) => pairing,
         Err(error) => {
             tracing::error!(error = %error, "agent pairing token lookup failed");
@@ -515,6 +515,22 @@ async fn pair_agent(State(state): State<AgentState>, Json(request): Json<PairReq
     }
 
     if let Err(error) = sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, $3, 'server.agent_paired', 'server', $4, '{}'::jsonb)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(created_by)
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "agent pairing audit event could not be written");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    if let Err(error) = sqlx::query(
         "UPDATE servers SET connection_state = 'offline', agent_connection_id = NULL
          WHERE id = $1",
     )
@@ -558,8 +574,9 @@ async fn connect_agent(
     };
 
     let server_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT server_id FROM server_agent_credentials
-         WHERE token_hash = $1 AND revoked_at IS NULL",
+        "UPDATE server_agent_credentials SET last_used_at = NOW()
+         WHERE token_hash = $1 AND revoked_at IS NULL
+         RETURNING server_id",
     )
     .bind(hash_secret(credential))
     .fetch_optional(&state.pool)
@@ -890,7 +907,14 @@ async fn agent_socket(
     }
 
     if let Err(error) = sqlx::query(
-        "UPDATE servers SET connection_state = 'offline', agent_connection_id = NULL
+        "UPDATE servers
+         SET connection_state = CASE
+                 WHEN last_seen_at IS NOT NULL
+                  AND last_seen_at <= NOW() - INTERVAL '45 seconds'
+                 THEN 'stale'
+                 ELSE 'offline'
+             END,
+             agent_connection_id = NULL
          WHERE id = $1 AND agent_connection_id = $2",
     )
     .bind(server_id)

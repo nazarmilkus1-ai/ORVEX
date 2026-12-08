@@ -38,6 +38,7 @@ public final class OrvexPlugin extends JavaPlugin {
     private volatile WebSocket socket;
     private BukkitTask heartbeatTask;
     private int reconnectAttempts;
+    private final AtomicBoolean reconnectScheduled = new AtomicBoolean(false);
     private volatile boolean stopping;
 
     @Override
@@ -47,6 +48,7 @@ public final class OrvexPlugin extends JavaPlugin {
         serverId = getConfig().getString("server-id", "").trim();
         credential = getConfig().getString("credential", "").trim();
         String pairingToken = getConfig().getString("pairing-token", "").trim();
+        restrictConfigFile();
 
         if (!validApiBase(apiBase)) {
             getLogger().severe("Set api-url to an HTTPS ORVEX API URL (HTTP is allowed only for localhost development).");
@@ -175,6 +177,9 @@ public final class OrvexPlugin extends JavaPlugin {
         payload.add("capabilities", capabilities);
         sendEnvelope(webSocket, "hello", payload);
 
+        if (!reconnectScheduled.compareAndSet(false, true)) {
+            return;
+        }
         getServer().getScheduler().runTask(this, () -> {
             if (heartbeatTask != null) {
                 heartbeatTask.cancel();
@@ -228,7 +233,10 @@ public final class OrvexPlugin extends JavaPlugin {
             long baseDelay = Math.min(5L << Math.min(reconnectAttempts, 6), 300L);
             long jitter = ThreadLocalRandom.current().nextLong(0, 6);
             reconnectAttempts++;
-            getServer().getScheduler().runTaskLater(this, this::connect, (baseDelay + jitter) * 20L);
+            getServer().getScheduler().runTaskLater(this, () -> {
+                reconnectScheduled.set(false);
+                connect();
+            }, (baseDelay + jitter) * 20L);
         });
     }
 
@@ -263,6 +271,7 @@ public final class OrvexPlugin extends JavaPlugin {
         public void onOpen(WebSocket webSocket) {
             socket = webSocket;
             reconnectAttempts = 0;
+            reconnectScheduled.set(false);
             getLogger().info("Connected to ORVEX Agent Gateway.");
             sendHello(webSocket);
             webSocket.request(1);

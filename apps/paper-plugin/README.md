@@ -29,6 +29,6 @@ The plugin makes outbound HTTPS and WebSocket connections. No inbound server por
 
 Heartbeat and status snapshots are sent every 15 seconds. The plugin reports online players, max players, JVM memory and process uptime. TPS/MSPT and remote commands are not included in this first plugin slice.
 
-The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. On POSIX filesystems, the plugin attempts to restrict the config file to owner read/write. Keep the entire server directory private and back it up securely.
+The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. The plugin loads Gson through Paper plugin libraries and attempts to restrict the config file to owner read/write on POSIX filesystems. Keep the entire server directory private and back it up securely.
 
 If the credential is revoked from the Dashboard, the current connection is closed by the API and the plugin must be paired again with a new token.

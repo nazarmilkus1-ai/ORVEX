@@ -21,7 +21,7 @@ ORVEX is in active foundation engineering. The repository already contains a Rus
 ### Not implemented yet
 
 - Remote command execution, historical metrics and production-grade agent operations.
-- Server pairing, one-time tokens, server-specific credentials and authenticated Agent WebSocket gateway are implemented for protocol v1.
+- Server pairing, one-time tokens, server-specific credentials and authenticated Agent WebSocket gateway are implemented for protocol v1. PostgreSQL enforces one pending token and one active credential per server.
 - Basic live status snapshots are implemented. End-to-end server commands, historical metrics, logs, player and moderation operations remain future work.
 - Backup, file, plugin, world, economy, and automation modules.
 - Production email provider, production infrastructure, deployment, secrets management, and operational monitoring.
