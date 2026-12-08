@@ -1251,6 +1251,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::too_many_lines)]
     async fn login_requires_explicit_account_when_user_has_multiple_memberships() {
         let Some(pool) = test_pool().await else {
             return;
