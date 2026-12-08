@@ -111,9 +111,20 @@ The authorization middleware verifies JWT signature, expiry, issuer and audience
 
 Implemented: local email/password registration, email verification and resend requests, password reset request and confirmation, authenticated password change, login, access-token issuance, refresh rotation and revocation, account creation, profile read/update, member directory, member suspension/reactivation/removal with a paginated audit-history endpoint, email invitations and acceptance, Owner role, custom roles, permission catalog, role assignment, role-creation, role-permission and member role-assignment audit events, and live database-backed authorization.
 
-Still required before calling Identity production-complete: configure and deploy the SMTP worker, account invitations and member management endpoints, active-session listing and revocation, login throttling and suspicious-login controls, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for remaining security and invitation changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
+Still required before calling Identity production-complete: configure and deploy the SMTP worker, account invitations and member management endpoints, active-session listing and revocation, source-network login throttling, user-facing suspicious-login notifications, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for remaining security and invitation changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
 
 Do not expose the HS256 secret to dashboard clients. Supply it only as a deployment secret. Never commit real credentials.
+
+
+### Login throttling and browser-change audit
+
+- Login failures are counted by a SHA-256 hash of the normalized email address. The raw email is not stored in the throttle table.
+- Eight failed attempts within 15 minutes temporarily block further login attempts for that email for 15 minutes. A successful password check clears the counter.
+- The response for a blocked address remains the same generic unauthorized response used for invalid credentials. Unknown addresses are also counted, which avoids making the throttle a user-existence oracle.
+- The limiter is PostgreSQL-backed and shared across API instances. Its table stores only the email hash, rolling-window counters, block expiry and update time.
+- When a user with existing sessions signs in with a User-Agent value not seen in their prior sessions, ORVEX records `auth.login_new_browser` in the account audit stream. This is a browser-signature change signal, not reliable device identification. User-Agent values can be changed or spoofed.
+- The current limiter is keyed by email only. It does not trust forwarded client-IP headers. Add source-network throttling at a trusted reverse proxy before public production exposure, with an explicit proxy trust configuration.
+- Read the new-browser event through `GET /api/v1/account/audit/events` with `audit.read`.
 
 
 ### Account security audit
