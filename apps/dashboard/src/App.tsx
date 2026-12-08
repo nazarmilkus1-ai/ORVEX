@@ -536,6 +536,46 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     }, "Запрошення відкликано.");
   }
 
+  async function updateMemberStatus(member: MemberData) {
+    const nextStatus = member.status === "suspended" ? "active" : "suspended";
+    const reason = window.prompt(
+      nextStatus === "suspended"
+        ? `Причина призупинення доступу для ${member.display_name}:`
+        : `Причина відновлення доступу для ${member.display_name}:`,
+    );
+    if (reason === null) return;
+    if (!reason.trim()) {
+      setNotice({ kind: "error", message: "Вкажи причину операції." });
+      return;
+    }
+    await runAction(async () => {
+      await protectedRequest(
+        `/api/v1/account/members/${member.user_id}/status`,
+        session,
+        "PUT",
+        { status: nextStatus, reason: reason.trim() },
+      );
+    }, nextStatus === "suspended" ? "Доступ учасника призупинено." : "Доступ учасника відновлено.");
+  }
+
+  async function removeMember(member: MemberData) {
+    if (!window.confirm(`Видалити ${member.display_name} з цього акаунта? Його доступ до інших акаунтів ORVEX не зміниться.`)) return;
+    const reason = window.prompt(`Причина видалення учасника ${member.display_name}:`);
+    if (reason === null) return;
+    if (!reason.trim()) {
+      setNotice({ kind: "error", message: "Вкажи причину видалення." });
+      return;
+    }
+    await runAction(async () => {
+      await protectedRequest(
+        `/api/v1/account/members/${member.user_id}`,
+        session,
+        "DELETE",
+        { reason: reason.trim() },
+      );
+    }, "Учасника видалено з акаунта.");
+  }
+
   async function logout() {
     setBusy(true);
     setNotice(null);
@@ -571,10 +611,18 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
               <span>{member.email}</span>
               <small>{member.roles.length ? member.roles.join(", ") : "Без ролі"} · {member.status}</small>
             </div>
-            {canManageRoles && <select aria-label={`Призначити роль ${member.display_name}`} defaultValue="" onChange={(event) => void assignRole(member.user_id, event.target.value)} disabled={busy}>
-              <option value="">Призначити роль…</option>
-              {roles.filter((role) => !role.is_owner).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
-            </select>}
+            <div className="member-actions">
+              {canManageRoles && <select aria-label={`Призначити роль ${member.display_name}`} defaultValue="" onChange={(event) => void assignRole(member.user_id, event.target.value)} disabled={busy}>
+                <option value="">Призначити роль…</option>
+                {roles.filter((role) => !role.is_owner).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+              </select>}
+              {canManageUsers && member.user_id !== session.user_id && !member.roles.some((role) => role.toLowerCase() === "owner") && <>
+                <button type="button" className="text-button" onClick={() => void updateMemberStatus(member)} disabled={busy}>
+                  {member.status === "suspended" ? "Відновити" : "Призупинити"}
+                </button>
+                <button type="button" className="text-button danger-button" onClick={() => void removeMember(member)} disabled={busy}>Видалити</button>
+              </>}
+            </div>
           </article>)}
         </div>
       </section>}
