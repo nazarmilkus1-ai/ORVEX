@@ -25,28 +25,60 @@ Startup validates configuration, connects to PostgreSQL, applies embedded migrat
 
 SIGINT and SIGTERM trigger graceful HTTP shutdown and close the database pool.
 
-## Authentication and authorization baseline
+## Identity and authorization
 
-`GET /api/v1/me` requires an `Authorization: Bearer <JWT>` header. The API validates HS256 signature, expiration, issuer and audience. Claims must include:
+### Public authentication endpoints
 
-- `sub`: non-empty user subject.
-- `account_id`: UUID for the active ORVEX account.
-- `exp`, `iss`, `aud`: token expiry, configured issuer and configured audience.
-- `permissions`: array of exact permission keys.
+- `POST /api/v1/auth/register`: creates a user, an account, an active membership, and the account's protected Owner role. Passwords must contain at least 12 characters. Registration creates a 24-hour email-verification token and an `identity.email_verification_requested` event in the PostgreSQL outbox.
+- `POST /api/v1/auth/verify-email`: consumes a valid one-time verification token.
+- `POST /api/v1/auth/login`: accepts a verified email and password. An optional `account_id` selects the active account when the user belongs to more than one.
+- `POST /api/v1/auth/refresh`: rotates a refresh token. The previous token is revoked in the same transaction.
+- `POST /api/v1/auth/logout`: revokes the supplied refresh token.
 
-The identity endpoint additionally requires `account.read`. Missing or invalid credentials return 401. A valid token without the required permission returns 403. Permission checks use exact matches and default to deny.
-
-Example claims payload:
+Registration request:
 
 ```json
 {
-  "sub": "user-uuid",
-  "account_id": "00000000-0000-4000-8000-000000000000",
-  "exp": 2000000000,
-  "iss": "orvex",
-  "aud": "orvex-dashboard",
-  "permissions": ["account.read"]
+  "email": "owner@example.com",
+  "password": "use-a-long-unique-password",
+  "display_name": "Server owner",
+  "account_name": "My Minecraft network"
 }
 ```
 
-This is a verification boundary, not a user login system. No endpoint in this stage issues tokens. A future Identity service must authenticate users, issue short-lived tokens, manage refresh/revocation, and resolve account membership and permissions from authoritative storage. Do not mint production tokens manually or expose the HS256 secret to dashboard clients.
+Login request:
+
+```json
+{
+  "email": "owner@example.com",
+  "password": "use-a-long-unique-password"
+}
+```
+
+Access tokens are HS256 JWTs valid for 15 minutes. Refresh tokens are random opaque values valid for 30 days. Only SHA-256 hashes of refresh and email-verification tokens are stored in PostgreSQL. Passwords are hashed with Argon2id through the Argon2 crate defaults. The API never returns password hashes or stored token hashes.
+
+Email delivery is not wired yet. Registration publishes the verification event to the existing outbox, but a configured mail transport and event consumer are still required before a real user can receive the verification link.
+
+### Account roles and permissions
+
+All protected endpoints require a bearer access token.
+
+- `GET /api/v1/me`: returns the authenticated subject, active account ID, and currently effective permissions. Requires `account.read`.
+- `GET /api/v1/account/roles`: lists roles in the active account and their permissions. Requires `roles.read`.
+- `POST /api/v1/account/roles`: creates a custom role. Requires `roles.manage`. New roles start with no permissions.
+- `GET /api/v1/account/permissions`: lists the permission catalog. Requires `roles.read`.
+- `PUT /api/v1/account/roles/{role_id}/permissions`: replaces the permission set for a custom role. Requires `roles.manage`.
+- `PUT /api/v1/account/members/{user_id}/roles/{role_id}`: assigns a custom role to an active member. Requires `users.manage` or `roles.manage`.
+- `DELETE /api/v1/account/members/{user_id}/roles/{role_id}`: removes a custom role assignment. Requires `users.manage` or `roles.manage`.
+
+The Owner role is created automatically for the account creator. It receives all seeded permissions and cannot be renamed through the custom-role API, have its permissions changed, or be assigned/removed as an ordinary role. PostgreSQL composite foreign keys ensure that a role and membership in an assignment belong to the same account.
+
+The authorization middleware verifies JWT signature, expiry, issuer and audience, then resolves active membership and effective permissions from PostgreSQL on every protected request. Role changes and membership suspension therefore take effect on the next request instead of waiting for an old permission claim to expire. Unknown or unavailable authorization data fails closed.
+
+### Current scope and remaining work
+
+Implemented: local email/password registration, email verification token consumption, login, access-token issuance, refresh rotation, refresh-token revocation, account creation, account membership, Owner role, custom roles, permission catalog, role assignment, and live database-backed authorization.
+
+Still required before calling Identity production-complete: an email delivery adapter and outbox consumer, password reset and password change, account invitations and member management endpoints, active-session listing and revocation, login throttling and suspicious-login controls, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for security and role changes. Access JWTs remain valid for up to 15 minutes after logout; immediate access-token revocation is not implemented yet.
+
+Do not expose the HS256 secret to dashboard clients. Supply it only as a deployment secret. Never commit real credentials.
