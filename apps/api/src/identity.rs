@@ -1231,8 +1231,8 @@ async fn issue_session(
             .bind(Uuid::new_v4())
             .bind(row.user_id)
             .bind(sqlx::types::Json(serde_json::json!({
-                "email": row.email,
-                "account_name": row.account_name,
+                "email": &row.email,
+                "account_name": &row.account_name,
             })))
             .execute(&mut *transaction)
             .await?;
@@ -1575,6 +1575,25 @@ mod tests {
             .await
             .expect("successful login should clear failures");
         assert!(!login_is_blocked(&pool, &email).await.expect("reset lookup"));
+    }
+
+    #[test]
+    fn client_ip_uses_forwarded_value_only_from_an_explicit_trusted_proxy() {
+        let proxy = "10.0.0.5".parse().expect("proxy IP");
+        let client = "203.0.113.9".parse().expect("client IP");
+        let direct = "198.51.100.2".parse().expect("direct IP");
+        let trusted = vec![proxy];
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "203.0.113.9".parse().expect("header"));
+
+        assert_eq!(resolve_client_ip(proxy, &headers, &trusted), client);
+        assert_eq!(resolve_client_ip(direct, &headers, &trusted), direct);
+
+        headers.insert(
+            "x-forwarded-for",
+            "203.0.113.9, 10.0.0.4".parse().expect("proxy chain"),
+        );
+        assert_eq!(resolve_client_ip(proxy, &headers, &trusted), proxy);
     }
 
     #[test]
