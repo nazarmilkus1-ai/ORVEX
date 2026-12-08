@@ -487,9 +487,10 @@ impl orvex_application::dead_letters::DeadLetterRepository for PostgresInboxRepo
             return Err(orvex_application::dead_letters::DeadLetterRepositoryError::InvalidInput);
         }
 
-        let mut tx = self.pool.begin().await.map_err(|_| {
-            orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable
-        })?;
+        let mut tx =
+            self.pool.begin().await.map_err(|_| {
+                orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable
+            })?;
 
         let previous_attempts = sqlx::query_scalar::<_, i32>(
             "SELECT attempts FROM inbox_events
@@ -538,9 +539,9 @@ impl orvex_application::dead_letters::DeadLetterRepository for PostgresInboxRepo
         .await
         .map_err(|_| orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable)?;
 
-        tx.commit().await.map_err(|_| {
-            orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable
-        })?;
+        tx.commit()
+            .await
+            .map_err(|_| orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable)?;
         Ok(true)
     }
 }
