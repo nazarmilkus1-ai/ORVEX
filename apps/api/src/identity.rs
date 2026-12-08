@@ -1142,7 +1142,6 @@ async fn issue_session(
         }
     };
     let result = async {
-    let result = async {
         let has_prior_sessions = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (
                 SELECT 1 FROM refresh_sessions WHERE user_id = $1 AND account_id = $2
@@ -1415,6 +1414,27 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn login_throttle_blocks_after_repeated_failures_and_resets_on_success() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let email = format!("login-throttle-{}@example.com", Uuid::new_v4());
+        assert!(!login_is_blocked(&pool, &email).await.expect("throttle lookup"));
+
+        for _ in 0..LOGIN_MAX_FAILURES {
+            record_failed_login(&pool, &email)
+                .await
+                .expect("failed login should be recorded");
+        }
+        assert!(login_is_blocked(&pool, &email).await.expect("blocked lookup"));
+
+        clear_login_failures(&pool, &email)
+            .await
+            .expect("successful login should clear failures");
+        assert!(!login_is_blocked(&pool, &email).await.expect("reset lookup"));
+    }
 
     #[test]
     fn user_agent_metadata_is_bounded_and_optional() {
