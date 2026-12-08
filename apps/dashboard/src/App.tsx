@@ -42,6 +42,19 @@ async function apiRequest<T = void>(path: string, body?: Record<string, string>,
   throw new Error(message);
 }
 
+
+async function fetchAvailableSocialProviders(): Promise<string[]> {
+  try {
+    const response = await fetch(`${API_BASE}/api/v1/auth/oauth/providers`, {
+      credentials: "include",
+      headers: { Accept: "application/json" },
+    });
+    return response.ok ? await response.json() as string[] : [];
+  } catch {
+    return [];
+  }
+}
+
 async function refreshSession(): Promise<TokenResponse> {
   const request = () => apiRequest<TokenResponse>("/refresh");
   if (!navigator.locks) return request();
@@ -293,10 +306,7 @@ function LoginForm({ onLogin }: { onLogin: (session: SessionData) => void }) {
 
   useEffect(() => {
     let active = true;
-    fetch(`${API_BASE}/api/v1/auth/oauth/providers`, { credentials: "include", headers: { Accept: "application/json" } })
-      .then(async (response) => response.ok ? response.json() as Promise<string[]> : [])
-      .then((providers) => { if (active) setSocialProviders(providers); })
-      .catch(() => { if (active) setSocialProviders([]); });
+    fetchAvailableSocialProviders().then((providers) => { if (active) setSocialProviders(providers); });
     const oauthError = new URLSearchParams(window.location.search).get("oauth_error");
     if (oauthError) {
       const messages: Record<string, string> = {
@@ -587,6 +597,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [sessions, setSessions] = useState<ActiveSessionData[]>([]);
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [linkedSocialProviders, setLinkedSocialProviders] = useState<SocialIdentityData[]>([]);
+  const [availableSocialProviders, setAvailableSocialProviders] = useState<string[]>([]);
   const [twoFactorSetup, setTwoFactorSetup] = useState<{ secret: string; otpauth_url: string } | null>(null);
   const [twoFactorRecoveryCodes, setTwoFactorRecoveryCodes] = useState<string[]>([]);
   const [twoFactorPassword, setTwoFactorPassword] = useState("");
@@ -604,6 +615,15 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const canReadAudit = session.permissions.includes("audit.read");
   const canReadSessions = session.permissions.includes("sessions.read");
   const canManageSessions = session.permissions.includes("sessions.manage");
+
+  useEffect(() => {
+    const linkedProvider = new URLSearchParams(window.location.search).get("social_linked");
+    if (linkedProvider) {
+      setNotice({ kind: "success", message: `${linkedProvider} підключено до акаунта.` });
+    } else if (new URLSearchParams(window.location.search).has("social_link_error")) {
+      setNotice({ kind: "error", message: "Не вдалося підключити провайдера. Перевір, чи він не прив'язаний до іншого ORVEX акаунта." });
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -631,6 +651,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       canReadSessions ? protectedRequest<ActiveSessionData[]>("/api/v1/account/sessions", session) : Promise.resolve([]),
       protectedRequest<{ enabled: boolean }>("/api/v1/account/2fa/status", session),
       protectedRequest<SocialIdentityData[]>("/api/v1/account/auth-providers", session),
+      fetchAvailableSocialProviders(),
     ]);
     setProfile(results[0]);
     setDisplayName(results[0].display_name);
@@ -645,6 +666,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     setSessions(results[7]);
     setTwoFactorEnabled(results[8].enabled);
     setLinkedSocialProviders(results[9]);
+    setAvailableSocialProviders(results[10]);
   }
 
   useEffect(() => {
@@ -949,7 +971,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
         <h3>Способи входу</h3>
         <div className="field-hint">Підключені провайдери дозволяють входити до цього ORVEX акаунта. Telegram не передає email, тому його спочатку потрібно прив'язати тут.</div>
         <div className="social-provider-list">
-          {(["google", "discord", "telegram"] as const).map((provider) => {
+          {(["google", "discord", "telegram"] as const).filter((provider) => availableSocialProviders.includes(provider) || linkedSocialProviders.some((item) => item.provider === provider)).map((provider) => {
             const linked = linkedSocialProviders.some((item) => item.provider === provider);
             return <div className="social-provider-row" key={provider}>
               <span>{provider === "google" ? "Google" : provider === "discord" ? "Discord" : "Telegram"}</span>
