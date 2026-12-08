@@ -302,7 +302,6 @@ async fn dead_lettered_event_is_terminal_and_not_claimable(pool: PgPool) {
     );
 }
 
-
 #[sqlx::test(migrations = "./migrations")]
 async fn dead_letter_can_be_inspected_and_replayed_with_atomic_audit(pool: PgPool) {
     let repository = PostgresInboxRepository::new(pool.clone());
