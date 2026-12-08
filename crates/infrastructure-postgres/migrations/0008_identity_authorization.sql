@@ -57,9 +57,8 @@ CREATE TABLE role_permissions (
 CREATE TABLE membership_roles (
     membership_id UUID NOT NULL REFERENCES account_memberships(id) ON DELETE CASCADE,
     role_id UUID NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
-    server_id UUID,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (membership_id, role_id, server_id)
+    PRIMARY KEY (membership_id, role_id)
 );
 
 CREATE TABLE refresh_sessions (
