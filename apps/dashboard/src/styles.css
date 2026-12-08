@@ -70,3 +70,25 @@ button, input { font: inherit; }
   .auth-card { border-radius: 17px; }
   .site-footer { min-height: 56px; font-size: 8px; }
 }
+
+
+.field-hint { color: var(--muted); font-size: 10px; font-weight: 400; }
+.auth-switch { margin-top: 22px; color: var(--muted); font-size: 12px; text-align: center; }
+.auth-switch a { color: var(--green); font-weight: 700; }
+.auth-switch a:hover { text-decoration: underline; }
+.account-summary { display: grid; gap: 12px; margin: 4px 0 18px; }
+.account-summary > div { display: grid; gap: 5px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: rgba(3, 12, 8, 0.28); }
+.account-summary span { color: var(--muted); font-family: "DM Mono", monospace; font-size: 9px; letter-spacing: 0.08em; }
+.account-summary strong { overflow-wrap: anywhere; color: #dcebe2; font-size: 12px; font-weight: 600; }
+.secondary-button { width: 100%; min-height: 45px; margin-top: 16px; border: 1px solid var(--line); border-radius: 10px; color: #dcebe2; background: rgba(255,255,255,0.035); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.secondary-button:hover { border-color: rgba(155, 228, 189, 0.45); }
+.secondary-button:disabled { opacity: 0.55; cursor: wait; }
+@media (max-width: 760px) {
+  .page-shell { width: min(100% - 32px, 520px); }
+  .topbar { height: 70px; }
+  .topbar-caption { font-size: 8px; }
+  .auth-layout { grid-template-columns: 1fr; gap: 30px; padding: 42px 0; }
+  .intro h1 { font-size: clamp(38px, 11vw, 54px); }
+  .intro-footer { margin-top: 28px; flex-wrap: wrap; gap: 12px 20px; }
+  .form-wrap { max-width: none; }
+}
