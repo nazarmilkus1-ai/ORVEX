@@ -22,6 +22,7 @@ struct TestConsumer {
     behavior: HandlerBehavior,
     calls: AtomicUsize,
     started: Option<Arc<Notify>>,
+    release: Option<Arc<Notify>>,
 }
 
 impl TestConsumer {
@@ -30,14 +31,16 @@ impl TestConsumer {
             behavior,
             calls: AtomicUsize::new(0),
             started: None,
+            release: None,
         }
     }
 
-    fn blocking(started: Arc<Notify>) -> Self {
+    fn blocking(started: Arc<Notify>, release: Arc<Notify>) -> Self {
         Self {
             behavior: HandlerBehavior::Block,
             calls: AtomicUsize::new(0),
             started: Some(started),
+            release: Some(release),
         }
     }
 }
@@ -55,7 +58,12 @@ impl EventConsumer for TestConsumer {
             HandlerBehavior::Fail => {
                 Err(EventHandlingError::retryable("simulated consumer failure"))
             }
-            HandlerBehavior::Block => std::future::pending().await,
+            HandlerBehavior::Block => {
+                if let Some(release) = &self.release {
+                    release.notified().await;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -207,7 +215,8 @@ async fn dispatcher_stops_handling_after_lease_is_reclaimed(pool: PgPool) {
     let repository = PostgresInboxRepository::new(pool.clone());
     let event_id = accept_event(&repository, "test.event.v1").await;
     let started = Arc::new(Notify::new());
-    let handler = Arc::new(TestConsumer::blocking(started.clone()));
+    let release = Arc::new(Notify::new());
+    let handler = Arc::new(TestConsumer::blocking(started.clone(), release));
     let dispatcher = dispatcher(repository.clone(), handler, "original-worker", 6);
 
     let worker_task = tokio::spawn(async move { dispatcher.process_batch().await });
@@ -240,4 +249,88 @@ async fn dispatcher_stops_handling_after_lease_is_reclaimed(pool: PgPool) {
     assert_eq!(report.processed, 0);
     assert_eq!(report.lease_lost, 1);
     assert_eq!(report.retried, 0);
+}
+
+
+#[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+async fn dispatcher_schedules_retry_when_handler_times_out(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = accept_event(&repository, "test.event.v1").await;
+    let handler = Arc::new(TestConsumer::new(HandlerBehavior::Succeed));
+    let dispatcher = dispatcher(repository, handler.clone(), "timeout-worker", 30)
+        .with_processing_timeout(std::time::Duration::from_millis(50))
+        .expect("short processing timeout should be valid");
+
+    let report = dispatcher
+        .process_batch()
+        .await
+        .expect("timed out event should be scheduled for retry");
+
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.processed, 0);
+    assert_eq!(report.retried, 1);
+    assert_eq!(report.lease_lost, 0);
+    assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
+
+    let row = sqlx::query_as::<_, (Option<String>, Option<String>, Option<chrono::DateTime<chrono::Utc>>)>(
+        "SELECT locked_by, last_error, processed_at FROM inbox_events
+         WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("integration-consumer")
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("timed out event should remain inspectable");
+
+    assert!(row.0.is_none(), "timed out event lease should be released");
+    assert_eq!(
+        row.1.as_deref(),
+        Some("event handling exceeded its configured timeout")
+    );
+    assert!(row.2.is_none(), "timed out event must not be marked processed");
+}
+
+#[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+async fn dispatcher_renews_lease_during_long_running_handler(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = accept_event(&repository, "test.event.v1").await;
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let handler = Arc::new(TestConsumer::blocking(started.clone(), release.clone()));
+    let dispatcher = dispatcher(repository, handler, "renewal-worker", 6);
+
+    let worker_task = tokio::spawn(async move { dispatcher.process_batch().await });
+    started.notified().await;
+
+    tokio::time::sleep(std::time::Duration::from_millis(2300)).await;
+
+    let locked_until = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+        "SELECT locked_until FROM inbox_events
+         WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("integration-consumer")
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("active lease should remain inspectable");
+
+    let locked_until = locked_until.expect("handler should still own a lease");
+    let remaining = locked_until - chrono::Utc::now();
+    assert!(
+        remaining.num_seconds() >= 4,
+        "lease should have been renewed, remaining seconds: {}",
+        remaining.num_seconds()
+    );
+
+    release.notify_one();
+
+    let report = tokio::time::timeout(std::time::Duration::from_secs(3), worker_task)
+        .await
+        .expect("released handler should finish")
+        .expect("dispatcher task should not panic")
+        .expect("batch should complete");
+
+    assert_eq!(report.claimed, 1);
+    assert_eq!(report.processed, 1);
+    assert_eq!(report.lease_lost, 0);
 }
