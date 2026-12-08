@@ -10,7 +10,8 @@ React, TypeScript and Vite application for ORVEX account access.
 - `/auth/verify-email?token=...` — consumes a one-time email verification token
 - `/auth/forgot-password` — requests a password reset email
 - `/auth/reset-password?token=...` — consumes a one-time password reset token
-- `/dashboard` — account overview for the restored browser session
+- `/dashboard` — profile, team, invitations and role overview for the restored browser session
+- `/auth/accept-invitation?token=...` — sign in with the invited email and accept a single-use account invitation
 
 ## Development
 
@@ -31,6 +32,15 @@ npm run build
 Set `VITE_ORVEX_API_BASE_URL` to the API origin, without a trailing slash. When omitted, the Dashboard calls the API on the same origin under `/api/v1`.
 
 For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_CORS_ALLOWED_ORIGINS` allowlist.
+
+## Account management
+
+- Edit the personal display name and view the verified email address.
+- View account members, their active/suspended state and assigned roles when permitted.
+- Create and revoke seven-day email invitations. An invitation may assign a custom initial role or leave the member without a role.
+- Create custom roles. New roles start without permissions.
+- Assign custom roles to existing account members when authorized.
+- Invitation acceptance requires a signed-in, email-verified account whose address matches the invitation.
 
 ## Authentication and browser storage
 
