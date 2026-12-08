@@ -45,7 +45,8 @@ impl MetricsState {
         format!(
             "# HELP orvex_http_requests_total Total HTTP requests handled.\n# TYPE orvex_http_requests_total counter\norvex_http_requests_total {}\n# HELP orvex_http_request_duration_seconds_sum Total HTTP request duration in seconds.\n# TYPE orvex_http_request_duration_seconds_sum counter\norvex_http_request_duration_seconds_sum {}.{:09}\n# HELP orvex_http_responses_total HTTP responses by status class.\n# TYPE orvex_http_responses_total counter\norvex_http_responses_total{{status_class=\"2xx\"}} {}\norvex_http_responses_total{{status_class=\"3xx\"}} {}\norvex_http_responses_total{{status_class=\"4xx\"}} {}\norvex_http_responses_total{{status_class=\"5xx\"}} {}\n",
             self.0.requests_total.load(Ordering::Relaxed),
-            self.0.duration_micros_total.load(Ordering::Relaxed) as f64 / 1_000_000.0,
+            self.0.duration_nanos_total.load(Ordering::Relaxed) / 1_000_000_000,
+            self.0.duration_nanos_total.load(Ordering::Relaxed) % 1_000_000_000,
             self.0.responses_2xx.load(Ordering::Relaxed),
             self.0.responses_3xx.load(Ordering::Relaxed),
             self.0.responses_4xx.load(Ordering::Relaxed),
@@ -106,6 +107,6 @@ mod tests {
         assert!(output.contains("orvex_http_requests_total 2"));
         assert!(output.contains("status_class=\"2xx\"} 1"));
         assert!(output.contains("status_class=\"4xx\"} 1"));
-        assert!(output.contains("orvex_http_request_duration_seconds_sum 0.004000000"));
+        assert!(output.contains("orvex_http_request_duration_seconds_sum 0.004000000000"));
     }
 }
