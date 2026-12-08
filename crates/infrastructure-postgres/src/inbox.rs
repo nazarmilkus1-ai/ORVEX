@@ -17,6 +17,7 @@ pub struct InboxMessage {
     pub lock_token: Option<Uuid>,
     pub locked_until: Option<DateTime<Utc>>,
     pub processed_at: Option<DateTime<Utc>>,
+    pub dead_lettered_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
 }
 
@@ -101,7 +102,7 @@ impl PostgresInboxRepository {
 
         let existing = sqlx::query_as::<_, InboxMessage>(
             "SELECT consumer_name, event_id, aggregate_id, event_type, payload, received_at,
-                    available_at, attempts, locked_by, lock_token, locked_until, processed_at, last_error
+                    available_at, attempts, locked_by, lock_token, locked_until, processed_at, dead_lettered_at, last_error
              FROM inbox_events WHERE consumer_name = $1 AND event_id = $2",
         )
         .bind(consumer_name)
@@ -144,7 +145,7 @@ impl PostgresInboxRepository {
         let rows = sqlx::query_as::<_, InboxMessage>(
             "WITH candidates AS (
                 SELECT consumer_name, event_id FROM inbox_events
-                WHERE consumer_name = $1 AND processed_at IS NULL
+                WHERE consumer_name = $1 AND processed_at IS NULL AND dead_lettered_at IS NULL
                   AND available_at <= NOW()
                   AND (locked_until IS NULL OR locked_until <= NOW())
                 ORDER BY received_at, event_id FOR UPDATE SKIP LOCKED LIMIT $2
@@ -157,7 +158,7 @@ impl PostgresInboxRepository {
              WHERE e.consumer_name = c.consumer_name AND e.event_id = c.event_id
              RETURNING e.consumer_name, e.event_id, e.aggregate_id, e.event_type, e.payload,
                        e.received_at, e.available_at, e.attempts, e.locked_by, e.lock_token,
-                       e.locked_until, e.processed_at, e.last_error",
+                       e.locked_until, e.processed_at, e.dead_lettered_at, e.last_error",
         )
         .bind(consumer_name)
         .bind(limit)
@@ -189,6 +190,37 @@ impl PostgresInboxRepository {
         .bind(consumer)
         .bind(event_id)
         .bind(token)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(result.rows_affected() == 1)
+    }
+
+    /// Permanently moves a failed event out of the pending queue.
+    ///
+    /// # Errors
+    /// Returns `InvalidInput` for an invalid diagnostic or `Database` on PostgreSQL failure.
+    pub async fn dead_letter(
+        &self,
+        consumer: &str,
+        event_id: Uuid,
+        token: Uuid,
+        error: &str,
+    ) -> Result<bool, InboxError> {
+        if error.is_empty() || error.len() > 2_000 {
+            return Err(InboxError::InvalidInput);
+        }
+
+        let result = sqlx::query(
+            "UPDATE inbox_events SET dead_lettered_at = NOW(), last_error = $4,
+                    locked_by = NULL, lock_token = NULL, locked_until = NULL
+             WHERE consumer_name = $1 AND event_id = $2 AND processed_at IS NULL
+               AND dead_lettered_at IS NULL AND lock_token = $3 AND locked_until > NOW()",
+        )
+        .bind(consumer)
+        .bind(event_id)
+        .bind(token)
+        .bind(error)
         .execute(&self.pool)
         .await?;
 
