@@ -242,7 +242,6 @@ async fn same_event_can_be_delivered_to_independent_consumers(pool: PgPool) {
     );
 }
 
-
 #[sqlx::test(migrations = "./migrations")]
 async fn dead_lettered_event_is_terminal_and_not_claimable(pool: PgPool) {
     let repository = PostgresInboxRepository::new(pool.clone());
