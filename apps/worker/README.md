@@ -47,6 +47,6 @@ If the consumer's effect is in a different system that cannot share a transactio
 
 ## Current implementation boundary
 
-The worker currently implements PostgreSQL claiming, lease renewal, retry scheduling, timeout handling, acknowledgement, and bounded inbox dead-lettering. A concrete transport publisher is not implemented yet.
+The worker currently implements PostgreSQL claiming, lease renewal, retry scheduling, timeout handling, acknowledgement, and bounded inbox dead-lettering. The SMTP publisher delivers email verification, password reset, account invitation, and new-browser sign-in alerts. The worker claims only these configured email event types.
 
-Do not connect a publisher that returns success without delivering the event. The worker must only acknowledge after a real destination confirms durable acceptance.
+New-browser alerts are created transactionally with the login session and account audit event. The email advises the user to review active sessions if they do not recognize the sign-in. Delivery requires a configured SMTP provider and a running worker.
