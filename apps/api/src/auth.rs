@@ -8,11 +8,13 @@ use axum::{
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use sqlx::PgPool;
 
 #[derive(Clone)]
 pub struct AuthState {
     decoding_key: DecodingKey,
     validation: Validation,
+    pool: Option<PgPool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -43,7 +45,15 @@ impl AuthState {
         Self {
             decoding_key: DecodingKey::from_secret(secret),
             validation,
+            pool: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_pool(secret: &[u8], issuer: &str, audience: &str, pool: PgPool) -> Self {
+        let mut state = Self::new(secret, issuer, audience);
+        state.pool = Some(pool);
+        state
     }
 
     fn decode(&self, token: &str) -> Result<AuthClaims, ()> {
@@ -65,9 +75,31 @@ pub async fn authenticate(
     let Some(token) = bearer_token(request.headers()) else {
         return unauthorized();
     };
-    let Ok(claims) = state.decode(token) else {
+    let Ok(mut claims) = state.decode(token) else {
         return unauthorized();
     };
+
+    if let Some(pool) = &state.pool {
+        let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+            return unauthorized();
+        };
+        let permissions = sqlx::query_as::<_, (Uuid, Vec<String>)>(
+            "SELECT m.id, COALESCE(array_agg(rp.permission_key) FILTER (WHERE rp.permission_key IS NOT NULL), ARRAY[]::text[]) FROM account_memberships m LEFT JOIN membership_roles mr ON mr.membership_id = m.id LEFT JOIN role_permissions rp ON rp.role_id = mr.role_id WHERE m.user_id = $1 AND m.account_id = $2 AND m.status = 'active' GROUP BY m.id",
+        )
+        .bind(user_id)
+        .bind(claims.account_id)
+        .fetch_optional(pool)
+        .await;
+
+        match permissions {
+            Ok(Some((_membership_id, permissions))) => claims.permissions = permissions,
+            Ok(None) => return unauthorized(),
+            Err(error) => {
+                tracing::error!(error = %error, "live authorization lookup failed");
+                return ApiError::service_unavailable().into_response();
+            }
+        }
+    }
 
     let mut request = request;
     request.extensions_mut().insert(claims);
