@@ -1116,6 +1116,110 @@ mod tests {
         assert_ne!(hash_token("test"), hash_token("other"));
     }
 
+    #[tokio::test]
+    async fn login_requires_explicit_account_when_user_has_multiple_memberships() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let first_account_id = Uuid::new_v4();
+        let second_account_id = Uuid::new_v4();
+        let email = format!("multi-account-{user_id}@example.com");
+        let password = "multi-account-password";
+        let password_hash = hash_password(password).expect("test password should be hashed");
+
+        sqlx::query(
+            "INSERT INTO users
+             (id, email, email_normalized, display_name, password_hash, email_verified_at)
+             VALUES ($1, $2, $2, 'Multi Account Test', $3, NOW())",
+        )
+        .bind(user_id)
+        .bind(&email)
+        .bind(password_hash)
+        .execute(&pool)
+        .await
+        .expect("test user should be inserted");
+
+        for (account_id, account_name) in [
+            (first_account_id, "First Account"),
+            (second_account_id, "Second Account"),
+        ] {
+            sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, $2, $3)")
+                .bind(account_id)
+                .bind(account_name)
+                .bind(user_id)
+                .execute(&pool)
+                .await
+                .expect("test account should be inserted");
+            sqlx::query(
+                "INSERT INTO account_memberships (id, account_id, user_id, status)
+                 VALUES ($1, $2, $3, 'active')",
+            )
+            .bind(Uuid::new_v4())
+            .bind(account_id)
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test account membership should be inserted");
+        }
+
+        let state = IdentityState::new(
+            pool.clone(),
+            b"orvex-test-secret-long-enough-for-hmac",
+            "orvex-test",
+            "orvex-dashboard",
+        );
+        let selection = login(
+            State(state.clone()),
+            Json(LoginRequest {
+                email: email.clone(),
+                password: password.to_owned(),
+                account_id: None,
+            }),
+        )
+        .await;
+        assert_eq!(selection.status(), StatusCode::OK);
+        let selection_body = axum::body::to_bytes(selection.into_body(), usize::MAX)
+            .await
+            .expect("selection response body should be readable");
+        let selection_json: serde_json::Value =
+            serde_json::from_slice(&selection_body).expect("selection response should be JSON");
+        assert_eq!(
+            selection_json["status"],
+            "account_selection_required"
+        );
+        assert_eq!(selection_json["accounts"].as_array().map(Vec::len), Some(2));
+
+        let selected = login(
+            State(state),
+            Json(LoginRequest {
+                email,
+                password: password.to_owned(),
+                account_id: Some(first_account_id),
+            }),
+        )
+        .await;
+        assert_eq!(selected.status(), StatusCode::OK);
+        let selected_body = axum::body::to_bytes(selected.into_body(), usize::MAX)
+            .await
+            .expect("login response body should be readable");
+        let selected_json: serde_json::Value =
+            serde_json::from_slice(&selected_body).expect("login response should be JSON");
+        assert_eq!(selected_json["account_id"], first_account_id.to_string());
+        assert!(selected_json["access_token"].as_str().is_some());
+
+        sqlx::query("DELETE FROM accounts WHERE id = ANY($1)")
+            .bind(vec![first_account_id, second_account_id])
+            .execute(&pool)
+            .await
+            .expect("test accounts should be removed");
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
+    }
+
     async fn test_pool() -> Option<PgPool> {
         let database_url = std::env::var("DATABASE_URL").ok()?;
         let repository =
