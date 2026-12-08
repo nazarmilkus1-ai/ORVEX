@@ -241,3 +241,64 @@ async fn same_event_can_be_delivered_to_independent_consumers(pool: PgPool) {
         1
     );
 }
+
+
+#[sqlx::test(migrations = "./migrations")]
+async fn dead_lettered_event_is_terminal_and_not_claimable(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = Uuid::new_v4();
+
+    repository
+        .accept(
+            "audit",
+            event_id,
+            Uuid::new_v4(),
+            "server.invalid",
+            serde_json::json!({"invalid": true}),
+        )
+        .await
+        .expect("event accepted");
+
+    let claimed = repository
+        .claim("audit", "worker-a", 1, 30)
+        .await
+        .expect("worker claims event");
+    assert_eq!(claimed.len(), 1);
+    let token = claimed[0].lock_token.expect("claim has fencing token");
+
+    assert!(
+        repository
+            .dead_letter("audit", event_id, token, "unsupported event schema")
+            .await
+            .expect("current lease owner can dead-letter event")
+    );
+
+    let row = sqlx::query_as::<
+        _,
+        (
+            Option<chrono::DateTime<chrono::Utc>>,
+            Option<String>,
+            Option<String>,
+        ),
+    >(
+        "SELECT dead_lettered_at, last_error, locked_by
+         FROM inbox_events WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("audit")
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("dead-letter record remains inspectable");
+
+    assert!(row.0.is_some());
+    assert_eq!(row.1.as_deref(), Some("unsupported event schema"));
+    assert!(row.2.is_none());
+
+    assert!(
+        repository
+            .claim("audit", "worker-b", 1, 30)
+            .await
+            .expect("dead-lettered event must not be claimable")
+            .is_empty()
+    );
+}
