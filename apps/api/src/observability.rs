@@ -5,7 +5,10 @@ use axum::{
     response::Response,
 };
 use std::{
-    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Instant,
 };
 
@@ -25,7 +28,9 @@ struct MetricsInner {
 impl MetricsState {
     fn record(&self, status: StatusCode, elapsed_micros: u64) {
         self.0.requests_total.fetch_add(1, Ordering::Relaxed);
-        self.0.duration_micros_total.fetch_add(elapsed_micros, Ordering::Relaxed);
+        self.0
+            .duration_micros_total
+            .fetch_add(elapsed_micros, Ordering::Relaxed);
         let counter = match status.as_u16() {
             200..=299 => &self.0.responses_2xx,
             300..=399 => &self.0.responses_3xx,
@@ -48,11 +53,20 @@ impl MetricsState {
     }
 }
 
-pub async fn prometheus_metrics(Extension(metrics): Extension<MetricsState>) -> ([(axum::http::header::HeaderName, &'static str); 1], String) {
-    ([(CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], metrics.render())
+pub async fn prometheus_metrics(
+    Extension(metrics): Extension<MetricsState>,
+) -> ([(axum::http::header::HeaderName, &'static str); 1], String) {
+    (
+        [(CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+        metrics.render(),
+    )
 }
 
-pub async fn request_context(State(metrics): State<MetricsState>, request: axum::extract::Request, next: Next) -> Response {
+pub async fn request_context(
+    State(metrics): State<MetricsState>,
+    request: axum::extract::Request,
+    next: Next,
+) -> Response {
     request.extensions_mut().insert(metrics.clone());
     let request_id = uuid::Uuid::new_v4();
     let method = request.method().clone();
@@ -60,17 +74,28 @@ pub async fn request_context(State(metrics): State<MetricsState>, request: axum:
     let started = Instant::now();
     let mut response = next.run(request).await;
     let elapsed = started.elapsed();
-    metrics.record(response.status(), elapsed.as_micros().min(u64::MAX as u128) as u64);
+    metrics.record(
+        response.status(),
+        elapsed.as_micros().min(u64::MAX as u128) as u64,
+    );
     if let Ok(value) = HeaderValue::from_str(&request_id.to_string()) {
         response.headers_mut().insert("x-request-id", value);
     }
-    tracing::info!(%request_id, %method, %path, status = response.status().as_u16(), elapsed_ms = elapsed.as_millis(), "HTTP request completed");
+    tracing::info!(
+        %request_id,
+        %method,
+        %path,
+        status = response.status().as_u16(),
+        elapsed_ms = elapsed.as_millis(),
+        "HTTP request completed"
+    );
     response
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn metrics_count_requests_and_status_classes() {
         let metrics = MetricsState::default();
