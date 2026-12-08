@@ -1,4 +1,4 @@
-//! SMTP delivery for identity-related outbox events.
+//! SMTP delivery for identity and account invitation outbox events.
 
 use async_trait::async_trait;
 use lettre::{
@@ -8,7 +8,7 @@ use lettre::{
 use orvex_infrastructure_postgres::OutboxMessage;
 use orvex_worker::{EventPublisher, PublishError};
 
-/// SMTP publisher for email verification and password recovery events.
+/// SMTP publisher for verification, password recovery and account invitation events.
 #[derive(Clone)]
 pub struct SmtpEmailPublisher {
     transport: AsyncSmtpTransport<Tokio1Executor>,
