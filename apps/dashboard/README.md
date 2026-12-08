@@ -39,6 +39,7 @@ For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_
 - View account members, their active/suspended state and assigned roles when permitted.
 - Create and revoke seven-day email invitations. An invitation may assign a custom initial role or leave the member without a role.
 - Create custom roles. New roles start without permissions.
+- Configure each custom role's permissions individually from the permission catalog.
 - Assign custom roles to existing account members when authorized.
 - Invitation acceptance requires a signed-in, email-verified account whose address matches the invitation.
 
