@@ -42,6 +42,12 @@ async function apiRequest<T = void>(path: string, body?: Record<string, string>,
   throw new Error(message);
 }
 
+async function refreshSession(): Promise<TokenResponse> {
+  const request = () => apiRequest<TokenResponse>("/refresh");
+  if (!navigator.locks) return request();
+  return navigator.locks.request("orvex-refresh-session", request);
+}
+
 function Brand() {
   return (
     <a className="brand" href="/" aria-label="ORVEX, головна">
@@ -350,7 +356,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     const delay = Math.max(session.expiresAt - Date.now() - 60_000, 0);
     const timer = window.setTimeout(async () => {
       try {
-        const rotated = await apiRequest<TokenResponse>("/refresh");
+        const rotated = await refreshSession();
         if (active) {
           onSessionUpdate({ ...rotated, expiresAt: Date.now() + rotated.expires_in * 1000 });
         }
