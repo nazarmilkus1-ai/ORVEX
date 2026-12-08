@@ -68,7 +68,10 @@ impl AppConfig {
             .filter(|origin| !origin.is_empty())
             .map(str::to_owned)
             .collect::<Vec<_>>();
-        if cors_allowed_origins.iter().any(|origin| !valid_origin(origin)) {
+        if cors_allowed_origins
+            .iter()
+            .any(|origin| !valid_origin(origin))
+        {
             return Err(ConfigError(
                 "ORVEX_CORS_ALLOWED_ORIGINS must contain explicit HTTPS origins or localhost HTTP origins, separated by commas".into(),
             ));
