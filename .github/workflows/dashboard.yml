@@ -32,5 +32,10 @@ jobs:
           node-version: 22
       - run: npm install --include=optional --no-audit --no-fund
         working-directory: apps/dashboard
+      - name: Ensure the Linux Rollup native binary is installed
+        working-directory: apps/dashboard
+        run: |
+          ROLLUP_VERSION=$(node -p "require('./node_modules/rollup/package.json').version")
+          npm install --no-save --no-package-lock "@rollup/rollup-linux-x64-gnu@${ROLLUP_VERSION}"
       - run: npm run build
         working-directory: apps/dashboard
