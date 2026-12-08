@@ -4,7 +4,7 @@ use argon2::{
 };
 use axum::{
     Json, Router,
-    extract::{Extension, Path, Query, State},
+    extract::{ConnectInfo, Extension, Path, Query, State},
     http::{
         HeaderMap, StatusCode,
         header::{COOKIE, ORIGIN, SET_COOKIE},
@@ -13,10 +13,12 @@ use axum::{
     routing::{delete, get, post, put},
 };
 use chrono::{Duration, Utc};
+use hmac::{Hmac, Mac};
 use jsonwebtoken::{EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool};
+use std::{net::{IpAddr, SocketAddr}, str::FromStr};
 use uuid::Uuid;
 
 use crate::{auth::AuthClaims, error::ApiError};
@@ -28,6 +30,9 @@ const EMAIL_VERIFICATION_HOURS: i64 = 24;
 const LOGIN_WINDOW_MINUTES: i32 = 15;
 const LOGIN_MAX_FAILURES: i32 = 8;
 const LOGIN_BLOCK_MINUTES: i32 = 15;
+const SOURCE_LOGIN_MAX_FAILURES: i32 = 30;
+const SOURCE_LOGIN_WINDOW_MINUTES: i32 = 15;
+const SOURCE_LOGIN_BLOCK_MINUTES: i32 = 15;
 
 #[derive(Clone)]
 pub struct IdentityState {
@@ -36,6 +41,8 @@ pub struct IdentityState {
     issuer: String,
     audience: String,
     allowed_origins: Vec<String>,
+    trusted_proxy_ips: Vec<IpAddr>,
+    rate_limit_key: Vec<u8>,
 }
 
 impl IdentityState {
@@ -46,6 +53,7 @@ impl IdentityState {
         issuer: &str,
         audience: &str,
         allowed_origins: Vec<String>,
+        trusted_proxy_ips: Vec<IpAddr>,
     ) -> Self {
         Self {
             pool,
@@ -53,6 +61,8 @@ impl IdentityState {
             issuer: issuer.to_owned(),
             audience: audience.to_owned(),
             allowed_origins,
+            trusted_proxy_ips,
+            rate_limit_key: secret.to_vec(),
         }
     }
 }
@@ -193,6 +203,7 @@ struct TokenResponse {
 #[derive(FromRow)]
 struct LoginRow {
     user_id: Uuid,
+    email: String,
     password_hash: String,
     account_id: Uuid,
     account_name: String,
@@ -805,6 +816,7 @@ async fn reserve_email_request(
 
 async fn login(
     State(state): State<IdentityState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(input): Json<LoginRequest>,
 ) -> Response {
@@ -816,6 +828,7 @@ async fn login(
         return ApiError::unauthorized().into_response();
     }
 
+    let client_ip = resolve_client_ip(peer.ip(), &headers, &state.trusted_proxy_ips);
     match login_is_blocked(&state.pool, &email).await {
         Ok(true) => return ApiError::unauthorized().into_response(),
         Ok(false) => {}
@@ -825,8 +838,17 @@ async fn login(
         }
     }
 
+    match source_login_is_blocked(&state.pool, &state.rate_limit_key, client_ip).await {
+        Ok(true) => return ApiError::unauthorized().into_response(),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::error!(error = %error, "source login throttle lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
     let rows = sqlx::query_as::<_, LoginRow>(
-        "SELECT u.id AS user_id, u.password_hash, \
+        "SELECT u.id AS user_id, u.email, u.password_hash, \
          a.id AS account_id, a.name AS account_name \
          FROM users u \
          JOIN account_memberships m ON m.user_id = u.id AND m.status = 'active' \
@@ -845,6 +867,10 @@ async fn login(
         Ok(_) => {
             if let Err(error) = record_failed_login(&state.pool, &email).await {
                 tracing::error!(error = %error, "unknown-user login attempt could not be recorded");
+                return ApiError::service_unavailable().into_response();
+            }
+            if let Err(error) = record_failed_source_login(&state.pool, &state.rate_limit_key, client_ip).await {
+                tracing::error!(error = %error, "unknown-user source login attempt could not be recorded");
                 return ApiError::service_unavailable().into_response();
             }
             return ApiError::unauthorized().into_response();
@@ -868,6 +894,10 @@ async fn login(
     {
         if let Err(error) = record_failed_login(&state.pool, &email).await {
             tracing::error!(error = %error, "failed login attempt could not be rate limited");
+            return ApiError::service_unavailable().into_response();
+        }
+        if let Err(error) = record_failed_source_login(&state.pool, &state.rate_limit_key, client_ip).await {
+            tracing::error!(error = %error, "failed source login attempt could not be rate limited");
             return ApiError::service_unavailable().into_response();
         }
         if let Err(error) = sqlx::query(
@@ -1194,6 +1224,18 @@ async fn issue_session(
             .bind(session_id.to_string())
             .execute(&mut *transaction)
             .await?;
+            sqlx::query(
+                "INSERT INTO outbox_events (id, aggregate_id, event_type, payload)
+                 VALUES ($1, $2, 'identity.new_browser_login_detected', $3)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(row.user_id)
+            .bind(sqlx::types::Json(serde_json::json!({
+                "email": row.email,
+                "account_name": row.account_name,
+            })))
+            .execute(&mut *transaction)
+            .await?;
         }
         sqlx::query(
             "INSERT INTO account_audit_events
@@ -1329,6 +1371,29 @@ fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error>
         .map(|hash| hash.to_string())
 }
 
+fn source_ip_hash(secret: &[u8], ip: IpAddr) -> Vec<u8> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("HMAC accepts keys of any length");
+    mac.update(ip.to_string().as_bytes());
+    mac.finalize().into_bytes().to_vec()
+}
+
+fn resolve_client_ip(peer: IpAddr, headers: &HeaderMap, trusted_proxy_ips: &[IpAddr]) -> IpAddr {
+    if !trusted_proxy_ips.contains(&peer) {
+        return peer;
+    }
+    headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| {
+            if value.contains(',') {
+                None
+            } else {
+                IpAddr::from_str(value.trim()).ok()
+            }
+        })
+        .unwrap_or(peer)
+}
+
 fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
@@ -1382,6 +1447,73 @@ async fn record_failed_login(pool: &PgPool, email: &str) -> Result<(), sqlx::Err
     .bind(LOGIN_WINDOW_MINUTES)
     .bind(LOGIN_MAX_FAILURES)
     .bind(LOGIN_BLOCK_MINUTES)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn source_login_is_blocked(
+    pool: &PgPool,
+    secret: &[u8],
+    ip: IpAddr,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT COALESCE(
+            (SELECT blocked_until > NOW()
+             FROM identity_login_source_limits WHERE source_hash = $1),
+            FALSE
+         )",
+    )
+    .bind(source_ip_hash(secret, ip))
+    .fetch_one(pool)
+    .await
+}
+
+async fn record_failed_source_login(
+    pool: &PgPool,
+    secret: &[u8],
+    ip: IpAddr,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM identity_login_source_limits WHERE updated_at < NOW() - INTERVAL '1 day'",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO identity_login_source_limits
+             (source_hash, window_started_at, failure_count, blocked_until, updated_at)
+         VALUES ($1, NOW(), 1, NULL, NOW())
+         ON CONFLICT (source_hash) DO UPDATE SET
+             window_started_at = CASE
+                 WHEN identity_login_source_limits.window_started_at
+                      <= NOW() - make_interval(mins => $2)
+                 THEN NOW()
+                 ELSE identity_login_source_limits.window_started_at
+             END,
+             failure_count = CASE
+                 WHEN identity_login_source_limits.window_started_at
+                      <= NOW() - make_interval(mins => $2)
+                 THEN 1
+                 ELSE identity_login_source_limits.failure_count + 1
+             END,
+             blocked_until = CASE
+                 WHEN (
+                     CASE
+                         WHEN identity_login_source_limits.window_started_at
+                              <= NOW() - make_interval(mins => $2)
+                         THEN 1
+                         ELSE identity_login_source_limits.failure_count + 1
+                     END
+                 ) >= $3
+                 THEN NOW() + make_interval(mins => $4)
+                 ELSE NULL
+             END,
+             updated_at = NOW()",
+    )
+    .bind(source_ip_hash(secret, ip))
+    .bind(SOURCE_LOGIN_WINDOW_MINUTES)
+    .bind(SOURCE_LOGIN_MAX_FAILURES)
+    .bind(SOURCE_LOGIN_BLOCK_MINUTES)
     .execute(pool)
     .await?;
     Ok(())
