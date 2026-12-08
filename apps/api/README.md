@@ -114,3 +114,8 @@ Implemented: local email/password registration, email verification and resend re
 Still required before calling Identity production-complete: configure and deploy the SMTP worker, account invitations and member management endpoints, active-session listing and revocation, login throttling and suspicious-login controls, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for remaining security and invitation changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
 
 Do not expose the HS256 secret to dashboard clients. Supply it only as a deployment secret. Never commit real credentials.
+
+
+### Account security audit
+
+Security-relevant identity actions are written to the account audit stream in the same PostgreSQL transaction as the session or credential change where applicable. Events include successful and failed password logins, refresh-session rotation and revocation, password changes and resets, and email verification. Failed attempts are associated only with known users and their active account memberships. Audit records contain action identifiers and session IDs, never passwords, access tokens, refresh tokens, verification tokens, reset tokens, or password hashes. Read events through `GET /api/v1/account/audit/events` with the `audit.read` permission.
