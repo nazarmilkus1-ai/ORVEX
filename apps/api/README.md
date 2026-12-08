@@ -31,6 +31,9 @@ SIGINT and SIGTERM trigger graceful HTTP shutdown and close the database pool.
 
 - `POST /api/v1/auth/register`: creates a user, an account, an active membership, and the account's protected Owner role. Passwords must contain at least 12 characters. Registration creates a 24-hour email-verification token and an `identity.email_verification_requested` event in the PostgreSQL outbox.
 - `POST /api/v1/auth/verify-email`: consumes a valid one-time verification token.
+- `POST /api/v1/auth/resend-verification`: requests a replacement confirmation email. Responses do not reveal whether the address exists.
+- `POST /api/v1/auth/password-reset/request`: requests a password reset email. Responses do not reveal whether the address exists.
+- `POST /api/v1/auth/password-reset/confirm`: consumes a one-time reset token and changes the password.
 - `POST /api/v1/auth/login`: accepts a verified email and password. An optional `account_id` selects the active account when the user belongs to more than one.
 - `POST /api/v1/auth/refresh`: rotates a refresh token. The previous token is revoked in the same transaction.
 - `POST /api/v1/auth/logout`: revokes the supplied refresh token.
@@ -57,13 +60,18 @@ Login request:
 
 Access tokens are HS256 JWTs valid for 15 minutes. Refresh tokens are random opaque values valid for 30 days. Only SHA-256 hashes of refresh and email-verification tokens are stored in PostgreSQL. Passwords are hashed with Argon2id through the Argon2 crate defaults. The API never returns password hashes or stored token hashes.
 
-Email delivery is not wired yet. Registration publishes the verification event to the existing outbox, but a configured mail transport and event consumer are still required before a real user can receive the verification link.
+Email requests are written to the PostgreSQL outbox in the same transaction as their one-time tokens. Event types are `identity.email_verification_requested` and `identity.password_reset_requested`. The event payload contains the recipient address and one-time token for the mail worker. The API applies a per-address cooldown of 60 seconds and a maximum of five requests per action per day. The response is generic to prevent account enumeration.
+
+Verification tokens expire after 24 hours. Password reset tokens expire after one hour. Both are single-use, stored only as SHA-256 hashes, and replaced outstanding tokens are invalidated. Password reset and authenticated password change revoke all refresh sessions for the user. Existing access JWTs remain valid until their 15-minute expiry.
+
+The API creates durable email events, but actual delivery requires the SMTP worker and deployment mail settings. Do not expose tokens in logs or analytics.
 
 ### Account roles and permissions
 
 All protected endpoints require a bearer access token.
 
 - `GET /api/v1/me`: returns the authenticated subject, active account ID, and currently effective permissions. Requires `account.read`.
+- `PUT /api/v1/account/password`: changes the authenticated user's password after verifying the current password. All refresh sessions for that user are revoked.
 - `GET /api/v1/account/roles`: lists roles in the active account and their permissions. Requires `roles.read`.
 - `POST /api/v1/account/roles`: creates a custom role. Requires `roles.manage`. New roles start with no permissions.
 - `GET /api/v1/account/permissions`: lists the permission catalog. Requires `roles.read`.
@@ -77,8 +85,8 @@ The authorization middleware verifies JWT signature, expiry, issuer and audience
 
 ### Current scope and remaining work
 
-Implemented: local email/password registration, email verification token consumption, login, access-token issuance, refresh rotation, refresh-token revocation, account creation, account membership, Owner role, custom roles, permission catalog, role assignment, and live database-backed authorization.
+Implemented: local email/password registration, email verification and resend requests, password reset request and confirmation, authenticated password change, login, access-token issuance, refresh rotation and revocation, account creation, account membership, Owner role, custom roles, permission catalog, role assignment, and live database-backed authorization.
 
-Still required before calling Identity production-complete: an email delivery adapter and outbox consumer, password reset and password change, account invitations and member management endpoints, active-session listing and revocation, login throttling and suspicious-login controls, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for security and role changes. Access JWTs remain valid for up to 15 minutes after logout; immediate access-token revocation is not implemented yet.
+Still required before calling Identity production-complete: deploy and configure the SMTP outbox worker, account invitations and member management endpoints, active-session listing and revocation, login throttling and suspicious-login controls, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for security and role changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
 
 Do not expose the HS256 secret to dashboard clients. Supply it only as a deployment secret. Never commit real credentials.
