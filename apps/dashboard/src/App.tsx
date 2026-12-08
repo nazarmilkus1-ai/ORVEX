@@ -4,14 +4,22 @@ const API_BASE = (import.meta.env.VITE_ORVEX_API_BASE_URL ?? "").replace(/\/$/, 
 
 type Notice = { kind: "success" | "error" | "info"; message: string };
 
-async function apiRequest(path: string, body?: Record<string, string>): Promise<void> {
+async function apiRequest<T = void>(path: string, body?: Record<string, string>, accessToken?: string): Promise<T> {
   const response = await fetch(`${API_BASE}/api/v1/auth${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
     body: JSON.stringify(body ?? {}),
   });
 
-  if (response.ok) return;
+  if (response.ok) {
+    if (response.status === 204) return undefined as T;
+    const contentType = response.headers.get("content-type") ?? "";
+    return (contentType.includes("application/json") ? await response.json() : undefined) as T;
+  }
 
   let message = "Запит не виконано. Спробуй ще раз.";
   try {
@@ -207,26 +215,160 @@ function Home() {
   );
 }
 
-function LoginPlaceholder() {
+type TokenResponse = {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+  user_id: string;
+  account_id: string;
+  account_name: string;
+  permissions: string[];
+};
+
+type SessionData = TokenResponse & { expiresAt: number };
+
+function LoginForm({ onLogin }: { onLogin: (session: SessionData) => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await apiRequest<TokenResponse>("/login", { email, password });
+      onLogin({ ...result, expiresAt: Date.now() + result.expires_in * 1000 });
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося увійти. Перевір email і пароль." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <AuthCard title="Вхід" subtitle="Форма входу буде підключена до сесій Dashboard наступним етапом.">
-      <NoticeView notice={{ kind: "info", message: "API входу вже працює. Зараз готується безпечне керування сесією на стороні Dashboard." }} />
-      <a className="primary-link" href="/">На головну <span>→</span></a>
-      <a className="text-link" href="/auth/forgot-password">Відновити пароль</a>
+    <AuthCard title="Вхід" subtitle="Увійди до свого акаунта ORVEX">
+      <form className="form-stack" onSubmit={submit}>
+        <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" maxLength={254} required /></label>
+        <label>Пароль<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>
+        <NoticeView notice={notice} />
+        <button className="primary-button" type="submit" disabled={busy}>{busy ? "Входимо…" : "Увійти"}</button>
+      </form>
+      <a className="text-link" href="/auth/forgot-password">Забув пароль?</a>
+      <div className="auth-switch">Ще немає акаунта? <a href="/auth/register">Зареєструватися</a></div>
     </AuthCard>
   );
 }
 
-function RegisterPlaceholder() {
+function RegisterForm() {
+  const [displayName, setDisplayName] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [complete, setComplete] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (password !== confirmation) {
+      setNotice({ kind: "error", message: "Паролі не збігаються." });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      await apiRequest("/register", { display_name: displayName, account_name: accountName, email, password });
+      setComplete(true);
+      setNotice({ kind: "success", message: "Акаунт створено. Перевір пошту та підтвердь email перед входом." });
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося створити акаунт." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <AuthCard title="Реєстрація" subtitle="Реєстрація через API вже доступна. Інтерфейс створення акаунта буде наступним кроком.">
-      <NoticeView notice={{ kind: "info", message: "Після реєстрації ORVEX надішле лист для підтвердження email." }} />
-      <a className="primary-link" href="/">На головну <span>→</span></a>
+    <AuthCard title="Створення акаунта" subtitle="Створи ORVEX акаунт для керування своїми серверами">
+      {complete ? (
+        <>
+          <NoticeView notice={notice} />
+          <a className="primary-link" href="/auth/login">Перейти до входу <span>→</span></a>
+        </>
+      ) : (
+        <form className="form-stack" onSubmit={submit}>
+          <label>Твоє ім'я<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" maxLength={80} required /></label>
+          <label>Назва акаунта або мережі<input value={accountName} onChange={(event) => setAccountName(event.target.value)} maxLength={80} required /></label>
+          <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" maxLength={254} required /></label>
+          <label>Пароль<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={12} maxLength={1024} required /><span className="field-hint">Щонайменше 12 символів</span></label>
+          <label>Повтори пароль<input type="password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="new-password" minLength={12} maxLength={1024} required /></label>
+          <NoticeView notice={notice} />
+          <button className="primary-button" type="submit" disabled={busy}>{busy ? "Створюємо…" : "Створити акаунт"}</button>
+        </form>
+      )}
+      {!complete && <div className="auth-switch">Вже маєш акаунт? <a href="/auth/login">Увійти</a></div>}
+    </AuthCard>
+  );
+}
+
+function DashboardHome({ session, onLogout }: { session: SessionData; onLogout: () => void }) {
+  const [identity, setIdentity] = useState<{ subject: string; account_id: string; permissions: string[] } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function loadIdentity() {
+      try {
+        let current = session;
+        if (Date.now() >= current.expiresAt - 30_000) {
+          const rotated = await apiRequest<TokenResponse>("/refresh", { refresh_token: current.refresh_token });
+          current = { ...rotated, expiresAt: Date.now() + rotated.expires_in * 1000 };
+        }
+        const response = await fetch(`${API_BASE}/api/v1/me`, {
+          headers: { Accept: "application/json", Authorization: `Bearer ${current.access_token}` },
+        });
+        if (!response.ok) throw new Error("Сесію завершено. Увійди ще раз.");
+        const payload = await response.json();
+        if (active) setIdentity(payload);
+      } catch (error) {
+        if (active) setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося завантажити акаунт." });
+      }
+    }
+    void loadIdentity();
+    return () => { active = false; };
+  }, [session]);
+
+  async function logout() {
+    setBusy(true);
+    try {
+      await apiRequest("/logout", { refresh_token: session.refresh_token });
+    } catch {
+      // Clear the local in-memory session even if the API is unavailable.
+    } finally {
+      setBusy(false);
+      onLogout();
+    }
+  }
+
+  return (
+    <AuthCard title={session.account_name} subtitle="Твій акаунт ORVEX готовий до налаштування серверів.">
+      <div className="account-summary">
+        <div><span>ACCOUNT ID</span><strong>{session.account_id}</strong></div>
+        <div><span>USER ID</span><strong>{session.user_id}</strong></div>
+        <div><span>Дозволи</span><strong>{identity?.permissions?.length ?? session.permissions.length}</strong></div>
+      </div>
+      <NoticeView notice={notice} />
+      <div className="notice notice-info">Сесія зберігається лише в пам'яті вкладки. Після перезавантаження сторінки потрібно увійти знову.</div>
+      <button className="secondary-button" type="button" onClick={() => void logout()} disabled={busy}>{busy ? "Вихід…" : "Вийти з акаунта"}</button>
     </AuthCard>
   );
 }
 
 export default function App() {
+  const [session, setSession] = useState<SessionData | null>(null);
   const path = window.location.pathname.replace(/\/$/, "") || "/";
   let page: ReactNode;
   switch (path) {
@@ -238,13 +380,16 @@ export default function App() {
       page = <PasswordReset />;
       break;
     case "/auth/login":
-      page = <LoginPlaceholder />;
+      page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} /> : <LoginForm onLogin={setSession} />;
       break;
     case "/auth/register":
-      page = <RegisterPlaceholder />;
+      page = <RegisterForm />;
+      break;
+    case "/dashboard":
+      page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} /> : <LoginForm onLogin={setSession} />;
       break;
     default:
-      page = <Home />;
+      page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} /> : <Home />;
   }
   return <Shell>{page}</Shell>;
 }
