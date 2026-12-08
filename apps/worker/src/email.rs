@@ -87,7 +87,9 @@ impl EventPublisher for SmtpEmailPublisher {
                 let account_name = payload
                     .get("account_name")
                     .and_then(serde_json::Value::as_str)
-                    .ok_or_else(|| PublishError::new("new-browser event is missing account name"))?;
+                    .ok_or_else(|| {
+                        PublishError::new("new-browser event is missing account name")
+                    })?;
                 (
                     "New sign-in to your ORVEX account",
                     format!(
