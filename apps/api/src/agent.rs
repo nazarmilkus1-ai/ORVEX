@@ -2,7 +2,7 @@ use axum::{
     Json, Router,
     extract::{
         Path, State,
-        ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
+        ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode, header::AUTHORIZATION},
     response::{IntoResponse, Response},
@@ -14,10 +14,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool, types::Json as SqlJson};
-use std::{borrow::Cow, time::Duration};
+use std::time::Duration;
 use uuid::Uuid;
 
-use crate::{auth::{self, AuthClaims}, error::ApiError};
+use crate::{
+    auth::{self, AuthClaims},
+    error::ApiError,
+};
 
 const PROTOCOL_VERSION: u16 = 1;
 const PAIRING_TOKEN_TTL_MINUTES: i64 = 10;
@@ -435,12 +438,12 @@ async fn disconnect_agent(
 }
 
 #[allow(clippy::too_many_lines)]
-async fn pair_agent(
-    State(state): State<AgentState>,
-    Json(request): Json<PairRequest>,
-) -> Response {
+async fn pair_agent(State(state): State<AgentState>, Json(request): Json<PairRequest>) -> Response {
     if request.pairing_token.len() != 64
-        || !request.pairing_token.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !request
+            .pairing_token
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
     {
         return ApiError::invalid_or_expired_token().into_response();
     }
@@ -540,9 +543,7 @@ async fn pair_agent(
 fn bearer_credential(headers: &HeaderMap) -> Option<&str> {
     let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
     let credential = value.strip_prefix("Bearer ")?;
-    if credential.len() != 64
-        || !credential.bytes().all(|byte| byte.is_ascii_hexdigit())
-    {
+    if credential.len() != 64 || !credential.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
     Some(credential)
@@ -693,7 +694,7 @@ async fn send_agent_message(
     message_type: &str,
     correlation_id: Option<Uuid>,
     payload: Value,
-) -> Result<(), axum::Error> {
+) -> Result<(), String> {
     let message = AgentOutbound {
         protocol_version: PROTOCOL_VERSION,
         message_id: Uuid::new_v4(),
@@ -701,10 +702,11 @@ async fn send_agent_message(
         correlation_id,
         payload,
     };
-    let text = serde_json::to_string(&message).map_err(|error| {
-        axum::Error::new(std::io::Error::other(error.to_string()))
-    })?;
-    socket.send(Message::Text(text.into())).await
+    let text = serde_json::to_string(&message).map_err(|error| error.to_string())?;
+    socket
+        .send(Message::Text(text.into()))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[allow(clippy::too_many_lines)]
@@ -837,7 +839,8 @@ async fn agent_socket(
                         }
                     }
                     "server.status" => {
-                        let status = match serde_json::from_value::<ServerStatus>(envelope.payload) {
+                        let status = match serde_json::from_value::<ServerStatus>(envelope.payload)
+                        {
                             Ok(status) if valid_status(&status) => status,
                             _ => break,
                         };
@@ -917,7 +920,10 @@ mod tests {
 
     #[test]
     fn server_name_validation_trims_and_rejects_invalid_names() {
-        assert_eq!(valid_server_name("  Survival  ").as_deref(), Some("Survival"));
+        assert_eq!(
+            valid_server_name("  Survival  ").as_deref(),
+            Some("Survival")
+        );
         assert!(valid_server_name(" ").is_none());
         assert!(valid_server_name("x".repeat(65).as_str()).is_none());
         assert!(valid_server_name("server\nname").is_none());

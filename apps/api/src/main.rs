@@ -73,7 +73,10 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     let agent_state = AgentState::new(database.pool().clone());
     let public_agent_routes = agent::public_routes().with_state(agent_state.clone());
     let protected_agent_routes = agent::protected_routes()
-        .route_layer(middleware::from_fn_with_state(auth_state.clone(), authenticate))
+        .route_layer(middleware::from_fn_with_state(
+            auth_state.clone(),
+            authenticate,
+        ))
         .with_state(agent_state);
     let identity_routes = Router::new()
         .nest("/api/v1/auth", identity::routes())
