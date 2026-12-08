@@ -4,7 +4,7 @@ use argon2::{
 };
 use axum::{
     Json, Router,
-    extract::{Extension, Path, State},
+    extract::{Extension, Path, Query, State},
     http::{
         HeaderMap, StatusCode,
         header::{COOKIE, ORIGIN, SET_COOKIE},
@@ -74,6 +74,7 @@ pub fn protected_routes() -> Router<IdentityState> {
             get(get_profile).put(update_profile),
         )
         .route("/api/v1/account/members", get(list_members))
+        .route("/api/v1/account/audit/member-events", get(list_member_audit_events))
         .route(
             "/api/v1/account/members/{user_id}/status",
             put(update_member_status),
@@ -2369,6 +2370,61 @@ async fn remove_role(
         Ok(_) => ApiError::not_found().into_response(),
         Err(error) => {
             tracing::error!(error = %error, "role removal failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct MemberAuditQuery {
+    limit: Option<i64>,
+    before: Option<chrono::DateTime<Utc>>,
+}
+
+#[derive(Serialize, FromRow)]
+struct MemberAuditEvent {
+    id: Uuid,
+    actor_user_id: Uuid,
+    actor_display_name: String,
+    target_user_id: Uuid,
+    target_display_name: String,
+    action: String,
+    reason: String,
+    created_at: chrono::DateTime<Utc>,
+}
+
+async fn list_member_audit_events(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Query(query): Query<MemberAuditQuery>,
+) -> Response {
+    if !has_permission(&claims, "audit.read") {
+        return ApiError::forbidden().into_response();
+    }
+    let limit = query.limit.unwrap_or(50);
+    if !(1..=100).contains(&limit) {
+        return ApiError::invalid_input().into_response();
+    }
+
+    let result = sqlx::query_as::<_, MemberAuditEvent>(
+        "SELECT e.id, e.actor_user_id, actor.display_name AS actor_display_name, \
+         e.target_user_id, target.display_name AS target_display_name, e.action, e.reason, e.created_at \
+         FROM account_member_audit_events e \
+         JOIN users actor ON actor.id = e.actor_user_id \
+         JOIN users target ON target.id = e.target_user_id \
+         WHERE e.account_id = $1 AND ($2::timestamptz IS NULL OR e.created_at < $2) \
+         ORDER BY e.created_at DESC, e.id DESC LIMIT $3",
+    )
+    .bind(claims.account_id)
+    .bind(query.before)
+    .bind(limit)
+    .fetch_all(&state.pool)
+    .await;
+
+    match result {
+        Ok(events) => Json(events).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "member audit history lookup failed");
             ApiError::service_unavailable().into_response()
         }
     }
