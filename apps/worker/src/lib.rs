@@ -117,7 +117,9 @@ where
         }
         let unique = event_types.iter().collect::<std::collections::HashSet<_>>();
         if unique.len() != event_types.len()
-            || event_types.iter().any(|value| value.trim().is_empty() || value.len() > 128)
+            || event_types
+                .iter()
+                .any(|value| value.trim().is_empty() || value.len() > 128)
         {
             return Err("event type allowlist contains invalid or duplicate values");
         }
