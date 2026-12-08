@@ -16,6 +16,7 @@ pub struct AppConfig {
     pub jwt_issuer: String,
     pub jwt_audience: String,
     pub cors_allowed_origins: Vec<String>,
+    pub trusted_proxy_ips: Vec<IpAddr>,
 }
 
 #[derive(Debug)]
@@ -61,6 +62,11 @@ impl AppConfig {
             ));
         }
 
+        let trusted_proxy_ips = parse_ip_list(
+            &env::var("ORVEX_TRUSTED_PROXY_IPS").unwrap_or_default(),
+            "ORVEX_TRUSTED_PROXY_IPS",
+        )?;
+
         let cors_allowed_origins = env::var("ORVEX_CORS_ALLOWED_ORIGINS")
             .unwrap_or_default()
             .split(',')
@@ -87,6 +93,7 @@ impl AppConfig {
             jwt_audience: env::var("ORVEX_JWT_AUDIENCE")
                 .unwrap_or_else(|_| "orvex-dashboard".into()),
             cors_allowed_origins,
+            trusted_proxy_ips,
         })
     }
 }
@@ -109,6 +116,18 @@ where
         Err(env::VarError::NotPresent) => Ok(default),
         Err(_) => Err(ConfigError(format!("{name} is not valid Unicode"))),
     }
+}
+
+fn parse_ip_list(value: &str, variable: &str) -> Result<Vec<IpAddr>, ConfigError> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(|item| {
+            item.parse::<IpAddr>()
+                .map_err(|_| ConfigError(format!("{variable} must contain comma-separated IP addresses")))
+        })
+        .collect()
 }
 
 fn valid_origin(origin: &str) -> bool {
@@ -141,7 +160,17 @@ fn valid_origin(origin: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_origin;
+    use super::{parse_ip_list, valid_origin};
+
+    #[test]
+    fn trusted_proxy_configuration_accepts_only_explicit_ip_addresses() {
+        assert_eq!(
+            parse_ip_list("127.0.0.1, ::1", "ORVEX_TRUSTED_PROXY_IPS").expect("valid IP list"),
+            vec!["127.0.0.1".parse().expect("IPv4"), "::1".parse().expect("IPv6")]
+        );
+        assert!(parse_ip_list("127.0.0.1, proxy.local", "ORVEX_TRUSTED_PROXY_IPS").is_err());
+        assert!(parse_ip_list("", "ORVEX_TRUSTED_PROXY_IPS").expect("empty list").is_empty());
+    }
 
     #[test]
     fn cors_origins_require_explicit_secure_origins() {
