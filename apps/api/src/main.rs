@@ -123,8 +123,8 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-        .with_graceful_shutdown(shutdown_signal())
-        .await;
+    .with_graceful_shutdown(shutdown_signal())
+    .await;
 
     state.database.close().await;
     result?;
