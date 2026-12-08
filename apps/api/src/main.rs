@@ -8,7 +8,7 @@ use auth::{AuthClaims, AuthState, authenticate};
 use axum::{
     Json, Router,
     extract::State,
-    http::{header, HeaderValue, Method, StatusCode},
+    http::{HeaderValue, Method, StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
     routing::get,
