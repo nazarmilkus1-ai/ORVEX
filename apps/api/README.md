@@ -140,12 +140,12 @@ Security-relevant identity actions are written to the account audit stream in th
 ### Two-factor authentication
 
 - `GET /api/v1/account/2fa/status` returns whether the authenticated user has TOTP enabled.
-- `POST /api/v1/account/2fa/enroll` rechecks the current password, creates a pending authenticator secret, and returns its Base32 value plus an `otpauth://` URI. Pending setup expires after 15 minutes.
+- `POST /api/v1/account/2fa/enroll` rechecks the current password, creates a pending authenticator secret, and returns its Base32 value plus an `otpauth://` URI. Pending setup expires after 15 minutes and permits at most five confirmation attempts. After the fifth failed code, start enrollment again.
 - `POST /api/v1/account/2fa/confirm` verifies the first six-digit code, enables TOTP, and returns ten one-time recovery codes. Recovery codes are displayed only once.
 - `POST /api/v1/account/2fa/disable` requires the current password and a valid TOTP or unused recovery code.
 - Login uses RFC 6238 TOTP with the interoperable SHA-1, six-digit, 30-second profile. A valid time step is recorded and cannot be reused.
 - Authenticator secrets are encrypted at rest with AES-256-GCM. The 32-byte encryption key comes from `ORVEX_TOTP_ENCRYPTION_KEY` and is not stored in PostgreSQL. Preserve this key across restarts and backups. There is no key-rotation workflow yet.
-- Login challenge tokens are random, stored only as SHA-256 hashes, expire after five minutes, and allow at most five attempts each. Failed second-factor attempts also increment the existing email and source-IP login throttles.
+- Login challenge tokens are random, stored only as SHA-256 hashes, expire after five minutes, and allow at most five attempts each. Failed second-factor attempts also increment the existing email and source-IP login throttles. Existing challenges are rejected while either login throttle is active.
 - Ten recovery codes are generated during enrollment. Only their SHA-256 hashes are stored, and each code is consumed once. Disabling 2FA removes all associated recovery codes.
 - Enabling, disabling, and successful second-factor login are written to the account audit stream.
 
