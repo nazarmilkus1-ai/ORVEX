@@ -82,6 +82,11 @@ pub fn protected_routes() -> Router<IdentityState> {
             "/api/v1/account/audit/events",
             get(list_account_audit_events),
         )
+        .route("/api/v1/account/sessions", get(list_sessions))
+        .route(
+            "/api/v1/account/sessions/{session_id}",
+            delete(revoke_session),
+        )
         .route(
             "/api/v1/account/members/{user_id}/status",
             put(update_member_status),
@@ -878,7 +883,7 @@ async fn login(
     let Some(row) = rows.into_iter().next() else {
         return ApiError::unauthorized().into_response();
     };
-    issue_session(&state, row).await
+    issue_session(&state, row, request_user_agent(&headers)).await
 }
 
 #[allow(clippy::too_many_lines)]
@@ -963,24 +968,26 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
     let new_session_id = Uuid::new_v4();
     let new_hash = hash_token(&refresh_token);
     let new_expires_at = Utc::now() + Duration::days(REFRESH_TOKEN_DAYS);
+    let user_agent = request_user_agent(&headers);
 
     let result = async {
         sqlx::query(
-            "UPDATE refresh_sessions SET revoked_at = NOW(), replaced_by = $2 WHERE id = $1",
+            "UPDATE refresh_sessions SET revoked_at = NOW(), replaced_by = $2, last_seen_at = NOW() WHERE id = $1",
         )
         .bind(session_id)
         .bind(new_session_id)
         .execute(&mut *transaction)
         .await?;
         sqlx::query(
-            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at) \
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, user_agent)
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(new_session_id)
         .bind(user_id)
         .bind(account_id)
         .bind(new_hash)
         .bind(new_expires_at)
+        .bind(user_agent)
         .execute(&mut *transaction)
         .await?;
         sqlx::query(
@@ -1074,7 +1081,11 @@ async fn logout(State(state): State<IdentityState>, headers: HeaderMap) -> Respo
     attach_refresh_cookie(StatusCode::NO_CONTENT.into_response(), None)
 }
 
-async fn issue_session(state: &IdentityState, row: LoginRow) -> Response {
+async fn issue_session(
+    state: &IdentityState,
+    row: LoginRow,
+    user_agent: Option<String>,
+) -> Response {
     let permissions = match load_permissions(&state.pool, row.user_id, row.account_id).await {
         Ok(permissions) => permissions,
         Err(error) => {
@@ -1103,14 +1114,15 @@ async fn issue_session(state: &IdentityState, row: LoginRow) -> Response {
     };
     let result = async {
         sqlx::query(
-            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at)
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, user_agent)
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(session_id)
         .bind(row.user_id)
         .bind(row.account_id)
         .bind(hash_token(&refresh_token))
         .bind(Utc::now() + Duration::days(REFRESH_TOKEN_DAYS))
+        .bind(user_agent)
         .execute(&mut *transaction)
         .await?;
         sqlx::query(
@@ -2613,6 +2625,146 @@ struct AccountAuditEvent {
     created_at: chrono::DateTime<Utc>,
 }
 
+#[derive(Serialize, FromRow)]
+struct SessionView {
+    id: Uuid,
+    user_agent: Option<String>,
+    created_at: chrono::DateTime<Utc>,
+    expires_at: chrono::DateTime<Utc>,
+    last_seen_at: chrono::DateTime<Utc>,
+    is_current: bool,
+}
+
+async fn list_sessions(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    headers: HeaderMap,
+) -> Response {
+    if !has_permission(&claims, "sessions.read") {
+        return ApiError::forbidden().into_response();
+    }
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    let current_hash = refresh_token_from_headers(&headers).map(|token| hash_token(&token));
+    let result = sqlx::query_as::<_, SessionView>(
+        "SELECT id, user_agent, created_at, expires_at, last_seen_at,
+                COALESCE(token_hash = $3, FALSE) AS is_current
+         FROM refresh_sessions
+         WHERE account_id = $1 AND user_id = $2
+           AND revoked_at IS NULL AND expires_at > NOW()
+         ORDER BY last_seen_at DESC, created_at DESC",
+    )
+    .bind(claims.account_id)
+    .bind(user_id)
+    .bind(current_hash)
+    .fetch_all(&state.pool)
+    .await;
+    match result {
+        Ok(sessions) => Json(sessions).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "active session listing failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn revoke_session(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Path(session_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Response {
+    if !has_permission(&claims, "sessions.manage") {
+        return ApiError::forbidden().into_response();
+    }
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    if let Some(token) = refresh_token_from_headers(&headers) {
+        let current = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM refresh_sessions
+             WHERE token_hash = $1 AND user_id = $2 AND account_id = $3
+               AND revoked_at IS NULL",
+        )
+        .bind(hash_token(&token))
+        .bind(user_id)
+        .bind(claims.account_id)
+        .fetch_optional(&state.pool)
+        .await;
+        match current {
+            Ok(Some(current_id)) if current_id == session_id => {
+                return ApiError::conflict(
+                    "current_session",
+                    "Use logout to end the current session",
+                )
+                .into_response();
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::error!(error = %error, "current session lookup failed");
+                return ApiError::service_unavailable().into_response();
+            }
+        }
+    }
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "session revocation transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let revoked = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE refresh_sessions SET revoked_at = NOW()
+         WHERE id = $1 AND user_id = $2 AND account_id = $3
+           AND revoked_at IS NULL AND expires_at > NOW()
+         RETURNING id",
+    )
+    .bind(session_id)
+    .bind(user_id)
+    .bind(claims.account_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+    match revoked {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::invalid_input().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "session revocation failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+    if let Err(error) = sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, $3, 'auth.session_revoked', 'account_security', $4, '{}'::jsonb)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(claims.account_id)
+    .bind(user_id)
+    .bind(session_id.to_string())
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "session revocation audit write failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "session revocation commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+fn request_user_agent(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("user-agent")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.chars().take(512).collect())
+}
+
 async fn list_account_audit_events(
     State(state): State<IdentityState>,
     Extension(claims): Extension<AuthClaims>,
@@ -2843,7 +2995,7 @@ async fn remove_member(
         return ApiError::forbidden().into_response();
     }
     let reason = input.reason.trim();
-    if reason.is_empty() || reason.chars().count() > 500 || user_id == claims.sub {
+    if reason.is_empty() || reason.chars().count() > 500 || user_id.to_string() == claims.sub {
         return ApiError::invalid_input().into_response();
     }
 
