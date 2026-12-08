@@ -423,6 +423,14 @@ type AccountAuditEvent = {
   details: Record<string, unknown>;
   created_at: string;
 };
+type SessionData = {
+  id: string;
+  user_agent: string | null;
+  created_at: string;
+  expires_at: string;
+  last_seen_at: string;
+  is_current: boolean;
+};
 
 function DashboardHome({ session, onLogout, onSessionUpdate }: { session: SessionData; onLogout: () => void; onSessionUpdate: (session: SessionData) => void }) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
@@ -438,6 +446,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [accountAudit, setAccountAudit] = useState<AccountAuditEvent[]>([]);
   const [accountAuditHasMore, setAccountAuditHasMore] = useState(false);
   const [accountAuditBusy, setAccountAuditBusy] = useState(false);
+  const [sessions, setSessions] = useState<SessionData[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("");
@@ -449,6 +458,8 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const canReadRoles = session.permissions.includes("roles.read");
   const canManageRoles = session.permissions.includes("roles.manage");
   const canReadAudit = session.permissions.includes("audit.read");
+  const canReadSessions = session.permissions.includes("sessions.read");
+  const canManageSessions = session.permissions.includes("sessions.manage");
 
   useEffect(() => {
     let active = true;
@@ -473,6 +484,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       canReadRoles ? protectedRequest<PermissionData[]>("/api/v1/account/permissions", session) : Promise.resolve([]),
       canReadAudit ? protectedRequest<MemberAuditEvent[]>("/api/v1/account/audit/member-events?limit=50", session) : Promise.resolve([]),
       canReadAudit ? protectedRequest<AccountAuditEvent[]>("/api/v1/account/audit/events?limit=50", session) : Promise.resolve([]),
+      canReadSessions ? protectedRequest<SessionData[]>("/api/v1/account/sessions", session) : Promise.resolve([]),
     ]);
     setProfile(results[0]);
     setDisplayName(results[0].display_name);
@@ -484,6 +496,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     setAuditHasMore(results[5].length === 50);
     setAccountAudit(results[6]);
     setAccountAuditHasMore(results[6].length === 50);
+    setSessions(results[7]);
   }
 
   useEffect(() => {
@@ -644,6 +657,18 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     }
   }
 
+  async function revokeSession(target: SessionData) {
+    if (target.is_current) return;
+    if (!window.confirm("Завершити цю сесію? Пристрій втратить доступ після наступного оновлення токена.")) return;
+    await runAction(async () => {
+      await protectedRequest(
+        `/api/v1/account/sessions/${target.id}`,
+        session,
+        "DELETE",
+      );
+    }, "Сесію завершено.");
+  }
+
   async function logout() {
     setBusy(true);
     setNotice(null);
@@ -669,6 +694,23 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
           <button className="secondary-button" type="submit" disabled={busy || !profile}>Зберегти профіль</button>
         </form>
       </section>
+
+      {canReadSessions && <section className="dashboard-section">
+        <div className="section-heading"><h3>Активні сесії</h3><span>{sessions.length} активних</span></div>
+        {sessions.length === 0 ? <div className="field-hint">Активних сесій немає.</div> : <div className="session-list">
+          {sessions.map((item) => <article className="session-row" key={item.id}>
+            <div className="session-info">
+              <strong>{item.is_current ? "Поточна сесія" : "Інша сесія"}</strong>
+              <span>{item.user_agent ?? "Браузер не передав інформацію про пристрій"}</span>
+              <small>Створено: {new Date(item.created_at).toLocaleString()}</small>
+              <small>Остання активність: {new Date(item.last_seen_at).toLocaleString()}</small>
+              <small>Дійсна до: {new Date(item.expires_at).toLocaleString()}</small>
+            </div>
+            {canManageSessions && !item.is_current && <button type="button" className="text-button danger-button" onClick={() => void revokeSession(item)} disabled={busy}>Завершити</button>}
+          </article>)}
+        </div>}
+        <div className="field-hint">Поточну сесію завершує кнопка «Вийти». Інші сесії відображаються окремо.</div>
+      </section>}
 
       {canReadMembers && <section className="dashboard-section">
         <div className="section-heading"><h3>Команда</h3><span>{members.length} учасників</span></div>
