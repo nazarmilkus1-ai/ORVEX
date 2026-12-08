@@ -153,7 +153,11 @@ where
 {
     #[must_use]
     pub const fn new(servers: S, authorization: A, dead_letters: D) -> Self {
-        Self { servers, authorization, dead_letters }
+        Self {
+            servers,
+            authorization,
+            dead_letters,
+        }
     }
 
     /// Lists metadata for dead-letter events belonging to a server in this account.
@@ -222,7 +226,8 @@ where
         server_id: ServerId,
         permission: DeadLetterPermission,
     ) -> Result<(), DeadLetterError> {
-        let server = self.servers
+        let server = self
+            .servers
             .find_by_id(account_id, server_id)
             .await
             .map_err(|_| DeadLetterError::RepositoryUnavailable)?
@@ -230,7 +235,8 @@ where
         if server.account_id() != account_id {
             return Err(DeadLetterError::ServerNotFound);
         }
-        let allowed = self.authorization
+        let allowed = self
+            .authorization
             .is_allowed(actor_id, account_id, server_id, permission)
             .await
             .map_err(|_| DeadLetterError::AuthorizationUnavailable)?;
@@ -268,7 +274,7 @@ impl From<RepositoryError> for DeadLetterError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ServerRepository, RepositoryError};
+    use crate::{RepositoryError, ServerRepository};
     use async_trait::async_trait;
     use orvex_domain::{Server, ServerName};
     use std::sync::{Arc, Mutex};
@@ -278,11 +284,25 @@ mod tests {
 
     #[async_trait]
     impl ServerRepository for Servers {
-        async fn insert(&self, _: AccountId, _: Server) -> Result<(), RepositoryError> { Ok(()) }
-        async fn find_by_id(&self, account: AccountId, id: ServerId) -> Result<Option<Server>, RepositoryError> {
-            Ok(self.0.lock().expect("lock").iter().find(|s| s.account_id() == account && s.id() == id).cloned())
+        async fn insert(&self, _: AccountId, _: Server) -> Result<(), RepositoryError> {
+            Ok(())
         }
-        async fn save(&self, _: AccountId, server: Server) -> Result<Server, RepositoryError> { Ok(server) }
+        async fn find_by_id(
+            &self,
+            account: AccountId,
+            id: ServerId,
+        ) -> Result<Option<Server>, RepositoryError> {
+            Ok(self
+                .0
+                .lock()
+                .expect("lock")
+                .iter()
+                .find(|s| s.account_id() == account && s.id() == id)
+                .cloned())
+        }
+        async fn save(&self, _: AccountId, server: Server) -> Result<Server, RepositoryError> {
+            Ok(server)
+        }
     }
 
     #[derive(Clone)]
@@ -290,7 +310,13 @@ mod tests {
 
     #[async_trait]
     impl DeadLetterAuthorization for Authorization {
-        async fn is_allowed(&self, _: Uuid, _: AccountId, _: ServerId, _: DeadLetterPermission) -> Result<bool, AuthorizationError> {
+        async fn is_allowed(
+            &self,
+            _: Uuid,
+            _: AccountId,
+            _: ServerId,
+            _: DeadLetterPermission,
+        ) -> Result<bool, AuthorizationError> {
             Ok(self.0)
         }
     }
@@ -300,30 +326,61 @@ mod tests {
 
     #[async_trait]
     impl DeadLetterRepository for DeadLetters {
-        async fn list_for_server(&self, _: ServerId, _: &str, _: i64, _: Option<DeadLetterCursor>) -> Result<Vec<DeadLetterRecord>, DeadLetterRepositoryError> {
+        async fn list_for_server(
+            &self,
+            _: ServerId,
+            _: &str,
+            _: i64,
+            _: Option<DeadLetterCursor>,
+        ) -> Result<Vec<DeadLetterRecord>, DeadLetterRepositoryError> {
             *self.0.lock().expect("lock") += 1;
             Ok(Vec::new())
         }
-        async fn replay_for_server(&self, _: ServerId, _: &str, _: Uuid, _: Uuid, _: &str) -> Result<bool, DeadLetterRepositoryError> {
+        async fn replay_for_server(
+            &self,
+            _: ServerId,
+            _: &str,
+            _: Uuid,
+            _: Uuid,
+            _: &str,
+        ) -> Result<bool, DeadLetterRepositoryError> {
             *self.0.lock().expect("lock") += 1;
             Ok(true)
         }
     }
 
-    fn setup(allowed: bool) -> (DeadLetterService<Servers, Authorization, DeadLetters>, DeadLetters, AccountId, ServerId) {
+    fn setup(
+        allowed: bool,
+    ) -> (
+        DeadLetterService<Servers, Authorization, DeadLetters>,
+        DeadLetters,
+        AccountId,
+        ServerId,
+    ) {
         let account = AccountId::new();
         let server_id = ServerId::new();
-        let server = Server::new(account, server_id, ServerName::new("Test").expect("valid name"));
+        let server = Server::new(
+            account,
+            server_id,
+            ServerName::new("Test").expect("valid name"),
+        );
         let servers = Servers::default();
         servers.0.lock().expect("lock").push(server);
         let dead_letters = DeadLetters::default();
-        (DeadLetterService::new(servers, Authorization(allowed), dead_letters.clone()), dead_letters, account, server_id)
+        (
+            DeadLetterService::new(servers, Authorization(allowed), dead_letters.clone()),
+            dead_letters,
+            account,
+            server_id,
+        )
     }
 
     #[tokio::test]
     async fn denied_view_does_not_query_dead_letter_storage() {
         let (service, storage, account, server) = setup(false);
-        let result = service.list(Uuid::new_v4(), account, server, "worker", 20, None).await;
+        let result = service
+            .list(Uuid::new_v4(), account, server, "worker", 20, None)
+            .await;
         assert!(matches!(result, Err(DeadLetterError::Forbidden)));
         assert_eq!(*storage.0.lock().expect("lock"), 0);
     }
@@ -331,7 +388,9 @@ mod tests {
     #[tokio::test]
     async fn server_from_another_account_is_hidden() {
         let (service, storage, _, server) = setup(true);
-        let result = service.list(Uuid::new_v4(), AccountId::new(), server, "worker", 20, None).await;
+        let result = service
+            .list(Uuid::new_v4(), AccountId::new(), server, "worker", 20, None)
+            .await;
         assert!(matches!(result, Err(DeadLetterError::ServerNotFound)));
         assert_eq!(*storage.0.lock().expect("lock"), 0);
     }
@@ -339,7 +398,16 @@ mod tests {
     #[tokio::test]
     async fn replay_requires_separate_replay_permission() {
         let (service, storage, account, server) = setup(false);
-        let result = service.replay(Uuid::new_v4(), account, server, "worker", Uuid::new_v4(), "manual retry").await;
+        let result = service
+            .replay(
+                Uuid::new_v4(),
+                account,
+                server,
+                "worker",
+                Uuid::new_v4(),
+                "manual retry",
+            )
+            .await;
         assert!(matches!(result, Err(DeadLetterError::Forbidden)));
         assert_eq!(*storage.0.lock().expect("lock"), 0);
     }
@@ -350,5 +418,4 @@ mod tests {
         assert_eq!(DeadLetterPermission::Replay.key(), "dead_letter.replay");
         assert_ne!(DeadLetterPermission::View, DeadLetterPermission::Replay);
     }
-
 }
