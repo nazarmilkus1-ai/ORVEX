@@ -66,7 +66,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
                     );
                 }
                 Ok(_) => {}
-                Err(error) => tracing::error!(error = %error, "email outbox batch failed"),
+                Err(error) => tracing::error!(error = ?error, "email outbox batch failed"),
             }
         }
 
