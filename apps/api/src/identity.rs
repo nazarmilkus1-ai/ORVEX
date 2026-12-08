@@ -651,9 +651,9 @@ async fn request_email_change(
     let user = sqlx::query_as::<_, (String, String)>(
         "SELECT email, password_hash FROM users WHERE id = $1 FOR UPDATE",
     )
-    .bind(user_id)
-    .fetch_optional(&mut *transaction)
-    .await;
+        .bind(user_id)
+        .fetch_optional(&mut *transaction)
+        .await;
     let (current_email, password_hash) = match user {
         Ok(Some(row)) => row,
         Ok(None) => return ApiError::not_found().into_response(),
@@ -4452,19 +4452,26 @@ async fn get_profile(
     .fetch_optional(&state.pool)
     .await
     {
-        Ok(Some((user_id, email, display_name, avatar_key, locale, theme, email_verified_at, created_at))) => {
-            Json(ProfileView {
-                user_id,
-                email,
-                display_name,
-                avatar_key,
-                locale,
-                theme,
-                email_verified_at,
-                created_at,
-            })
-            .into_response()
-        }
+        Ok(Some((
+            user_id,
+            email,
+            display_name,
+            avatar_key,
+            locale,
+            theme,
+            email_verified_at,
+            created_at,
+        ))) => Json(ProfileView {
+            user_id,
+            email,
+            display_name,
+            avatar_key,
+            locale,
+            theme,
+            email_verified_at,
+            created_at,
+        })
+        .into_response(),
         Ok(None) => ApiError::not_found().into_response(),
         Err(error) => {
             tracing::error!(error = %error, "profile lookup failed");
@@ -4483,13 +4490,25 @@ async fn update_profile(
         return ApiError::invalid_input().into_response();
     }
     let valid_avatar_keys = ["emerald", "ocean", "violet", "amber", "rose", "slate"];
-    if input.avatar_key.as_deref().is_some_and(|value| !valid_avatar_keys.contains(&value)) {
+    if input
+        .avatar_key
+        .as_deref()
+        .is_some_and(|value| !valid_avatar_keys.contains(&value))
+    {
         return ApiError::invalid_input().into_response();
     }
-    if input.locale.as_deref().is_some_and(|value| !["uk", "en", "ru"].contains(&value)) {
+    if input
+        .locale
+        .as_deref()
+        .is_some_and(|value| !["uk", "en", "ru"].contains(&value))
+    {
         return ApiError::invalid_input().into_response();
     }
-    if input.theme.as_deref().is_some_and(|value| !["dark", "light", "system"].contains(&value)) {
+    if input
+        .theme
+        .as_deref()
+        .is_some_and(|value| !["dark", "light", "system"].contains(&value))
+    {
         return ApiError::invalid_input().into_response();
     }
     let Ok(user_id) = Uuid::parse_str(&claims.sub) else {

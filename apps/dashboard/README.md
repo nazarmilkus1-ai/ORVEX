@@ -96,3 +96,8 @@ The account audit section also displays security events: successful and failed s
 - Theme options are dark, light and system. System follows the browser operating system preference.
 - Preferred language can be saved as Ukrainian, English or Russian. The selected locale is applied to the document language metadata; full screen-by-screen translation is not yet complete.
 - Preferences are stored in the user's PostgreSQL profile and are restored when the Dashboard loads.
+
+
+## Dashboard localization
+
+The Dashboard supports Ukrainian (`uk`), English (`en`) and Russian (`ru`). The selected locale is stored in the user's PostgreSQL profile, applied immediately in the current interface, and restored after the profile loads. Text labels, form hints, status messages and supported accessibility attributes use the local translation catalog in `src/i18n.ts`. Unknown API error messages remain as returned by the API; known interface messages are localized.

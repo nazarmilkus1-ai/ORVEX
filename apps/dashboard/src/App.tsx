@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { setDocumentLocale } from "./i18n";
 
 const API_BASE = (import.meta.env.VITE_ORVEX_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -720,6 +721,10 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   }
 
   useEffect(() => {
+    setDocumentLocale(locale);
+  }, [locale]);
+
+  useEffect(() => {
     let active = true;
     loadAccount().catch((error: unknown) => {
       if (active) setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося завантажити дані акаунта." });
@@ -1028,7 +1033,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
               <option value="light">Світла</option>
             </select>
           </label>
-          <div className="field-hint">Мовна настройка зберігається в акаунті. Повний переклад усіх екранів буде підключений окремим етапом.</div>
+          <div className="field-hint">Мова застосовується одразу та зберігається в налаштуваннях профілю.</div>
           <button className="secondary-button" type="submit" disabled={busy || !profile}>Зберегти налаштування</button>
         </form>
       </section>
