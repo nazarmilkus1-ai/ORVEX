@@ -304,7 +304,9 @@ impl PostgresServerRepository {
             || !(1..=3600).contains(&lease_seconds)
             || event_types.is_empty()
             || event_types.len() > 32
-            || event_types.iter().any(|value| value.trim().is_empty() || value.len() > 128)
+            || event_types
+                .iter()
+                .any(|value| value.trim().is_empty() || value.len() > 128)
         {
             return Err(RepositoryError::Conflict);
         }
