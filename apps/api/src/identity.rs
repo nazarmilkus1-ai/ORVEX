@@ -2428,7 +2428,7 @@ async fn update_member_status(
     .fetch_optional(&mut *transaction)
     .await;
 
-    let (membership_id, is_owner, current_status) = match membership {
+    let (membership_id, current_status) = match membership {
         Ok(Some(row)) => row,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(error) => {
@@ -2436,8 +2436,21 @@ async fn update_member_status(
             return ApiError::service_unavailable().into_response();
         }
     };
-    if is_owner {
-        return ApiError::forbidden().into_response();
+    let is_owner = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM membership_roles mr JOIN roles r ON r.id = mr.role_id \\
+         WHERE mr.membership_id = $1 AND mr.account_id = $2 AND r.is_owner)",
+    )
+    .bind(membership_id)
+    .bind(claims.account_id)
+    .fetch_one(&mut *transaction)
+    .await;
+    match is_owner {
+        Ok(true) => return ApiError::forbidden().into_response(),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::error!(error = %error, "member owner protection lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
     }
     if current_status == status {
         return StatusCode::NO_CONTENT.into_response();
@@ -2523,7 +2536,7 @@ async fn remove_member(
     .bind(user_id)
     .fetch_optional(&mut *transaction)
     .await;
-    let (membership_id, is_owner) = match membership {
+    let (membership_id,) = match membership {
         Ok(Some(row)) => row,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(error) => {
@@ -2531,8 +2544,21 @@ async fn remove_member(
             return ApiError::service_unavailable().into_response();
         }
     };
-    if is_owner {
-        return ApiError::forbidden().into_response();
+    let is_owner = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM membership_roles mr JOIN roles r ON r.id = mr.role_id \\
+         WHERE mr.membership_id = $1 AND mr.account_id = $2 AND r.is_owner)",
+    )
+    .bind(membership_id)
+    .bind(claims.account_id)
+    .fetch_one(&mut *transaction)
+    .await;
+    match is_owner {
+        Ok(true) => return ApiError::forbidden().into_response(),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::error!(error = %error, "member owner protection lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
     }
 
     let result = async {
