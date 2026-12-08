@@ -124,8 +124,11 @@ fn parse_ip_list(value: &str, variable: &str) -> Result<Vec<IpAddr>, ConfigError
         .map(str::trim)
         .filter(|item| !item.is_empty())
         .map(|item| {
-            item.parse::<IpAddr>()
-                .map_err(|_| ConfigError(format!("{variable} must contain comma-separated IP addresses")))
+            item.parse::<IpAddr>().map_err(|_| {
+                ConfigError(format!(
+                    "{variable} must contain comma-separated IP addresses"
+                ))
+            })
         })
         .collect()
 }
@@ -166,10 +169,17 @@ mod tests {
     fn trusted_proxy_configuration_accepts_only_explicit_ip_addresses() {
         assert_eq!(
             parse_ip_list("127.0.0.1, ::1", "ORVEX_TRUSTED_PROXY_IPS").expect("valid IP list"),
-            vec!["127.0.0.1".parse().expect("IPv4"), "::1".parse().expect("IPv6")]
+            vec![
+                "127.0.0.1".parse().expect("IPv4"),
+                "::1".parse().expect("IPv6")
+            ]
         );
         assert!(parse_ip_list("127.0.0.1, proxy.local", "ORVEX_TRUSTED_PROXY_IPS").is_err());
-        assert!(parse_ip_list("", "ORVEX_TRUSTED_PROXY_IPS").expect("empty list").is_empty());
+        assert!(
+            parse_ip_list("", "ORVEX_TRUSTED_PROXY_IPS")
+                .expect("empty list")
+                .is_empty()
+        );
     }
 
     #[test]
