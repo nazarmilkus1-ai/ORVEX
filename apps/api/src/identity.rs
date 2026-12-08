@@ -5,7 +5,7 @@ use argon2::{
 use axum::{
     Json, Router,
     extract::{Extension, Path, State},
-    http::{HeaderMap, StatusCode, header::{COOKIE, SET_COOKIE}},
+    http::{HeaderMap, StatusCode, header::{COOKIE, ORIGIN, SET_COOKIE}},
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
@@ -29,16 +29,24 @@ pub struct IdentityState {
     encoding_key: EncodingKey,
     issuer: String,
     audience: String,
+    allowed_origins: Vec<String>,
 }
 
 impl IdentityState {
     #[must_use]
-    pub fn new(pool: PgPool, secret: &[u8], issuer: &str, audience: &str) -> Self {
+    pub fn new(
+        pool: PgPool,
+        secret: &[u8],
+        issuer: &str,
+        audience: &str,
+        allowed_origins: Vec<String>,
+    ) -> Self {
         Self {
             pool,
             encoding_key: EncodingKey::from_secret(secret),
             issuer: issuer.to_owned(),
             audience: audience.to_owned(),
+            allowed_origins,
         }
     }
 }
@@ -727,7 +735,14 @@ async fn reserve_email_request(
     Ok(result.unwrap_or(false))
 }
 
-async fn login(State(state): State<IdentityState>, Json(input): Json<LoginRequest>) -> Response {
+async fn login(
+    State(state): State<IdentityState>,
+    headers: HeaderMap,
+    Json(input): Json<LoginRequest>,
+) -> Response {
+    if !is_allowed_origin(&headers, &state.allowed_origins) {
+        return ApiError::forbidden().into_response();
+    }
     let email = input.email.trim().to_lowercase();
     if !valid_email(&email) || input.password.is_empty() {
         return ApiError::unauthorized().into_response();
@@ -793,6 +808,9 @@ async fn login(State(state): State<IdentityState>, Json(input): Json<LoginReques
 
 #[allow(clippy::too_many_lines)]
 async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Response {
+    if !is_allowed_origin(&headers, &state.allowed_origins) {
+        return ApiError::forbidden().into_response();
+    }
     let Some(refresh_token) = refresh_token_from_headers(&headers) else {
         return attach_refresh_cookie(ApiError::unauthorized().into_response(), None);
     };
@@ -908,6 +926,9 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
 }
 
 async fn logout(State(state): State<IdentityState>, headers: HeaderMap) -> Response {
+    if !is_allowed_origin(&headers, &state.allowed_origins) {
+        return ApiError::forbidden().into_response();
+    }
     let Some(refresh_token) = refresh_token_from_headers(&headers) else {
         return attach_refresh_cookie(StatusCode::NO_CONTENT.into_response(), None);
     };
@@ -1013,6 +1034,13 @@ fn create_access_token(
     };
     let token = encode(&Header::default(), &claims, &state.encoding_key)?;
     Ok((token, ACCESS_TOKEN_SECONDS))
+}
+
+fn is_allowed_origin(headers: &HeaderMap, allowed_origins: &[String]) -> bool {
+    headers
+        .get(ORIGIN)
+        .and_then(|origin| origin.to_str().ok())
+        .is_some_and(|origin| allowed_origins.iter().any(|allowed| allowed == origin))
 }
 
 fn refresh_token_from_headers(headers: &HeaderMap) -> Option<String> {
@@ -1190,9 +1218,13 @@ mod tests {
             b"orvex-test-secret-long-enough-for-hmac",
             "orvex-test",
             "orvex-dashboard",
+            vec!["https://dashboard.example.com".to_owned()],
         );
+        let mut origin_headers = HeaderMap::new();
+        origin_headers.insert(ORIGIN, "https://dashboard.example.com".parse().expect("test origin should be valid"));
         let selection = login(
             State(state.clone()),
+            origin_headers.clone(),
             Json(LoginRequest {
                 email: email.clone(),
                 password: password.to_owned(),
@@ -1211,6 +1243,7 @@ mod tests {
 
         let selected = login(
             State(state),
+            origin_headers,
             Json(LoginRequest {
                 email,
                 password: password.to_owned(),
