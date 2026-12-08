@@ -64,6 +64,9 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     );
     let identity_routes = Router::new()
         .nest("/api/v1/auth", identity::routes())
+        .with_state(identity_state.clone());
+    let protected_identity_routes = identity::protected_routes()
+        .route_layer(middleware::from_fn_with_state(auth_state.clone(), authenticate))
         .with_state(identity_state);
 
     let state = AppState { database };
@@ -78,6 +81,7 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         .route("/health/ready", get(readiness))
         .route("/metrics", get(prometheus_metrics))
         .merge(identity_routes)
+        .merge(protected_identity_routes)
         .merge(protected_routes)
         .fallback(|| async { ApiError::not_found().into_response() })
         .with_state(state.clone())
