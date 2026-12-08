@@ -192,7 +192,20 @@ const translations: Record<string, Record<Locale, string>> = {
   "Захищене підключення до акаунта ORVEX": { uk: "Захищене підключення до акаунта ORVEX", en: "Secure connection to your ORVEX account", ru: "Защищённое подключение к аккаунту ORVEX" },
   "Перевіряємо активну сесію…": { uk: "Перевіряємо активну сесію…", en: "Checking active session…", ru: "Проверяем активный сеанс…" },
   "Секретний ключ": { uk: "Секретний ключ", en: "Secret key", ru: "Секретный ключ" },
-  "Налаштування профілю": { uk: "Налаштування профілю", en: "Profile settings", ru: "Настройки профиля" }
+  "Налаштування профілю": { uk: "Налаштування профілю", en: "Profile settings", ru: "Настройки профиля" },
+
+  "Повтори пароль": { uk: "Повтори пароль", en: "Repeat password", ru: "Повтори пароль" },
+  "Код підтвердження": { uk: "Код підтвердження", en: "Verification code", ru: "Код подтверждения" },
+  "Пароль": { uk: "Пароль", en: "Password", ru: "Пароль" },
+  "Акаунт": { uk: "Акаунт", en: "Account", ru: "Аккаунт" },
+  "Підтвердити": { uk: "Підтвердити", en: "Confirm", ru: "Подтвердить" },
+  "Твоє ім'я": { uk: "Твоє ім'я", en: "Your name", ru: "Твоё имя" },
+  "Назва акаунта або мережі": { uk: "Назва акаунта або мережі", en: "Account or network name", ru: "Название аккаунта или сети" },
+  "Щонайменше 12 символів": { uk: "Щонайменше 12 символів", en: "At least 12 characters", ru: "Не менее 12 символов" },
+  "СЕКРЕТНИЙ КЛЮЧ": { uk: "СЕКРЕТНИЙ КЛЮЧ", en: "SECRET KEY", ru: "СЕКРЕТНЫЙ КЛЮЧ" },
+  "Refresh-сесія зберігається в HttpOnly cookie на 30 днів. Access-токен оновлюється автоматично.": { uk: "Refresh-сесія зберігається в HttpOnly cookie на 30 днів. Access-токен оновлюється автоматично.", en: "The refresh session is stored in an HttpOnly cookie for 30 days. The access token refreshes automatically.", ru: "Refresh-сеанс хранится в HttpOnly cookie 30 дней. Access-токен обновляется автоматически." },
+  "Завершити цю сесію? Пристрій втратить доступ після наступного оновлення токена.": { uk: "Завершити цю сесію? Пристрій втратить доступ після наступного оновлення токена.", en: "Revoke this session? The device will lose access after its next token refresh.", ru: "Завершить этот сеанс? Устройство потеряет доступ после следующего обновления токена." }
+
 };
 
 let activeLocale: Locale = "uk";
@@ -207,6 +220,26 @@ function translate(value: string, locale: Locale): string {
       const leading = value.match(/^\s*/)?.[0] ?? "";
       const trailing = value.match(/\s*$/)?.[0] ?? "";
       return leading + translated + trailing;
+    }
+  }
+
+  if (locale !== "uk") {
+    const patterns: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
+      [/^Призначити роль (.+)$/, (m) => locale === "en" ? `Assign a role to ${m[1]}` : `Назначить роль для ${m[1]}`],
+      [/^Причина призупинення доступу для (.+):$/, (m) => locale === "en" ? `Reason for suspending access for ${m[1]}:` : `Причина приостановки доступа для ${m[1]}:`],
+      [/^Причина відновлення доступу для (.+):$/, (m) => locale === "en" ? `Reason for restoring access for ${m[1]}:` : `Причина восстановления доступа для ${m[1]}:`],
+      [/^Причина видалення учасника (.+):$/, (m) => locale === "en" ? `Reason for removing member ${m[1]}:` : `Причина удаления участника ${m[1]}:`],
+      [/^Видалити (.+) з цього акаунта\? Його доступ до інших акаунтів ORVEX не зміниться\.$/, (m) => locale === "en" ? `Remove ${m[1]} from this account? Their access to other ORVEX accounts will not change.` : `Удалить ${m[1]} из этого аккаунта? Доступ к другим аккаунтам ORVEX не изменится.`],
+      [/^(.+) підключено до акаунта\.$/, (m) => locale === "en" ? `${m[1]} linked to the account.` : `${m[1]} подключён к аккаунту.`],
+      [/^(\d+) активних$/, (m) => locale === "en" ? `${m[1]} active` : `${m[1]} активных`],
+      [/^(\d+) записів$/, (m) => locale === "en" ? `${m[1]} entries` : `${m[1]} записей`],
+      [/^(\d+) учасників$/, (m) => locale === "en" ? `${m[1]} members` : `${m[1]} участников`],
+      [/^Дозволів: (\d+)$/, (m) => locale === "en" ? `Permissions: ${m[1]}` : `Разрешений: ${m[1]}`],
+      [/^ID учасника: (.+)$/, (m) => locale === "en" ? `Member ID: ${m[1]}` : `ID участника: ${m[1]}`]
+    ];
+    for (const [pattern, replacement] of patterns) {
+      const match = normalized.match(pattern);
+      if (match) return replacement(match);
     }
   }
   return value;
