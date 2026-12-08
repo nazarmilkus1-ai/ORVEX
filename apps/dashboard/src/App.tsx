@@ -488,6 +488,11 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [accountAuditHasMore, setAccountAuditHasMore] = useState(false);
   const [accountAuditBusy, setAccountAuditBusy] = useState(false);
   const [sessions, setSessions] = useState<ActiveSessionData[]>([]);
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
+  const [twoFactorSetup, setTwoFactorSetup] = useState<{ secret: string; otpauth_url: string } | null>(null);
+  const [twoFactorRecoveryCodes, setTwoFactorRecoveryCodes] = useState<string[]>([]);
+  const [twoFactorPassword, setTwoFactorPassword] = useState("");
+  const [twoFactorCode, setTwoFactorCode] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("");
@@ -526,6 +531,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       canReadAudit ? protectedRequest<MemberAuditEvent[]>("/api/v1/account/audit/member-events?limit=50", session) : Promise.resolve([]),
       canReadAudit ? protectedRequest<AccountAuditEvent[]>("/api/v1/account/audit/events?limit=50", session) : Promise.resolve([]),
       canReadSessions ? protectedRequest<ActiveSessionData[]>("/api/v1/account/sessions", session) : Promise.resolve([]),
+      protectedRequest<{ enabled: boolean }>("/api/v1/account/2fa/status", session),
     ]);
     setProfile(results[0]);
     setDisplayName(results[0].display_name);
@@ -538,6 +544,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     setAccountAudit(results[6]);
     setAccountAuditHasMore(results[6].length === 50);
     setSessions(results[7]);
+    setTwoFactorEnabled(results[8].enabled);
   }
 
   useEffect(() => {
@@ -710,6 +717,54 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     }, "Сесію завершено.");
   }
 
+  async function startTwoFactor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runAction(async () => {
+      const setup = await protectedRequest<{ secret: string; otpauth_url: string }>(
+        "/api/v1/account/2fa/enroll",
+        session,
+        "POST",
+        { password: twoFactorPassword },
+      );
+      setTwoFactorSetup(setup);
+      setTwoFactorPassword("");
+      setTwoFactorRecoveryCodes([]);
+    }, "Налаштування 2FA створено. Додай ключ у застосунок-аутентифікатор.");
+  }
+
+  async function confirmTwoFactor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runAction(async () => {
+      const result = await protectedRequest<{ recovery_codes: string[] }>(
+        "/api/v1/account/2fa/confirm",
+        session,
+        "POST",
+        { code: twoFactorCode.trim() },
+      );
+      setTwoFactorEnabled(true);
+      setTwoFactorSetup(null);
+      setTwoFactorCode("");
+      setTwoFactorRecoveryCodes(result.recovery_codes);
+    }, "Двофакторну автентифікацію ввімкнено. Збережи резервні коди.");
+  }
+
+  async function disableTwoFactor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runAction(async () => {
+      await protectedRequest(
+        "/api/v1/account/2fa/disable",
+        session,
+        "POST",
+        { password: twoFactorPassword, code: twoFactorCode.trim() },
+      );
+      setTwoFactorEnabled(false);
+      setTwoFactorSetup(null);
+      setTwoFactorRecoveryCodes([]);
+      setTwoFactorPassword("");
+      setTwoFactorCode("");
+    }, "Двофакторну автентифікацію вимкнено.");
+  }
+
   async function logout() {
     setBusy(true);
     setNotice(null);
@@ -734,6 +789,41 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
           <div className="field-hint">{profile?.email_verified_at ? "Email підтверджено" : "Email ще не підтверджено"}</div>
           <button className="secondary-button" type="submit" disabled={busy || !profile}>Зберегти профіль</button>
         </form>
+      </section>
+
+      <section className="dashboard-section">
+        <h3>Двофакторна автентифікація</h3>
+        {twoFactorEnabled ? (
+          <>
+            <div className="field-hint">2FA активна. Під час кожного нового входу потрібен код із застосунку або невикористаний резервний код.</div>
+            <form className="form-stack" onSubmit={disableTwoFactor}>
+              <label>Поточний пароль<input type="password" value={twoFactorPassword} onChange={(event) => setTwoFactorPassword(event.target.value)} autoComplete="current-password" required /></label>
+              <label>Код або резервний код<input value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value)} autoComplete="one-time-code" maxLength={64} required /></label>
+              <button className="secondary-button" type="submit" disabled={busy}>Вимкнути 2FA</button>
+            </form>
+          </>
+        ) : twoFactorSetup ? (
+          <>
+            <div className="field-hint">Додай цей ключ у застосунок-аутентифікатор. Підтверди налаштування кодом із нього.</div>
+            <div className="account-summary"><div><span>СЕКРЕТНИЙ КЛЮЧ</span><strong>{twoFactorSetup.secret}</strong></div></div>
+            <div className="field-hint">otpauth URI: {twoFactorSetup.otpauth_url}</div>
+            <form className="form-stack" onSubmit={confirmTwoFactor}>
+              <label>Шестизначний код<input value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value)} autoComplete="one-time-code" inputMode="numeric" maxLength={6} required /></label>
+              <button className="primary-button" type="submit" disabled={busy || twoFactorCode.length !== 6}>Підтвердити та ввімкнути</button>
+            </form>
+          </>
+        ) : (
+          <form className="form-stack" onSubmit={startTwoFactor}>
+            <div className="field-hint">Підключи застосунок-аутентифікатор. ORVEX зберігає секрет у зашифрованому вигляді.</div>
+            <label>Поточний пароль<input type="password" value={twoFactorPassword} onChange={(event) => setTwoFactorPassword(event.target.value)} autoComplete="current-password" required /></label>
+            <button className="secondary-button" type="submit" disabled={busy}>Налаштувати 2FA</button>
+          </form>
+        )}
+        {twoFactorRecoveryCodes.length > 0 && <div className="recovery-code-panel">
+          <strong>Резервні коди. Збережи їх зараз.</strong>
+          <div className="recovery-code-list">{twoFactorRecoveryCodes.map((code) => <code key={code}>{code}</code>)}</div>
+          <div className="field-hint">Кожен код працює один раз. Після закриття сторінки ORVEX більше не показуватиме їх.</div>
+        </div>}
       </section>
 
       {canReadSessions && <section className="dashboard-section">
