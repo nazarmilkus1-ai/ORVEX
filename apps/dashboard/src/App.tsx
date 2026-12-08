@@ -404,6 +404,16 @@ type InvitationData = {
   created_at: string;
   expires_at: string;
 };
+type MemberAuditEvent = {
+  id: string;
+  actor_user_id: string;
+  actor_display_name: string;
+  target_user_id: string;
+  target_display_name: string;
+  action: "member.suspended" | "member.reactivated" | "member.removed";
+  reason: string;
+  created_at: string;
+};
 
 function DashboardHome({ session, onLogout, onSessionUpdate }: { session: SessionData; onLogout: () => void; onSessionUpdate: (session: SessionData) => void }) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
@@ -413,6 +423,9 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
   const [invitations, setInvitations] = useState<InvitationData[]>([]);
+  const [memberAudit, setMemberAudit] = useState<MemberAuditEvent[]>([]);
+  const [auditHasMore, setAuditHasMore] = useState(false);
+  const [auditBusy, setAuditBusy] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("");
@@ -423,6 +436,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const canManageUsers = session.permissions.includes("users.manage");
   const canReadRoles = session.permissions.includes("roles.read");
   const canManageRoles = session.permissions.includes("roles.manage");
+  const canReadAudit = session.permissions.includes("audit.read");
 
   useEffect(() => {
     let active = true;
@@ -445,6 +459,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       canReadRoles ? protectedRequest<RoleData[]>("/api/v1/account/roles", session) : Promise.resolve([]),
       canManageUsers ? protectedRequest<InvitationData[]>("/api/v1/account/invitations", session) : Promise.resolve([]),
       canReadRoles ? protectedRequest<PermissionData[]>("/api/v1/account/permissions", session) : Promise.resolve([]),
+      canReadAudit ? protectedRequest<MemberAuditEvent[]>("/api/v1/account/audit/member-events?limit=50", session) : Promise.resolve([]),
     ]);
     setProfile(results[0]);
     setDisplayName(results[0].display_name);
@@ -452,6 +467,8 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     setRoles(results[2]);
     setInvitations(results[3]);
     setPermissionCatalog(results[4]);
+    setMemberAudit(results[5]);
+    setAuditHasMore(results[5].length === 50);
   }
 
   useEffect(() => {
@@ -576,6 +593,24 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     }, "Учасника видалено з акаунта.");
   }
 
+  async function loadOlderAudit() {
+    const last = memberAudit[memberAudit.length - 1];
+    if (!last || auditBusy) return;
+    setAuditBusy(true);
+    try {
+      const older = await protectedRequest<MemberAuditEvent[]>(
+        `/api/v1/account/audit/member-events?limit=50&before=${encodeURIComponent(last.created_at)}&before_id=${encodeURIComponent(last.id)}`,
+        session,
+      );
+      setMemberAudit((current) => [...current, ...older]);
+      setAuditHasMore(older.length === 50);
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося завантажити журнал аудиту." });
+    } finally {
+      setAuditBusy(false);
+    }
+  }
+
   async function logout() {
     setBusy(true);
     setNotice(null);
@@ -625,6 +660,21 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
             </div>
           </article>)}
         </div>
+      </section>}
+
+      {canReadAudit && <section className="dashboard-section">
+        <div className="section-heading"><h3>Журнал аудиту команди</h3><span>{memberAudit.length} записів</span></div>
+        {memberAudit.length === 0 ? <div className="field-hint">Подій керування учасниками ще немає.</div> : <div className="audit-list">
+          {memberAudit.map((event) => <article className="audit-row" key={event.id}>
+            <div className="audit-main">
+              <strong>{event.action === "member.suspended" ? "Доступ призупинено" : event.action === "member.reactivated" ? "Доступ відновлено" : "Учасника видалено"}</strong>
+              <span>{event.actor_display_name} · {event.target_display_name}</span>
+              <small>{event.reason}</small>
+            </div>
+            <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
+          </article>)}
+        </div>}
+        {auditHasMore && <button type="button" className="secondary-button" onClick={() => void loadOlderAudit()} disabled={auditBusy}>{auditBusy ? "Завантаження…" : "Показати старіші події"}</button>}
       </section>}
 
       {canManageUsers && <section className="dashboard-section">
