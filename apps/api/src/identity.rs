@@ -74,7 +74,10 @@ pub fn protected_routes() -> Router<IdentityState> {
             get(get_profile).put(update_profile),
         )
         .route("/api/v1/account/members", get(list_members))
-        .route("/api/v1/account/audit/member-events", get(list_member_audit_events))
+        .route(
+            "/api/v1/account/audit/member-events",
+            get(list_member_audit_events),
+        )
         .route(
             "/api/v1/account/members/{user_id}/status",
             put(update_member_status),
@@ -2515,11 +2518,11 @@ async fn update_member_status(
 
     let result = async {
         sqlx::query("UPDATE account_memberships SET status = $1 WHERE id = $2 AND account_id = $3")
-        .bind(status)
-        .bind(membership_id)
-        .bind(claims.account_id)
-        .execute(&mut *transaction)
-        .await?;
+            .bind(status)
+            .bind(membership_id)
+            .bind(claims.account_id)
+            .execute(&mut *transaction)
+            .await?;
         if status == "suspended" {
             sqlx::query(
                 "UPDATE refresh_sessions SET revoked_at = NOW() \
