@@ -7,12 +7,13 @@ type Notice = { kind: "success" | "error" | "info"; message: string };
 async function apiRequest<T = void>(path: string, body?: Record<string, string>, accessToken?: string): Promise<T> {
   const response = await fetch(`${API_BASE}/api/v1/auth${path}`, {
     method: "POST",
+    credentials: "include",
     headers: {
-      "Content-Type": "application/json",
+      ...(body ? { "Content-Type": "application/json" } : {}),
       Accept: "application/json",
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
     },
-    body: JSON.stringify(body ?? {}),
+    body: body ? JSON.stringify(body) : undefined,
   });
 
   if (response.ok) {
@@ -217,7 +218,6 @@ function Home() {
 
 type TokenResponse = {
   access_token: string;
-  refresh_token: string;
   expires_in: number;
   user_id: string;
   account_id: string;
@@ -351,7 +351,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       try {
         let current = session;
         if (Date.now() >= current.expiresAt - 30_000) {
-          const rotated = await apiRequest<TokenResponse>("/refresh", { refresh_token: current.refresh_token });
+          const rotated = await apiRequest<TokenResponse>("/refresh");
           current = { ...rotated, expiresAt: Date.now() + rotated.expires_in * 1000 };
           onSessionUpdate(current);
         }
@@ -372,7 +372,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   async function logout() {
     setBusy(true);
     try {
-      await apiRequest("/logout", { refresh_token: session.refresh_token });
+      await apiRequest("/logout");
     } catch {
       // Clear the local in-memory session even if the API is unavailable.
     } finally {
@@ -396,9 +396,31 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
 }
 
 export default function App() {
-  const [session, setSession] = useState<SessionData | null>(null);
   const path = window.location.pathname.replace(/\/$/, "") || "/";
+  const shouldRestoreSession = path === "/" || path === "/dashboard" || path === "/auth/login";
+  const [session, setSession] = useState<SessionData | null>(null);
+  const [restoring, setRestoring] = useState(shouldRestoreSession);
+
+  useEffect(() => {
+    if (!shouldRestoreSession) return;
+    let active = true;
+    apiRequest<TokenResponse>("/refresh")
+      .then((result) => {
+        if (active) setSession({ ...result, expiresAt: Date.now() + result.expires_in * 1000 });
+      })
+      .catch(() => {
+        // No active browser session. The login page remains available.
+      })
+      .finally(() => {
+        if (active) setRestoring(false);
+      });
+    return () => { active = false; };
+  }, []);
+
   let page: ReactNode;
+  if (restoring) {
+    page = <AuthCard title="Перевірка сесії" subtitle="Захищене підключення до акаунта ORVEX"><NoticeView notice={{ kind: "info", message: "Перевіряємо активну сесію…" }} /></AuthCard>;
+  } else {
   switch (path) {
     case "/auth/verify-email":
       page = <VerifyEmail />;
@@ -418,6 +440,7 @@ export default function App() {
       break;
     default:
       page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <Home />;
+    }
   }
   return <Shell>{page}</Shell>;
 }
