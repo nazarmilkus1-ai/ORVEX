@@ -1784,8 +1784,8 @@ async fn social_link_start(
     let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
         return ApiError::unauthorized().into_response();
     };
-    if !social_provider_settings(&provider)
-        .is_some_and(|_| social_config(&state, &provider).is_some())
+    if social_provider_settings(&provider)
+        .is_none_or(|_| social_config(&state, &provider).is_none())
     {
         return ApiError::not_found().into_response();
     }
