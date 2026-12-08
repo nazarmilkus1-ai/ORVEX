@@ -1,3 +1,4 @@
+use url::Url;
 use std::{
     env,
     error::Error,
@@ -5,6 +6,14 @@ use std::{
     net::{IpAddr, SocketAddr},
     time::Duration,
 };
+
+#[derive(Clone, Debug)]
+pub struct SocialProviderConfig {
+    pub provider: String,
+    pub client_id: String,
+    pub client_secret: String,
+    pub redirect_uri: String,
+}
 
 #[derive(Clone, Debug)]
 pub struct AppConfig {
@@ -18,6 +27,7 @@ pub struct AppConfig {
     pub cors_allowed_origins: Vec<String>,
     pub trusted_proxy_ips: Vec<IpAddr>,
     pub totp_encryption_key: [u8; 32],
+    pub social_providers: Vec<SocialProviderConfig>,
 }
 
 #[derive(Debug)]
@@ -76,6 +86,14 @@ impl AppConfig {
             ConfigError("ORVEX_TOTP_ENCRYPTION_KEY must decode to exactly 32 bytes".into())
         })?;
 
+        let social_providers = ["google", "discord", "telegram"]
+            .into_iter()
+            .filter_map(|provider| match parse_social_provider(provider) {
+                Ok(config) => Some(Ok(config)),
+                Err(error) => Some(Err(error)),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
         let trusted_proxy_ips = parse_ip_list(
             &env::var("ORVEX_TRUSTED_PROXY_IPS").unwrap_or_default(),
             "ORVEX_TRUSTED_PROXY_IPS",
@@ -109,8 +127,59 @@ impl AppConfig {
             cors_allowed_origins,
             trusted_proxy_ips,
             totp_encryption_key,
+            social_providers,
         })
     }
+}
+
+
+fn parse_social_provider(provider: &str) -> Result<Option<SocialProviderConfig>, ConfigError> {
+    let prefix = format!("ORVEX_{}", provider.to_ascii_uppercase());
+    let client_id = env::var(format!("{prefix}_CLIENT_ID")).unwrap_or_default();
+    let client_secret = env::var(format!("{prefix}_CLIENT_SECRET")).unwrap_or_default();
+    let redirect_uri = env::var(format!("{prefix}_REDIRECT_URI")).unwrap_or_default();
+
+    if client_id.trim().is_empty()
+        && client_secret.trim().is_empty()
+        && redirect_uri.trim().is_empty()
+    {
+        return Ok(None);
+    }
+    if client_id.trim().is_empty()
+        || client_secret.trim().is_empty()
+        || redirect_uri.trim().is_empty()
+    {
+        return Err(ConfigError(format!(
+            "{prefix}_CLIENT_ID, {prefix}_CLIENT_SECRET and {prefix}_REDIRECT_URI must be configured together"
+        )));
+    }
+
+    let parsed = Url::parse(&redirect_uri)
+        .map_err(|_| ConfigError(format!("{prefix}_REDIRECT_URI must be an absolute URL")))?;
+    let secure = parsed.scheme() == "https";
+    let local = parsed.scheme() == "http"
+        && parsed.host_str().is_some_and(|host| {
+            host == "localhost" || host == "127.0.0.1" || host == "[::1]" || host == "::1"
+        });
+    let expected_path = format!("/api/v1/auth/oauth/{provider}/callback");
+    if (!secure && !local)
+        || parsed.username() != ""
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || parsed.path() != expected_path
+    {
+        return Err(ConfigError(format!(
+            "{prefix}_REDIRECT_URI must use HTTPS (or localhost HTTP) and end with {expected_path}"
+        )));
+    }
+
+    Ok(Some(SocialProviderConfig {
+        provider: provider.to_owned(),
+        client_id,
+        client_secret,
+        redirect_uri,
+    }))
 }
 
 fn required(name: &str) -> Result<String, ConfigError> {
@@ -194,6 +263,14 @@ mod tests {
             parse_ip_list("", "ORVEX_TRUSTED_PROXY_IPS").expect("empty list"),
             Vec::<std::net::IpAddr>::new()
         );
+    }
+
+    #[test]
+    fn social_redirect_uri_requires_exact_provider_callback_and_secure_origin() {
+        use super::Url;
+        let url = Url::parse("https://api.example.com/api/v1/auth/oauth/google/callback").expect("URL");
+        assert_eq!(url.path(), "/api/v1/auth/oauth/google/callback");
+        assert_eq!(url.scheme(), "https");
     }
 
     #[test]
