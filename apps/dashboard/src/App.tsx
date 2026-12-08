@@ -175,6 +175,43 @@ function VerifyEmail() {
   );
 }
 
+function ConfirmEmailChange() {
+  const [state, setState] = useState<"loading" | "success" | "error">("loading");
+  const [message, setMessage] = useState("Перевіряємо запит на зміну email.");
+
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get("token");
+    if (!token) {
+      setState("error");
+      setMessage("У посиланні немає токена підтвердження.");
+      return;
+    }
+    let active = true;
+    apiRequest("/email-change/confirm", { token })
+      .then(() => {
+        if (active) {
+          setState("success");
+          setMessage("Нову email-адресу підтверджено. Усі активні сесії завершено. Увійди знову.");
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setState("error");
+          setMessage(error instanceof Error ? error.message : "Посилання недійсне або застаріле.");
+        }
+      });
+    return () => { active = false; };
+  }, []);
+
+  return (
+    <AuthCard title="Підтвердження нової email-адреси" subtitle="Захист облікового запису ORVEX">
+      <div className={`result-icon result-${state}`}>{state === "loading" ? "…" : state === "success" ? "✓" : "!"}</div>
+      <p className="result-message">{message}</p>
+      {state !== "loading" && <a className="primary-link" href="/auth/login">Перейти до входу <span>→</span></a>}
+    </AuthCard>
+  );
+}
+
 function PasswordReset() {
   const token = new URLSearchParams(window.location.search).get("token") ?? "";
   const [email, setEmail] = useState("");
@@ -603,6 +640,8 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [twoFactorPassword, setTwoFactorPassword] = useState("");
   const [twoFactorCode, setTwoFactorCode] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [emailChangePassword, setEmailChangePassword] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("");
   const [newRoleName, setNewRoleName] = useState("");
@@ -697,6 +736,20 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       const updated = await protectedRequest<ProfileData>("/api/v1/account/profile", session, "PUT", { display_name: displayName });
       setProfile(updated);
     }, "Профіль оновлено.");
+  }
+
+  async function requestEmailChange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runAction(async () => {
+      await protectedRequest(
+        "/api/v1/account/email-change/request",
+        session,
+        "POST",
+        { new_email: newEmail, current_password: emailChangePassword },
+      );
+      setNewEmail("");
+      setEmailChangePassword("");
+    }, "Запит на зміну email прийнято. Поточна адреса діє до підтвердження нової.");
   }
 
   async function inviteMember(event: FormEvent<HTMLFormElement>) {
@@ -928,6 +981,16 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
           <label>Email<input value={profile?.email ?? ""} readOnly /></label>
           <div className="field-hint">{profile?.email_verified_at ? "Email підтверджено" : "Email ще не підтверджено"}</div>
           <button className="secondary-button" type="submit" disabled={busy || !profile}>Зберегти профіль</button>
+        </form>
+      </section>
+
+      <section className="dashboard-section">
+        <h3>Зміна email</h3>
+        <div className="field-hint">Поточна адреса залишиться активною, доки ти не підтвердиш нову. Після підтвердження ORVEX завершить усі активні сесії.</div>
+        <form className="form-stack" onSubmit={requestEmailChange}>
+          <label>Нова email-адреса<input type="email" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} autoComplete="email" maxLength={254} required /></label>
+          <label>Поточний пароль<input type="password" value={emailChangePassword} onChange={(event) => setEmailChangePassword(event.target.value)} autoComplete="current-password" required /></label>
+          <button className="secondary-button" type="submit" disabled={busy || !newEmail || !emailChangePassword}>Надіслати підтвердження</button>
         </form>
       </section>
 
@@ -1180,6 +1243,9 @@ export default function App() {
   switch (path) {
     case "/auth/verify-email":
       page = <VerifyEmail />;
+      break;
+    case "/auth/confirm-email-change":
+      page = <ConfirmEmailChange />;
       break;
     case "/auth/reset-password":
     case "/auth/forgot-password":
