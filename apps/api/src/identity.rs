@@ -13,13 +13,16 @@ use axum::{
         HeaderMap, StatusCode,
         header::{COOKIE, ORIGIN, SET_COOKIE},
     },
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
     routing::{delete, get, post, put},
 };
 use chrono::{Duration, Utc};
 use hmac::{Hmac, Mac};
-use jsonwebtoken::{EncodingKey, Header, encode};
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, decode_header, encode, jwk::JwkSet};
 use serde::{Deserialize, Serialize};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use reqwest::Client;
+use url::Url;
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool};
 use std::{
@@ -29,7 +32,7 @@ use std::{
 use totp_rs::{Builder as TotpBuilder, Secret as TotpSecret, Totp};
 use uuid::Uuid;
 
-use crate::{auth::AuthClaims, error::ApiError};
+use crate::{auth::AuthClaims, config::SocialProviderConfig, error::ApiError};
 
 const ACCESS_TOKEN_SECONDS: i64 = 15 * 60;
 const REFRESH_TOKEN_DAYS: i64 = 30;
@@ -52,6 +55,8 @@ pub struct IdentityState {
     trusted_proxy_ips: Vec<IpAddr>,
     rate_limit_key: Vec<u8>,
     totp_encryption_key: [u8; 32],
+    social_providers: Vec<SocialProviderConfig>,
+    http_client: Client,
 }
 
 impl IdentityState {
@@ -64,6 +69,7 @@ impl IdentityState {
         allowed_origins: Vec<String>,
         trusted_proxy_ips: Vec<IpAddr>,
         totp_encryption_key: [u8; 32],
+        social_providers: Vec<SocialProviderConfig>,
     ) -> Self {
         Self {
             pool,
@@ -74,6 +80,8 @@ impl IdentityState {
             trusted_proxy_ips,
             rate_limit_key: secret.to_vec(),
             totp_encryption_key,
+            social_providers,
+            http_client: Client::new(),
         }
     }
 }
@@ -89,11 +97,16 @@ pub fn routes() -> Router<IdentityState> {
         .route("/2fa/verify", post(verify_two_factor_login))
         .route("/refresh", post(refresh))
         .route("/logout", post(logout))
+        .route("/oauth/{provider}/start", get(social_login_start))
+        .route("/oauth/{provider}/callback", get(social_callback))
+        .route("/oauth/exchange", post(social_exchange))
 }
 
 pub fn protected_routes() -> Router<IdentityState> {
     Router::new()
         .route("/api/v1/account/password", put(change_password))
+        .route("/api/v1/account/auth-providers", get(list_social_identities))
+        .route("/api/v1/account/auth-providers/{provider}/link", post(social_link_start))
         .route("/api/v1/account/2fa/status", get(two_factor_status))
         .route("/api/v1/account/2fa/enroll", post(enroll_two_factor))
         .route(
@@ -143,6 +156,80 @@ pub fn protected_routes() -> Router<IdentityState> {
             "/api/v1/account/members/{user_id}/roles/{role_id}",
             put(assign_role).delete(remove_role),
         )
+}
+
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SocialExchangeRequest {
+    account_id: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+struct SocialAuthorizationResponse {
+    authorization_url: String,
+}
+
+#[derive(Serialize)]
+struct SocialIdentityInfo {
+    provider: String,
+    linked_at: chrono::DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+struct SocialCallbackQuery {
+    code: Option<String>,
+    state: Option<String>,
+    iss: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(FromRow)]
+struct OAuthStateRow {
+    nonce: String,
+    pkce_verifier: String,
+    link_user_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+struct OAuthTokenResponse {
+    access_token: String,
+    id_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GoogleUserInfo {
+    sub: String,
+    email: Option<String>,
+    email_verified: Option<bool>,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct DiscordUserInfo {
+    id: String,
+    email: Option<String>,
+    verified: Option<bool>,
+    global_name: Option<String>,
+    username: String,
+}
+
+#[derive(Deserialize)]
+struct TelegramIdClaims {
+    iss: String,
+    sub: String,
+    exp: usize,
+    nonce: Option<String>,
+    name: Option<String>,
+    preferred_username: Option<String>,
+}
+
+#[derive(Clone)]
+struct SocialUser {
+    subject: String,
+    email: Option<String>,
+    email_verified: bool,
+    display_name: String,
 }
 
 #[derive(Deserialize)]
@@ -1489,6 +1576,795 @@ fn resolve_client_ip(peer: IpAddr, headers: &HeaderMap, trusted_proxy_ips: &[IpA
         })
         .unwrap_or(peer)
 }
+
+
+fn social_provider_settings(provider: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
+    match provider {
+        "google" => Some((
+            "https://accounts.google.com/o/oauth2/v2/auth",
+            "https://oauth2.googleapis.com/token",
+            "https://openidconnect.googleapis.com/v1/userinfo",
+            "openid email profile",
+        )),
+        "discord" => Some((
+            "https://discord.com/oauth2/authorize",
+            "https://discord.com/api/oauth2/token",
+            "https://discord.com/api/users/@me",
+            "identify email",
+        )),
+        "telegram" => Some((
+            "https://oauth.telegram.org/auth",
+            "https://oauth.telegram.org/token",
+            "",
+            "openid profile",
+        )),
+        _ => None,
+    }
+}
+
+fn social_config<'a>(state: &'a IdentityState, provider: &str) -> Option<&'a SocialProviderConfig> {
+    state.social_providers.iter().find(|item| item.provider == provider)
+}
+
+fn random_oauth_value() -> String {
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+
+async fn create_social_authorization(
+    state: &IdentityState,
+    provider: &str,
+    link_user_id: Option<Uuid>,
+) -> Result<(String, String), sqlx::Error> {
+    let config = social_config(state, provider).ok_or(sqlx::Error::RowNotFound)?;
+    let Some((authorization_endpoint, _, _, scope)) = social_provider_settings(provider) else {
+        return Err(sqlx::Error::RowNotFound);
+    };
+    let state_token = random_oauth_value();
+    let nonce = random_oauth_value();
+    let verifier = random_oauth_value();
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let expires_at = Utc::now() + Duration::minutes(10);
+
+    sqlx::query(
+        "INSERT INTO oauth_authorization_states
+         (id, provider, state_hash, nonce, pkce_verifier, link_user_id, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(provider)
+    .bind(hash_token(&state_token))
+    .bind(&nonce)
+    .bind(&verifier)
+    .bind(link_user_id)
+    .bind(expires_at)
+    .execute(&state.pool)
+    .await?;
+
+    let mut url = Url::parse(authorization_endpoint).map_err(|_| sqlx::Error::Protocol("invalid provider authorization URL".into()))?;
+    url.query_pairs_mut()
+        .append_pair("client_id", &config.client_id)
+        .append_pair("redirect_uri", &config.redirect_uri)
+        .append_pair("response_type", "code")
+        .append_pair("scope", scope)
+        .append_pair("state", &state_token)
+        .append_pair("nonce", &nonce)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256");
+    Ok((url.into(), state_token))
+}
+
+fn append_oauth_state_cookie(mut response: Response, state_token: &str) -> Response {
+    let cookie = format!(
+        "__Host-orvex_oauth_state={state_token}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax"
+    );
+    if let Ok(value) = cookie.parse() {
+        response.headers_mut().append(SET_COOKIE, value);
+    }
+    response
+}
+
+fn clear_oauth_state_cookie(mut response: Response) -> Response {
+    if let Ok(value) = "__Host-orvex_oauth_state=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax".parse() {
+        response.headers_mut().append(SET_COOKIE, value);
+    }
+    response
+}
+
+fn append_oauth_ticket_cookie(mut response: Response, ticket: Option<&str>) -> Response {
+    let cookie = match ticket {
+        Some(value) => format!(
+            "__Host-orvex_oauth_ticket={value}; Path=/; Max-Age=120; HttpOnly; Secure; SameSite=Lax"
+        ),
+        None => "__Host-orvex_oauth_ticket=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax".to_owned(),
+    };
+    if let Ok(value) = cookie.parse() {
+        response.headers_mut().append(SET_COOKIE, value);
+    }
+    response
+}
+
+fn request_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    let mut found = None;
+    for header in headers.get_all(COOKIE) {
+        let Ok(header) = header.to_str() else {
+            continue;
+        };
+        for item in header.split(';') {
+            let Some((cookie_name, value)) = item.trim().split_once('=') else {
+                continue;
+            };
+            if cookie_name == name {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some(value.to_owned());
+            }
+        }
+    }
+    found
+}
+
+fn social_redirect(state: &IdentityState, path: &str, clear_state: bool) -> Response {
+    let target = state
+        .allowed_origins
+        .first()
+        .map_or_else(|| path.to_owned(), |origin| format!("{origin}{path}"));
+    let response = Redirect::temporary(&target).into_response();
+    if clear_state {
+        clear_oauth_state_cookie(response)
+    } else {
+        response
+    }
+}
+
+async fn social_login_start(
+    State(state): State<IdentityState>,
+    Path(provider): Path<String>,
+) -> Response {
+    if !social_provider_settings(&provider).is_some_and(|_| social_config(&state, &provider).is_some()) {
+        return ApiError::not_found().into_response();
+    }
+    match create_social_authorization(&state, &provider, None).await {
+        Ok((url, state_token)) => append_oauth_state_cookie(
+            Redirect::temporary(&url).into_response(),
+            &state_token,
+        ),
+        Err(error) => {
+            tracing::error!(error = %error, provider, "social authorization could not start");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn social_link_start(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Path(provider): Path<String>,
+) -> Response {
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    if !social_provider_settings(&provider).is_some_and(|_| social_config(&state, &provider).is_some()) {
+        return ApiError::not_found().into_response();
+    }
+    match create_social_authorization(&state, &provider, Some(user_id)).await {
+        Ok((url, state_token)) => {
+            let response = Json(SocialAuthorizationResponse { authorization_url: url }).into_response();
+            append_oauth_state_cookie(response, &state_token)
+        }
+        Err(error) => {
+            tracing::error!(error = %error, provider, "social identity linking could not start");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn list_social_identities(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+) -> Response {
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    let rows = sqlx::query_as::<_, (String, chrono::DateTime<Utc>)>(
+        "SELECT provider, created_at FROM external_identities
+         WHERE user_id = $1 ORDER BY provider",
+    )
+    .bind(user_id)
+    .fetch_all(&state.pool)
+    .await;
+    match rows {
+        Ok(rows) => Json(rows.into_iter().map(|(provider, linked_at)| SocialIdentityInfo {
+            provider,
+            linked_at,
+        }).collect::<Vec<_>>()).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "social identity list failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn social_callback(
+    State(state): State<IdentityState>,
+    Path(provider): Path<String>,
+    Query(query): Query<SocialCallbackQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(config) = social_config(&state, &provider) else {
+        return social_redirect(&state, "/auth/login?oauth_error=provider_unavailable", false);
+    };
+    if query.error.is_some() {
+        return social_redirect(&state, "/auth/login?oauth_error=cancelled", true);
+    }
+    let (Some(code), Some(state_token)) = (query.code, query.state) else {
+        return social_redirect(&state, "/auth/login?oauth_error=invalid_callback", true);
+    };
+    if code.len() > 2048 || state_token.len() != 64 {
+        return social_redirect(&state, "/auth/login?oauth_error=invalid_callback", true);
+    }
+    if request_cookie(&headers, "__Host-orvex_oauth_state").as_deref() != Some(&state_token) {
+        return social_redirect(&state, "/auth/login?oauth_error=state_mismatch", true);
+    }
+    if provider == "discord" && query.iss.as_deref() != Some("https://discord.com") {
+        return social_redirect(&state, "/auth/login?oauth_error=issuer_mismatch", true);
+    }
+
+    let oauth_state = sqlx::query_as::<_, OAuthStateRow>(
+        "UPDATE oauth_authorization_states
+         SET consumed_at = NOW()
+         WHERE provider = $1 AND state_hash = $2
+           AND consumed_at IS NULL AND expires_at > NOW()
+         RETURNING nonce, pkce_verifier, link_user_id",
+    )
+    .bind(&provider)
+    .bind(hash_token(&state_token))
+    .fetch_optional(&state.pool)
+    .await;
+    let oauth_state = match oauth_state {
+        Ok(Some(value)) => value,
+        Ok(None) => return social_redirect(&state, "/auth/login?oauth_error=state_expired", true),
+        Err(error) => {
+            tracing::error!(error = %error, provider, "OAuth state could not be consumed");
+            return social_redirect(&state, "/auth/login?oauth_error=server_error", true);
+        }
+    };
+
+    let Some((_, token_endpoint, userinfo_endpoint, _)) = social_provider_settings(&provider) else {
+        return social_redirect(&state, "/auth/login?oauth_error=provider_unavailable", true);
+    };
+    let token_request = state.http_client
+        .post(token_endpoint)
+        .timeout(std::time::Duration::from_secs(10))
+        .form(&[
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", config.redirect_uri.as_str()),
+            ("client_id", config.client_id.as_str()),
+            ("code_verifier", oauth_state.pkce_verifier.as_str()),
+        ]);
+    let token_request = if provider == "google" {
+        token_request.form(&[("client_secret", config.client_secret.as_str())])
+    } else {
+        token_request.basic_auth(&config.client_id, Some(&config.client_secret))
+    };
+    let token_response = match token_request.send().await {
+        Ok(response) if response.status().is_success() => response.json::<OAuthTokenResponse>().await,
+        Ok(_) => return social_redirect(&state, "/auth/login?oauth_error=token_exchange_failed", true),
+        Err(error) => {
+            tracing::warn!(error = %error, provider, "OAuth token endpoint request failed");
+            return social_redirect(&state, "/auth/login?oauth_error=provider_unavailable", true);
+        }
+    };
+    let token_response = match token_response {
+        Ok(value) => value,
+        Err(error) => {
+            tracing::warn!(error = %error, provider, "OAuth token response was invalid");
+            return social_redirect(&state, "/auth/login?oauth_error=token_exchange_failed", true);
+        }
+    };
+
+    let social_user = match provider.as_str() {
+        "google" => {
+            let response = state.http_client
+                .get(userinfo_endpoint)
+                .bearer_auth(&token_response.access_token)
+                .timeout(std::time::Duration::from_secs(10))
+                .send().await;
+            match response {
+                Ok(response) if response.status().is_success() => match response.json::<GoogleUserInfo>().await {
+                    Ok(user) => SocialUser {
+                        subject: user.sub,
+                        email: user.email,
+                        email_verified: user.email_verified.unwrap_or(false),
+                        display_name: user.name.unwrap_or_else(|| "ORVEX user".to_owned()),
+                    },
+                    Err(error) => {
+                        tracing::warn!(error = %error, "Google userinfo response was invalid");
+                        return social_redirect(&state, "/auth/login?oauth_error=invalid_profile", true);
+                    }
+                },
+                Ok(_) => return social_redirect(&state, "/auth/login?oauth_error=profile_unavailable", true),
+                Err(error) => {
+                    tracing::warn!(error = %error, "Google userinfo request failed");
+                    return social_redirect(&state, "/auth/login?oauth_error=provider_unavailable", true);
+                }
+            }
+        }
+        "discord" => {
+            let response = state.http_client
+                .get(userinfo_endpoint)
+                .bearer_auth(&token_response.access_token)
+                .timeout(std::time::Duration::from_secs(10))
+                .send().await;
+            match response {
+                Ok(response) if response.status().is_success() => match response.json::<DiscordUserInfo>().await {
+                    Ok(user) => SocialUser {
+                        subject: user.id,
+                        email: user.email,
+                        email_verified: user.verified.unwrap_or(false),
+                        display_name: user.global_name.unwrap_or(user.username),
+                    },
+                    Err(error) => {
+                        tracing::warn!(error = %error, "Discord userinfo response was invalid");
+                        return social_redirect(&state, "/auth/login?oauth_error=invalid_profile", true);
+                    }
+                },
+                Ok(_) => return social_redirect(&state, "/auth/login?oauth_error=profile_unavailable", true),
+                Err(error) => {
+                    tracing::warn!(error = %error, "Discord userinfo request failed");
+                    return social_redirect(&state, "/auth/login?oauth_error=provider_unavailable", true);
+                }
+            }
+        }
+        "telegram" => {
+            let Some(id_token) = token_response.id_token.as_deref() else {
+                return social_redirect(&state, "/auth/login?oauth_error=invalid_token", true);
+            };
+            match verify_telegram_id_token(&state, id_token, &config.client_id, &oauth_state.nonce).await {
+                Ok(claims) => SocialUser {
+                    subject: claims.sub,
+                    email: None,
+                    email_verified: false,
+                    display_name: claims.name.or(claims.preferred_username).unwrap_or_else(|| "Telegram user".to_owned()),
+                },
+                Err(error) => {
+                    tracing::warn!(error, "Telegram ID token validation failed");
+                    return social_redirect(&state, "/auth/login?oauth_error=invalid_token", true);
+                }
+            }
+        }
+        _ => return social_redirect(&state, "/auth/login?oauth_error=provider_unavailable", true),
+    };
+
+    if social_user.subject.is_empty() || social_user.subject.len() > 255 {
+        return social_redirect(&state, "/auth/login?oauth_error=invalid_profile", true);
+    }
+
+    if let Some(link_user_id) = oauth_state.link_user_id {
+        match link_social_identity(&state.pool, link_user_id, &provider, &social_user).await {
+            Ok(()) => {
+                let path = format!("/dashboard?social_linked={provider}");
+                return social_redirect(&state, &path, true);
+            }
+            Err(error) => {
+                tracing::warn!(error, provider, "social identity could not be linked");
+                return social_redirect(&state, "/dashboard?social_link_error=1", true);
+            }
+        }
+    }
+
+    let user_id = match resolve_social_user(&state.pool, &provider, &social_user).await {
+        Ok(user_id) => user_id,
+        Err(error) => {
+            tracing::warn!(error, provider, "social login could not resolve an ORVEX user");
+            let path = if provider == "telegram" {
+                "/auth/login?oauth_error=telegram_needs_link"
+            } else {
+                "/auth/login?oauth_error=email_not_verified"
+            };
+            return social_redirect(&state, path, true);
+        }
+    };
+
+    let ticket = Uuid::new_v4().simple().to_string();
+    let inserted = sqlx::query(
+        "INSERT INTO oauth_login_tickets (id, token_hash, user_id, user_agent, expires_at)
+         VALUES ($1, $2, $3, $4, NOW() + INTERVAL '2 minutes')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(hash_token(&ticket))
+    .bind(user_id)
+    .bind(request_user_agent(&headers))
+    .execute(&state.pool)
+    .await;
+    if let Err(error) = inserted {
+        tracing::error!(error = %error, provider, "social login ticket could not be created");
+        return social_redirect(&state, "/auth/login?oauth_error=server_error", true);
+    }
+    let response = social_redirect(&state, "/auth/oauth/callback", true);
+    append_oauth_ticket_cookie(response, Some(&ticket))
+}
+
+async fn verify_telegram_id_token(
+    state: &IdentityState,
+    token: &str,
+    client_id: &str,
+    expected_nonce: &str,
+) -> Result<TelegramIdClaims, String> {
+    let header = decode_header(token).map_err(|_| "invalid JWT header")?;
+    if header.alg != Algorithm::RS256 {
+        return Err("unsupported Telegram ID token algorithm".to_owned());
+    }
+    let kid = header.kid.ok_or_else(|| "Telegram ID token has no key ID".to_owned())?;
+    let jwks = state.http_client
+        .get("https://oauth.telegram.org/.well-known/jwks.json")
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await
+        .map_err(|_| "Telegram signing keys are unavailable")?
+        .error_for_status()
+        .map_err(|_| "Telegram signing keys request failed")?
+        .json::<JwkSet>().await
+        .map_err(|_| "Telegram signing keys response is invalid")?;
+    let jwk = jwks.find(&kid).ok_or_else(|| "Telegram signing key was not found".to_owned())?;
+    let key = DecodingKey::from_jwk(jwk).map_err(|_| "Telegram signing key is invalid")?;
+    let mut validation = Validation::new(Algorithm::RS256);
+    validation.set_issuer(&["https://oauth.telegram.org"]);
+    validation.set_audience(&[client_id]);
+    let claims = decode::<TelegramIdClaims>(token, &key, &validation)
+        .map_err(|_| "Telegram ID token claims are invalid")?
+        .claims;
+    if claims.iss != "https://oauth.telegram.org"
+        || claims.sub.is_empty()
+        || claims.nonce.as_deref() != Some(expected_nonce)
+        || claims.exp == 0
+    {
+        return Err("Telegram ID token validation failed".to_owned());
+    }
+    Ok(claims)
+}
+
+async fn link_social_identity(
+    pool: &PgPool,
+    user_id: Uuid,
+    provider: &str,
+    social_user: &SocialUser,
+) -> Result<(), String> {
+    let mut transaction = pool.begin().await.map_err(|_| "database unavailable")?;
+    let existing = sqlx::query_scalar::<_, Uuid>(
+        "SELECT user_id FROM external_identities
+         WHERE provider = $1 AND provider_subject = $2 FOR UPDATE",
+    )
+    .bind(provider)
+    .bind(&social_user.subject)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|_| "identity lookup failed")?;
+    if existing.is_some_and(|existing_user| existing_user != user_id) {
+        return Err("provider identity is already linked to another user".to_owned());
+    }
+    let provider_for_user = sqlx::query_scalar::<_, String>(
+        "SELECT provider_subject FROM external_identities
+         WHERE user_id = $1 AND provider = $2 FOR UPDATE",
+    )
+    .bind(user_id)
+    .bind(provider)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|_| "user identity lookup failed")?;
+    if provider_for_user.as_deref().is_some_and(|subject| subject != social_user.subject) {
+        return Err("another identity from this provider is already linked".to_owned());
+    }
+    sqlx::query(
+        "INSERT INTO external_identities (id, user_id, provider, provider_subject, provider_email)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (provider, provider_subject) DO NOTHING",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user_id)
+    .bind(provider)
+    .bind(&social_user.subject)
+    .bind(&social_user.email)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|_| "identity link failed")?;
+    sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         SELECT gen_random_uuid(), account_id, $1, 'auth.social_identity_linked',
+                'external_identity', $2, jsonb_build_object('provider', $3)
+         FROM account_memberships WHERE user_id = $1 AND status = 'active'",
+    )
+    .bind(user_id)
+    .bind(social_user.subject.clone())
+    .bind(provider)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|_| "identity link audit failed")?;
+    transaction.commit().await.map_err(|_| "identity link commit failed")?;
+    Ok(())
+}
+
+async fn resolve_social_user(
+    pool: &PgPool,
+    provider: &str,
+    social_user: &SocialUser,
+) -> Result<Uuid, String> {
+    if let Some(user_id) = sqlx::query_scalar::<_, Uuid>(
+        "SELECT user_id FROM external_identities
+         WHERE provider = $1 AND provider_subject = $2",
+    )
+    .bind(provider)
+    .bind(&social_user.subject)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| "identity lookup failed")? {
+        return Ok(user_id);
+    }
+    if !social_user.email_verified {
+        return Err("provider did not return a verified email".to_owned());
+    }
+    let email = social_user.email.as_deref().map(str::trim).map(str::to_lowercase)
+        .filter(|email| valid_email(email))
+        .ok_or_else(|| "provider did not return a valid verified email".to_owned())?;
+    if let Some(user_id) = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM users WHERE email_normalized = $1 AND email_verified_at IS NOT NULL",
+    )
+    .bind(&email)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| "email lookup failed")? {
+        link_social_identity(pool, user_id, provider, social_user).await?;
+        return Ok(user_id);
+    }
+
+    let display_name = social_user.display_name.trim();
+    let display_name = if display_name.is_empty() { "ORVEX user" } else { display_name };
+    let display_name = display_name.chars().take(80).collect::<String>();
+    let account_name = format!("{display_name} ORVEX").chars().take(80).collect::<String>();
+    let random_password = random_oauth_value();
+    let salt = SaltString::generate(&mut OsRng);
+    let password_hash = Argon2::default()
+        .hash_password(random_password.as_bytes(), &salt)
+        .map_err(|_| "social account password initialization failed")?
+        .to_string();
+    let user_id = Uuid::new_v4();
+    let account_id = Uuid::new_v4();
+    let membership_id = Uuid::new_v4();
+    let owner_role_id = Uuid::new_v4();
+    let mut transaction = pool.begin().await.map_err(|_| "database unavailable")?;
+    sqlx::query(
+        "INSERT INTO users (id, email, email_normalized, display_name, password_hash, email_verified_at)
+         VALUES ($1, $2, $3, $4, $5, NOW())",
+    )
+    .bind(user_id)
+    .bind(&email)
+    .bind(&email)
+    .bind(&display_name)
+    .bind(password_hash)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|_| "social user creation failed")?;
+    sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, $2, $3)")
+        .bind(account_id)
+        .bind(account_name)
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| "social account creation failed")?;
+    sqlx::query("INSERT INTO account_memberships (id, account_id, user_id) VALUES ($1, $2, $3)")
+        .bind(membership_id)
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| "social membership creation failed")?;
+    sqlx::query("INSERT INTO roles (id, account_id, name, is_owner) VALUES ($1, $2, 'Owner', TRUE)")
+        .bind(owner_role_id)
+        .bind(account_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| "social Owner role creation failed")?;
+    sqlx::query(
+        "INSERT INTO membership_roles (account_id, membership_id, role_id) VALUES ($1, $2, $3)",
+    )
+    .bind(account_id)
+    .bind(membership_id)
+    .bind(owner_role_id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|_| "social Owner assignment failed")?;
+    sqlx::query(
+        "INSERT INTO role_permissions (role_id, permission_key)
+         SELECT $1, permission_key FROM permissions",
+    )
+    .bind(owner_role_id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|_| "social Owner permissions could not be granted")?;
+    sqlx::query(
+        "INSERT INTO external_identities (id, user_id, provider, provider_subject, provider_email)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user_id)
+    .bind(provider)
+    .bind(&social_user.subject)
+    .bind(&email)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|_| "social identity creation failed")?;
+    sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES (gen_random_uuid(), $1, $2, 'auth.social_signup',
+                 'account_security', $2::text, jsonb_build_object('provider', $3))",
+    )
+    .bind(account_id)
+    .bind(user_id)
+    .bind(provider)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|_| "social signup audit failed")?;
+    transaction.commit().await.map_err(|_| "social signup commit failed")?;
+    Ok(user_id)
+}
+
+async fn social_exchange(
+    State(state): State<IdentityState>,
+    headers: HeaderMap,
+    Json(input): Json<SocialExchangeRequest>,
+) -> Response {
+    if !is_allowed_origin(&headers, &state.allowed_origins) {
+        return append_oauth_ticket_cookie(ApiError::forbidden().into_response(), None);
+    }
+    let Some(ticket) = request_cookie(&headers, "__Host-orvex_oauth_ticket")
+        .filter(|ticket| valid_one_time_token(ticket))
+    else {
+        return append_oauth_ticket_cookie(ApiError::unauthorized().into_response(), None);
+    };
+    let ticket_hash = hash_token(&ticket);
+    let ticket_row = sqlx::query_as::<_, (Uuid, Option<String>)>(
+        "SELECT user_id, user_agent FROM oauth_login_tickets
+         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()",
+    )
+    .bind(&ticket_hash)
+    .fetch_optional(&state.pool)
+    .await;
+    let (user_id, user_agent) = match ticket_row {
+        Ok(Some(row)) => row,
+        Ok(None) => return append_oauth_ticket_cookie(ApiError::unauthorized().into_response(), None),
+        Err(error) => {
+            tracing::error!(error = %error, "social login ticket lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let accounts = sqlx::query_as::<_, AccountChoice>(
+        "SELECT a.id, a.name FROM account_memberships m
+         JOIN accounts a ON a.id = m.account_id
+         WHERE m.user_id = $1 AND m.status = 'active'
+         ORDER BY m.created_at ASC",
+    )
+    .bind(user_id)
+    .fetch_all(&state.pool)
+    .await;
+    let accounts = match accounts {
+        Ok(accounts) if !accounts.is_empty() => accounts,
+        Ok(_) => return append_oauth_ticket_cookie(ApiError::unauthorized().into_response(), None),
+        Err(error) => {
+            tracing::error!(error = %error, "social login account lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let account = if let Some(account_id) = input.account_id {
+        match accounts.into_iter().find(|account| account.id == account_id) {
+            Some(account) => account,
+            None => return append_oauth_ticket_cookie(ApiError::forbidden().into_response(), None),
+        }
+    } else if accounts.len() == 1 {
+        accounts.into_iter().next().expect("one account")
+    } else {
+        return Json(AccountSelectionResponse {
+            status: "account_selection_required",
+            accounts,
+        }).into_response();
+    };
+
+    let consumed = sqlx::query(
+        "UPDATE oauth_login_tickets SET consumed_at = NOW()
+         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()",
+    )
+    .bind(ticket_hash)
+    .execute(&state.pool)
+    .await;
+    match consumed {
+        Ok(result) if result.rows_affected() == 1 => {}
+        Ok(_) => return append_oauth_ticket_cookie(ApiError::unauthorized().into_response(), None),
+        Err(error) => {
+            tracing::error!(error = %error, "social login ticket consumption failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if let Err(error) = sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES (gen_random_uuid(), $1, $2, 'auth.social_login',
+                 'account_security', $2::text, '{}'::jsonb)",
+    )
+    .bind(account.id)
+    .bind(user_id)
+    .execute(&state.pool)
+    .await
+    {
+        tracing::error!(error = %error, "social login audit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    let requires_two_factor = match sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (
+            SELECT 1 FROM user_totp_authenticators
+            WHERE user_id = $1 AND enabled_at IS NOT NULL
+         )",
+    )
+    .bind(user_id)
+    .fetch_one(&state.pool)
+    .await
+    {
+        Ok(enabled) => enabled,
+        Err(error) => {
+            tracing::error!(error = %error, "social login 2FA lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if requires_two_factor {
+        let challenge_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        if let Err(error) = sqlx::query(
+            "INSERT INTO identity_2fa_challenges
+             (id, token_hash, user_id, account_id, user_agent, expires_at)
+             VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '5 minutes')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(hash_token(&challenge_token))
+        .bind(user_id)
+        .bind(account.id)
+        .bind(user_agent)
+        .execute(&state.pool)
+        .await
+        {
+            tracing::error!(error = %error, "social login 2FA challenge creation failed");
+            return ApiError::service_unavailable().into_response();
+        }
+        let response = Json(TwoFactorChallengeResponse {
+            status: "two_factor_required",
+            challenge_token,
+            expires_in: 300,
+        }).into_response();
+        return append_oauth_ticket_cookie(response, None);
+    }
+    let row = sqlx::query_as::<_, LoginRow>(
+        "SELECT u.id AS user_id, u.email, u.password_hash,
+                a.id AS account_id, a.name AS account_name
+         FROM users u JOIN accounts a ON a.id = $2
+         WHERE u.id = $1 AND EXISTS (
+             SELECT 1 FROM account_memberships m
+             WHERE m.user_id = u.id AND m.account_id = a.id AND m.status = 'active'
+         )",
+    )
+    .bind(user_id)
+    .bind(account.id)
+    .fetch_optional(&state.pool)
+    .await;
+    let row = match row {
+        Ok(Some(row)) => row,
+        Ok(None) => return append_oauth_ticket_cookie(ApiError::unauthorized().into_response(), None),
+        Err(error) => {
+            tracing::error!(error = %error, "social login identity lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let response = issue_session(&state, row, user_agent).await;
+    append_oauth_ticket_cookie(response, None)
+}
+
 
 fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
