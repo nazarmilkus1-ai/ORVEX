@@ -1,5 +1,5 @@
 use axum::{
-    extract::State,
+    Extension,
     http::{HeaderValue, StatusCode, header::CONTENT_TYPE},
     middleware::Next,
     response::Response,
@@ -48,11 +48,12 @@ impl MetricsState {
     }
 }
 
-pub async fn prometheus_metrics(State(metrics): State<MetricsState>) -> ([(axum::http::header::HeaderName, &'static str); 1], String) {
+pub async fn prometheus_metrics(Extension(metrics): Extension<MetricsState>) -> ([(axum::http::header::HeaderName, &'static str); 1], String) {
     ([(CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], metrics.render())
 }
 
 pub async fn request_context(State(metrics): State<MetricsState>, request: axum::extract::Request, next: Next) -> Response {
+    request.extensions_mut().insert(metrics.clone());
     let request_id = uuid::Uuid::new_v4();
     let method = request.method().clone();
     let path = request.uri().path().to_owned();
