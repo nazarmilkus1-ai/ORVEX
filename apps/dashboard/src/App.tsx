@@ -228,7 +228,7 @@ function RegisterPlaceholder() {
 
 export default function App() {
   const path = window.location.pathname.replace(/\/$/, "") || "/";
-  let page;
+  let page: ReactNode;
   switch (path) {
     case "/auth/verify-email":
       page = <VerifyEmail />;
