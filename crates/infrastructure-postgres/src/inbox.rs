@@ -243,10 +243,10 @@ impl PostgresInboxRepository {
     /// Lists dead-letter metadata for one consumer, newest first.
     ///
     /// Payloads are deliberately omitted because event data may contain sensitive values.
-    /// The cursor is the (dead_lettered_at, event_id) pair from the last returned row.
+    /// The cursor is the (`dead_lettered_at`, `event_id`) pair from the last returned row.
     ///
     /// # Errors
-    /// Returns InvalidInput for invalid filters or Database on PostgreSQL failure.
+    /// Returns `InvalidInput` for invalid filters or `Database` on PostgreSQL failure.
     pub async fn list_dead_letters(
         &self,
         consumer: &str,
@@ -283,12 +283,12 @@ impl PostgresInboxRepository {
 
     /// Requeues a dead-letter event and records the operator action atomically.
     ///
-    /// The caller must authenticate actor_id and authorize the operation before
+    /// The caller must authenticate `actor_id` and authorize the operation before
     /// calling this infrastructure method. This method is not an authorization boundary.
     /// A successful replay resets the delivery-attempt budget and preserves the event ID.
     ///
     /// # Errors
-    /// Returns InvalidInput for invalid identity/reason data or Database on failure.
+    /// Returns `InvalidInput` for invalid identity/reason data or `Database` on failure.
     pub async fn replay_dead_letter(
         &self,
         consumer: &str,
