@@ -418,3 +418,95 @@ async fn replay_rejects_invalid_reason_and_non_dead_letter_event(pool: PgPool) {
             .expect("non-dead-letter event is not replayable")
     );
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn server_scoped_dead_letter_adapter_hides_other_servers_and_scopes_replay(pool: PgPool) {
+    use orvex_application::dead_letters::{
+        DeadLetterCursor, DeadLetterRepository, DeadLetterRepositoryError,
+    };
+    use orvex_domain::ServerId;
+
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let server_a = ServerId::new();
+    let server_b = ServerId::new();
+    let event_a = Uuid::new_v4();
+    let event_b = Uuid::new_v4();
+    let actor_id = Uuid::new_v4();
+
+    for (event_id, server_id) in [(event_a, server_a), (event_b, server_b)] {
+        repository
+            .accept(
+                "audit",
+                event_id,
+                server_id.0,
+                "server.started",
+                serde_json::json!({"server": server_id.0}),
+            )
+            .await
+            .expect("event accepted");
+        sqlx::query(
+            "UPDATE inbox_events SET dead_lettered_at = NOW(), last_error = 'test failure'
+             WHERE consumer_name = 'audit' AND event_id = $1",
+        )
+        .bind(event_id)
+        .execute(&pool)
+        .await
+        .expect("event moved to dead-letter state");
+    }
+
+    let listed = repository
+        .list_for_server(server_a, "audit", 10, None)
+        .await
+        .expect("server A dead letters listed");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].event_id, event_a);
+    assert_eq!(listed[0].aggregate_id, server_a.0);
+
+    assert!(
+        !repository
+            .replay_for_server(
+                server_a,
+                "audit",
+                event_b,
+                actor_id,
+                "attempt wrong server scope",
+            )
+            .await
+            .expect("cross-server replay is a no-op")
+    );
+
+    assert!(
+        repository
+            .replay_for_server(server_a, "audit", event_a, actor_id, "reviewed")
+            .await
+            .expect("matching server replay succeeds")
+    );
+
+    let still_dead_lettered = sqlx::query_scalar::<_, bool>(
+        "SELECT dead_lettered_at IS NOT NULL FROM inbox_events
+         WHERE consumer_name = 'audit' AND event_id = $1",
+    )
+    .bind(event_b)
+    .fetch_one(&pool)
+    .await
+    .expect("other server event remains unchanged");
+    assert!(still_dead_lettered);
+
+    let audit_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM inbox_dead_letter_replays
+         WHERE consumer_name = 'audit' AND event_id = $1 AND actor_id = $2",
+    )
+    .bind(event_a)
+    .bind(actor_id)
+    .fetch_one(&pool)
+    .await
+    .expect("replay audit exists");
+    assert_eq!(audit_count, 1);
+
+    let invalid = repository
+        .list_for_server(server_a, "audit", 0, None)
+        .await;
+    assert!(matches!(invalid, Err(DeadLetterRepositoryError::InvalidInput)));
+
+    let _cursor: Option<DeadLetterCursor> = None;
+}
