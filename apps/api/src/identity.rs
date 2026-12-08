@@ -94,6 +94,7 @@ pub fn routes() -> Router<IdentityState> {
     Router::new()
         .route("/register", post(register))
         .route("/verify-email", post(verify_email))
+        .route("/email-change/confirm", post(confirm_email_change))
         .route("/resend-verification", post(resend_verification))
         .route("/password-reset/request", post(request_password_reset))
         .route("/password-reset/confirm", post(confirm_password_reset))
@@ -110,6 +111,7 @@ pub fn routes() -> Router<IdentityState> {
 pub fn protected_routes() -> Router<IdentityState> {
     Router::new()
         .route("/api/v1/account/password", put(change_password))
+        .route("/api/v1/account/email-change/request", post(request_email_change))
         .route(
             "/api/v1/account/auth-providers",
             get(list_social_identities),
@@ -265,6 +267,19 @@ struct RegisterRequest {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct VerifyEmailRequest {
+    token: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmailChangeRequest {
+    new_email: String,
+    current_password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConfirmEmailChangeRequest {
     token: String,
 }
 
@@ -596,6 +611,262 @@ async fn verify_email(
         return ApiError::service_unavailable().into_response();
     }
 
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn request_email_change(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Json(input): Json<EmailChangeRequest>,
+) -> Response {
+    if !has_permission(&claims, "account.read") {
+        return ApiError::forbidden().into_response();
+    }
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    let new_email = input.new_email.trim().to_lowercase();
+    if !valid_email(&new_email) || input.current_password.is_empty() {
+        return ApiError::invalid_input().into_response();
+    }
+    match reserve_email_request(&state.pool, "email_change", &new_email).await {
+        Ok(true) => {}
+        Ok(false) => return email_request_accepted(),
+        Err(error) => {
+            tracing::error!(error = %error, "email change throttle failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "email change transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let user = sqlx::query_as::<_, (String, String)>(
+        "SELECT email, password_hash FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+    let (current_email, password_hash) = match user {
+        Ok(Some(row)) => row,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "email change account lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let parsed_hash = match PasswordHash::new(&password_hash) {
+        Ok(hash) => hash,
+        Err(error) => {
+            tracing::error!(error = %error, "stored password hash is invalid");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if Argon2::default()
+        .verify_password(input.current_password.as_bytes(), &parsed_hash)
+        .is_err()
+    {
+        return ApiError::unauthorized().into_response();
+    }
+    if current_email.eq_ignore_ascii_case(&new_email) {
+        return ApiError::invalid_input().into_response();
+    }
+
+    let email_in_use = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE email_normalized = $1 AND id <> $2)",
+    )
+    .bind(&new_email)
+    .bind(user_id)
+    .fetch_one(&mut *transaction)
+    .await;
+    match email_in_use {
+        Ok(true) => return ApiError::conflict("email_already_registered", "This email address is already in use").into_response(),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::error!(error = %error, "email change uniqueness check failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let token = Uuid::new_v4().simple().to_string();
+    let result = async {
+        sqlx::query(
+            "UPDATE email_change_tokens SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO email_change_tokens (id, user_id, new_email, new_email_normalized, token_hash, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(input.new_email.trim())
+        .bind(&new_email)
+        .bind(hash_token(&token))
+        .bind(Utc::now() + Duration::minutes(30))
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO outbox_events (id, aggregate_id, event_type, payload)
+             VALUES ($1, $2, 'identity.email_change_confirmation_requested', $3)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(sqlx::types::Json(serde_json::json!({
+            "email": new_email,
+            "change_token": token
+        })))
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO outbox_events (id, aggregate_id, event_type, payload)
+             VALUES ($1, $2, 'identity.email_change_requested_alert', $3)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(sqlx::types::Json(serde_json::json!({
+            "email": current_email,
+            "new_email": new_email
+        })))
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO account_audit_events
+             (id, account_id, actor_user_id, action, target_type, target_id, details)
+             SELECT gen_random_uuid(), m.account_id, $1, 'auth.email_change_requested',
+                    'account_security', $1::text, jsonb_build_object('new_email', $2)
+             FROM account_memberships m WHERE m.user_id = $1",
+        )
+        .bind(user_id)
+        .bind(&new_email)
+        .execute(&mut *transaction)
+        .await?;
+        Ok::<(), sqlx::Error>(())
+    }
+    .await;
+    if let Err(error) = result {
+        tracing::error!(error = %error, "email change request could not be stored");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "email change request commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    email_request_accepted()
+}
+
+async fn confirm_email_change(
+    State(state): State<IdentityState>,
+    Json(input): Json<ConfirmEmailChangeRequest>,
+) -> Response {
+    if input.token.len() != 32 || !input.token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return ApiError::invalid_input().into_response();
+    }
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "email change confirmation transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let token = sqlx::query_as::<_, (Uuid, Uuid, String, String)>(
+        "SELECT id, user_id, new_email, new_email_normalized FROM email_change_tokens
+         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW() FOR UPDATE",
+    )
+    .bind(hash_token(&input.token))
+    .fetch_optional(&mut *transaction)
+    .await;
+    let (token_id, user_id, new_email, new_email_normalized) = match token {
+        Ok(Some(row)) => row,
+        Ok(None) => return ApiError::invalid_or_expired_token().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "email change token lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let user = sqlx::query_as::<_, (String,)>(
+        "SELECT email FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+    let (old_email,) = match user {
+        Ok(Some(row)) => row,
+        Ok(None) => return ApiError::invalid_or_expired_token().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "email change user lock failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let result = async {
+        sqlx::query(
+            "UPDATE users SET email = $2, email_normalized = $3, email_verified_at = NOW(), updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(&new_email)
+        .bind(&new_email_normalized)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "UPDATE email_change_tokens SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "UPDATE refresh_sessions SET revoked_at = NOW()
+             WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO account_audit_events
+             (id, account_id, actor_user_id, action, target_type, target_id, details)
+             SELECT gen_random_uuid(), m.account_id, $1, 'auth.email_changed',
+                    'account_security', $1::text, jsonb_build_object('old_email', $2, 'new_email', $3)
+             FROM account_memberships m WHERE m.user_id = $1",
+        )
+        .bind(user_id)
+        .bind(&old_email)
+        .bind(&new_email)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO outbox_events (id, aggregate_id, event_type, payload)
+             VALUES ($1, $2, 'identity.email_changed_alert', $3)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(sqlx::types::Json(serde_json::json!({
+            "email": old_email,
+            "new_email": new_email
+        })))
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query("UPDATE email_change_tokens SET consumed_at = NOW() WHERE id = $1")
+            .bind(token_id)
+            .execute(&mut *transaction)
+            .await?;
+        Ok::<(), sqlx::Error>(())
+    }
+    .await;
+    if let Err(error) = result {
+        tracing::error!(error = %error, "email change confirmation failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "email change confirmation commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
     StatusCode::NO_CONTENT.into_response()
 }
 
