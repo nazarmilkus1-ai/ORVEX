@@ -34,12 +34,14 @@ impl AppConfig {
 
         let host = env::var("ORVEX_BIND").unwrap_or_else(|_| "0.0.0.0".into());
         let port = parse_env("ORVEX_PORT", 8080_u16)?;
-        let bind_address = format!("{host}:{port}")
-            .parse()
-            .map_err(|_| ConfigError("ORVEX_BIND and ORVEX_PORT must form a valid socket address".into()))?;
+        let bind_address = format!("{host}:{port}").parse().map_err(|_| {
+            ConfigError("ORVEX_BIND and ORVEX_PORT must form a valid socket address".into())
+        })?;
         let max_db_connections = parse_env("ORVEX_DB_MAX_CONNECTIONS", 10_u32)?;
         if max_db_connections == 0 {
-            return Err(ConfigError("ORVEX_DB_MAX_CONNECTIONS must be greater than zero".into()));
+            return Err(ConfigError(
+                "ORVEX_DB_MAX_CONNECTIONS must be greater than zero".into(),
+            ));
         }
         let timeout_seconds = parse_env("ORVEX_DB_ACQUIRE_TIMEOUT_SECONDS", 5_u64)?;
         if timeout_seconds == 0 || timeout_seconds > 120 {
@@ -55,7 +57,8 @@ impl AppConfig {
             db_acquire_timeout: Duration::from_secs(timeout_seconds),
             jwt_secret,
             jwt_issuer: env::var("ORVEX_JWT_ISSUER").unwrap_or_else(|_| "orvex".into()),
-            jwt_audience: env::var("ORVEX_JWT_AUDIENCE").unwrap_or_else(|_| "orvex-dashboard".into()),
+            jwt_audience: env::var("ORVEX_JWT_AUDIENCE")
+                .unwrap_or_else(|_| "orvex-dashboard".into()),
         })
     }
 }
