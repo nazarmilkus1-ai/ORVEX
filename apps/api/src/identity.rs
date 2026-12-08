@@ -25,6 +25,9 @@ const ACCESS_TOKEN_SECONDS: i64 = 15 * 60;
 const REFRESH_TOKEN_DAYS: i64 = 30;
 const REFRESH_COOKIE_NAME: &str = "__Host-orvex_refresh";
 const EMAIL_VERIFICATION_HOURS: i64 = 24;
+const LOGIN_WINDOW_MINUTES: i64 = 15;
+const LOGIN_MAX_FAILURES: i64 = 8;
+const LOGIN_BLOCK_MINUTES: i64 = 15;
 
 #[derive(Clone)]
 pub struct IdentityState {
@@ -813,6 +816,15 @@ async fn login(
         return ApiError::unauthorized().into_response();
     }
 
+    match login_is_blocked(&state.pool, &email).await {
+        Ok(true) => return ApiError::unauthorized().into_response(),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::error!(error = %error, "login throttle lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
     let rows = sqlx::query_as::<_, LoginRow>(
         "SELECT u.id AS user_id, u.password_hash, \
          a.id AS account_id, a.name AS account_name \
@@ -830,7 +842,13 @@ async fn login(
 
     let rows = match rows {
         Ok(rows) if !rows.is_empty() => rows,
-        Ok(_) => return ApiError::unauthorized().into_response(),
+        Ok(_) => {
+            if let Err(error) = record_failed_login(&state.pool, &email).await {
+                tracing::error!(error = %error, "unknown-user login attempt could not be recorded");
+                return ApiError::service_unavailable().into_response();
+            }
+            return ApiError::unauthorized().into_response();
+        },
         Err(error) => {
             tracing::error!(error = %error, "identity login lookup failed");
             return ApiError::service_unavailable().into_response();
@@ -848,6 +866,10 @@ async fn login(
         .verify_password(input.password.as_bytes(), &parsed_hash)
         .is_err()
     {
+        if let Err(error) = record_failed_login(&state.pool, &email).await {
+            tracing::error!(error = %error, "failed login attempt could not be rate limited");
+            return ApiError::service_unavailable().into_response();
+        }
         if let Err(error) = sqlx::query(
             "INSERT INTO account_audit_events
              (id, account_id, actor_user_id, action, target_type, target_id, details)
@@ -864,6 +886,11 @@ async fn login(
             tracing::error!(error = %error, "failed login audit write failed");
         }
         return ApiError::unauthorized().into_response();
+    }
+
+    if let Err(error) = clear_login_failures(&state.pool, &email).await {
+        tracing::error!(error = %error, "successful login throttle reset failed");
+        return ApiError::service_unavailable().into_response();
     }
 
     if input.account_id.is_none() && rows.len() > 1 {
@@ -1115,6 +1142,33 @@ async fn issue_session(
         }
     };
     let result = async {
+    let result = async {
+        let has_prior_sessions = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (
+                SELECT 1 FROM refresh_sessions WHERE user_id = $1 AND account_id = $2
+             )",
+        )
+        .bind(row.user_id)
+        .bind(row.account_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        let known_browser = if let Some(user_agent) = user_agent.as_deref() {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (
+                    SELECT 1 FROM refresh_sessions
+                    WHERE user_id = $1 AND account_id = $2 AND user_agent = $3
+                 )",
+            )
+            .bind(row.user_id)
+            .bind(row.account_id)
+            .bind(user_agent)
+            .fetch_one(&mut *transaction)
+            .await?
+        } else {
+            true
+        };
+
         sqlx::query(
             "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, user_agent)
              VALUES ($1, $2, $3, $4, $5, $6)",
@@ -1127,6 +1181,20 @@ async fn issue_session(
         .bind(user_agent)
         .execute(&mut *transaction)
         .await?;
+        if has_prior_sessions && !known_browser && user_agent.is_some() {
+            sqlx::query(
+                "INSERT INTO account_audit_events
+                 (id, account_id, actor_user_id, action, target_type, target_id, details)
+                 VALUES ($1, $2, $3, 'auth.login_new_browser', 'account_security', $4,
+                         jsonb_build_object('detection', 'user_agent_changed'))",
+            )
+            .bind(Uuid::new_v4())
+            .bind(row.account_id)
+            .bind(row.user_id)
+            .bind(session_id.to_string())
+            .execute(&mut *transaction)
+            .await?;
+        }
         sqlx::query(
             "INSERT INTO account_audit_events
              (id, account_id, actor_user_id, action, target_type, target_id, details)
@@ -1265,6 +1333,68 @@ fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
+async fn login_is_blocked(pool: &PgPool, email: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT COALESCE(
+            (SELECT blocked_until > NOW()
+             FROM identity_login_attempt_limits WHERE email_hash = $1),
+            FALSE
+         )",
+    )
+    .bind(hash_token(email))
+    .fetch_one(pool)
+    .await
+}
+
+async fn record_failed_login(pool: &PgPool, email: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO identity_login_attempt_limits
+             (email_hash, window_started_at, failure_count, blocked_until, updated_at)
+         VALUES ($1, NOW(), 1, NULL, NOW())
+         ON CONFLICT (email_hash) DO UPDATE SET
+             window_started_at = CASE
+                 WHEN identity_login_attempt_limits.window_started_at
+                      <= NOW() - ($2 * INTERVAL '1 minute')
+                 THEN NOW()
+                 ELSE identity_login_attempt_limits.window_started_at
+             END,
+             failure_count = CASE
+                 WHEN identity_login_attempt_limits.window_started_at
+                      <= NOW() - ($2 * INTERVAL '1 minute')
+                 THEN 1
+                 ELSE identity_login_attempt_limits.failure_count + 1
+             END,
+             blocked_until = CASE
+                 WHEN (
+                     CASE
+                         WHEN identity_login_attempt_limits.window_started_at
+                              <= NOW() - ($2 * INTERVAL '1 minute')
+                         THEN 1
+                         ELSE identity_login_attempt_limits.failure_count + 1
+                     END
+                 ) >= $3
+                 THEN NOW() + ($4 * INTERVAL '1 minute')
+                 ELSE NULL
+             END,
+             updated_at = NOW()",
+    )
+    .bind(hash_token(email))
+    .bind(LOGIN_WINDOW_MINUTES as f64)
+    .bind(LOGIN_MAX_FAILURES)
+    .bind(LOGIN_BLOCK_MINUTES as f64)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn clear_login_failures(pool: &PgPool, email: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM identity_login_attempt_limits WHERE email_hash = $1")
+        .bind(hash_token(email))
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 fn valid_email(email: &str) -> bool {
     email.len() <= 254
         && email.split_once('@').is_some_and(|(local, domain)| {
@@ -1293,15 +1423,25 @@ mod tests {
 
         headers.insert(
             "user-agent",
-            "ORVEX-Test/1.0".parse().expect("test user agent should be valid"),
+            "ORVEX-Test/1.0"
+                .parse()
+                .expect("test user agent should be valid"),
         );
-        assert_eq!(request_user_agent(&headers).as_deref(), Some("ORVEX-Test/1.0"));
+        assert_eq!(
+            request_user_agent(&headers).as_deref(),
+            Some("ORVEX-Test/1.0")
+        );
 
         headers.insert(
             "user-agent",
-            "x".repeat(600).parse().expect("long test user agent should be valid"),
+            "x".repeat(600)
+                .parse()
+                .expect("long test user agent should be valid"),
         );
-        assert_eq!(request_user_agent(&headers).as_ref().map(String::len), Some(512));
+        assert_eq!(
+            request_user_agent(&headers).as_ref().map(String::len),
+            Some(512)
+        );
     }
 
     #[test]
