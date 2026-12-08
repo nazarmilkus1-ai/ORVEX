@@ -65,6 +65,7 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         &config.jwt_audience,
         config.cors_allowed_origins.clone(),
         config.trusted_proxy_ips.clone(),
+        config.totp_encryption_key,
     );
     let identity_routes = Router::new()
         .nest("/api/v1/auth", identity::routes())
