@@ -508,7 +508,6 @@ async fn server_scoped_dead_letter_adapter_hides_other_servers_and_scopes_replay
     ));
 }
 
-
 #[sqlx::test(migrations = "./migrations")]
 async fn server_scoped_dead_letter_pagination_uses_stable_timestamp_and_id_cursor(pool: PgPool) {
     use chrono::{DateTime, Utc};
@@ -517,7 +516,11 @@ async fn server_scoped_dead_letter_pagination_uses_stable_timestamp_and_id_curso
 
     let repository = PostgresInboxRepository::new(pool.clone());
     let server_id = ServerId::new();
-    let event_ids = [Uuid::from_u128(10), Uuid::from_u128(20), Uuid::from_u128(30)];
+    let event_ids = [
+        Uuid::from_u128(10),
+        Uuid::from_u128(20),
+        Uuid::from_u128(30),
+    ];
     let fixed_time: DateTime<Utc> = DateTime::parse_from_rfc3339("2026-12-08T08:00:00Z")
         .expect("valid timestamp")
         .with_timezone(&Utc);
@@ -550,7 +553,10 @@ async fn server_scoped_dead_letter_pagination_uses_stable_timestamp_and_id_curso
         .await
         .expect("first page");
     assert_eq!(
-        first_page.iter().map(|row| row.event_id).collect::<Vec<_>>(),
+        first_page
+            .iter()
+            .map(|row| row.event_id)
+            .collect::<Vec<_>>(),
         vec![event_ids[2], event_ids[1]]
     );
 
