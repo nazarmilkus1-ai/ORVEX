@@ -2363,7 +2363,16 @@ async fn assign_role(
     if !has_permission(&claims, "users.manage") && !has_permission(&claims, "roles.manage") {
         return ApiError::forbidden().into_response();
     }
-
+    let Ok(actor_user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "role assignment transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
     let result = sqlx::query(
         "INSERT INTO membership_roles (account_id, membership_id, role_id) \
          SELECT m.account_id, m.id, r.id \
@@ -2375,17 +2384,36 @@ async fn assign_role(
     .bind(claims.account_id)
     .bind(user_id)
     .bind(role_id)
-    .execute(&state.pool)
+    .execute(&mut *transaction)
     .await;
-
     match result {
-        Ok(result) if result.rows_affected() > 0 => StatusCode::NO_CONTENT.into_response(),
-        Ok(_) => ApiError::not_found().into_response(),
+        Ok(result) if result.rows_affected() > 0 => {}
+        Ok(_) => return ApiError::not_found().into_response(),
         Err(error) => {
             tracing::error!(error = %error, "role assignment failed");
-            ApiError::service_unavailable().into_response()
+            return ApiError::service_unavailable().into_response();
         }
     }
+    let audit = sqlx::query(
+        "INSERT INTO account_audit_events (id, account_id, actor_user_id, action, target_type, target_id, details) \
+         VALUES ($1, $2, $3, 'member.role_assigned', 'role', $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(claims.account_id)
+    .bind(actor_user_id)
+    .bind(role_id.to_string())
+    .bind(sqlx::types::Json(serde_json::json!({ "user_id": user_id })))
+    .execute(&mut *transaction)
+    .await;
+    if let Err(error) = audit {
+        tracing::error!(error = %error, "role assignment audit write failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "role assignment commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
 }
 
 async fn remove_role(
@@ -2396,7 +2424,16 @@ async fn remove_role(
     if !has_permission(&claims, "users.manage") && !has_permission(&claims, "roles.manage") {
         return ApiError::forbidden().into_response();
     }
-
+    let Ok(actor_user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "role removal transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
     let result = sqlx::query(
         "DELETE FROM membership_roles mr USING account_memberships m, roles r \
          WHERE mr.membership_id = m.id AND mr.role_id = r.id \
@@ -2406,17 +2443,36 @@ async fn remove_role(
     .bind(claims.account_id)
     .bind(user_id)
     .bind(role_id)
-    .execute(&state.pool)
+    .execute(&mut *transaction)
     .await;
-
     match result {
-        Ok(result) if result.rows_affected() > 0 => StatusCode::NO_CONTENT.into_response(),
-        Ok(_) => ApiError::not_found().into_response(),
+        Ok(result) if result.rows_affected() > 0 => {}
+        Ok(_) => return ApiError::not_found().into_response(),
         Err(error) => {
             tracing::error!(error = %error, "role removal failed");
-            ApiError::service_unavailable().into_response()
+            return ApiError::service_unavailable().into_response();
         }
     }
+    let audit = sqlx::query(
+        "INSERT INTO account_audit_events (id, account_id, actor_user_id, action, target_type, target_id, details) \
+         VALUES ($1, $2, $3, 'member.role_removed', 'role', $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(claims.account_id)
+    .bind(actor_user_id)
+    .bind(role_id.to_string())
+    .bind(sqlx::types::Json(serde_json::json!({ "user_id": user_id })))
+    .execute(&mut *transaction)
+    .await;
+    if let Err(error) = audit {
+        tracing::error!(error = %error, "role removal audit write failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "role removal commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
 }
 
 #[derive(Deserialize)]
