@@ -69,7 +69,7 @@ Email requests are written to the PostgreSQL outbox in the same transaction as t
 
 Verification tokens expire after 24 hours. Password reset tokens expire after one hour. Both are single-use, stored only as SHA-256 hashes, and replaced outstanding tokens are invalidated. Password reset and authenticated password change revoke all refresh sessions for the user. Existing access JWTs remain valid until their 15-minute expiry.
 
-The API creates durable email events. The runnable SMTP worker is `apps/worker`. Configure `ORVEX_DATABASE_URL`, `ORVEX_SMTP_RELAY`, `ORVEX_SMTP_PORT`, `ORVEX_SMTP_USERNAME`, `ORVEX_SMTP_PASSWORD`, `ORVEX_EMAIL_FROM`, and an HTTPS `ORVEX_PUBLIC_BASE_URL` using the worker's `.env.example`. Run the worker with `cargo run -p orvex-worker`. The worker leases outbox events, sends verification and reset emails over SMTP, retries failures with backoff, and acknowledges an event only after successful delivery. The worker claims only email verification, password reset and account invitation event types and leaves all other outbox events untouched.
+The API creates durable email events. The runnable SMTP worker is `apps/worker`. Configure `ORVEX_DATABASE_URL`, `ORVEX_SMTP_RELAY`, `ORVEX_SMTP_PORT`, `ORVEX_SMTP_USERNAME`, `ORVEX_SMTP_PASSWORD`, `ORVEX_EMAIL_FROM`, and an HTTPS `ORVEX_PUBLIC_BASE_URL` using the worker's `.env.example`. Run the worker with `cargo run -p orvex-worker`. The worker leases outbox events, sends verification and reset emails over SMTP, retries failures with backoff, and acknowledges an event only after successful delivery. The worker claims email verification, password reset, account invitation, and new-browser sign-in alert events. It leaves all other outbox events untouched.
 
 Do not expose tokens in logs or analytics. SMTP credentials belong only in deployment secrets.
 
@@ -111,7 +111,7 @@ The authorization middleware verifies JWT signature, expiry, issuer and audience
 
 Implemented: local email/password registration, email verification and resend requests, password reset request and confirmation, authenticated password change, login, access-token issuance, refresh rotation and revocation, account creation, profile read/update, member directory, member suspension/reactivation/removal with a paginated audit-history endpoint, email invitations and acceptance, Owner role, custom roles, permission catalog, role assignment, role-creation, role-permission and member role-assignment audit events, and live database-backed authorization.
 
-Still required before calling Identity production-complete: configure and deploy the SMTP worker, account invitations and member management endpoints, active-session listing and revocation, source-network login throttling, user-facing suspicious-login notifications, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for remaining security and invitation changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
+Still required before calling Identity production-complete: configure and deploy the SMTP worker, account invitations and member management endpoints, active-session listing and revocation, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for remaining security and invitation changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
 
 Do not expose the HS256 secret to dashboard clients. Supply it only as a deployment secret. Never commit real credentials.
 
@@ -123,13 +123,15 @@ Do not expose the HS256 secret to dashboard clients. Supply it only as a deploym
 - The response for a blocked address remains the same generic unauthorized response used for invalid credentials. Unknown addresses are also counted, which avoids making the throttle a user-existence oracle.
 - The limiter is PostgreSQL-backed and shared across API instances. Its table stores only the email hash, rolling-window counters, block expiry and update time.
 - When a user with existing sessions signs in with a User-Agent value not seen in their prior sessions, ORVEX records `auth.login_new_browser` in the account audit stream. This is a browser-signature change signal, not reliable device identification. User-Agent values can be changed or spoofed.
-- The current limiter is keyed by email only. It does not trust forwarded client-IP headers. Add source-network throttling at a trusted reverse proxy before public production exposure, with an explicit proxy trust configuration.
+- A second limiter counts failed attempts by source IP: 60 failures in 15 minutes temporarily block that source for 15 minutes. The source key is HMAC-SHA256 using the API secret. Raw IP addresses are not written to PostgreSQL. Stale source records are removed after 24 hours.
+- `ORVEX_TRUSTED_PROXY_IPS` is an optional comma-separated list of exact proxy IP addresses. The API uses `X-Forwarded-For` only when the immediate TCP peer matches this list and the header contains exactly one valid IP. Otherwise, it uses the immediate peer address. Do not list public client networks or proxies that do not overwrite the header.
+- On a previously unseen User-Agent signature, the API writes `auth.login_new_browser` and a durable `identity.new_browser_login_detected` outbox event in the login transaction. The SMTP worker emails the account address. Delivery depends on the worker and SMTP provider being configured and running.
 - Read the new-browser event through `GET /api/v1/account/audit/events` with `audit.read`.
 
 
 ### Account security audit
 
-Security-relevant identity actions are written to the account audit stream in the same PostgreSQL transaction as the session or credential change where applicable. Events include successful and failed password logins, refresh-session rotation and revocation, password changes and resets, and email verification. Failed attempts are associated only with known users and their active account memberships. Audit records contain action identifiers and session IDs, never passwords, access tokens, refresh tokens, verification tokens, reset tokens, or password hashes. Read events through `GET /api/v1/account/audit/events` with the `audit.read` permission.
+Security-relevant identity actions are written to the account audit stream in the same PostgreSQL transaction as the session or credential change where applicable. Events include successful and failed password logins, new-browser sign-ins, refresh-session rotation and revocation, password changes and resets, and email verification. Failed attempts are associated only with known users and their active account memberships. Audit records contain action identifiers and session IDs, never passwords, access tokens, refresh tokens, verification tokens, reset tokens, or password hashes. Read events through `GET /api/v1/account/audit/events` with the `audit.read` permission.
 
 
 ### Active account sessions
