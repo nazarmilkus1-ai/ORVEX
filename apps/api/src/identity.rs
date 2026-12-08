@@ -179,8 +179,11 @@ async fn register(
 
     if let Err(error) = insert_user {
         if is_unique_violation(&error) {
-            return ApiError::conflict("email_already_registered", "An account with this email already exists")
-                .into_response();
+            return ApiError::conflict(
+                "email_already_registered",
+                "An account with this email already exists",
+            )
+            .into_response();
         }
         tracing::error!(error = %error, "user registration insert failed");
         return ApiError::service_unavailable().into_response();
@@ -203,11 +206,13 @@ async fn register(
         .execute(&mut *transaction)
         .await?;
 
-        sqlx::query("INSERT INTO roles (id, account_id, name, is_owner) VALUES ($1, $2, 'Owner', TRUE)")
-            .bind(owner_role_id)
-            .bind(account_id)
-            .execute(&mut *transaction)
-            .await?;
+        sqlx::query(
+            "INSERT INTO roles (id, account_id, name, is_owner) VALUES ($1, $2, 'Owner', TRUE)",
+        )
+        .bind(owner_role_id)
+        .bind(account_id)
+        .execute(&mut *transaction)
+        .await?;
 
         sqlx::query(
             "INSERT INTO membership_roles (account_id, membership_id, role_id) VALUES ($1, $2, $3)",
@@ -329,10 +334,7 @@ async fn verify_email(
     StatusCode::NO_CONTENT.into_response()
 }
 
-async fn login(
-    State(state): State<IdentityState>,
-    Json(input): Json<LoginRequest>,
-) -> Response {
+async fn login(State(state): State<IdentityState>, Json(input): Json<LoginRequest>) -> Response {
     let email = input.email.trim().to_lowercase();
     if !valid_email(&email) || input.password.is_empty() {
         return ApiError::unauthorized().into_response();
@@ -398,7 +400,10 @@ async fn refresh(
     Json(input): Json<RefreshRequest>,
 ) -> Response {
     if input.refresh_token.len() != 32
-        || !input.refresh_token.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !input
+            .refresh_token
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
     {
         return ApiError::unauthorized().into_response();
     }
@@ -454,13 +459,14 @@ async fn refresh(
         }
     };
 
-    let (access_token, expires_in) = match create_access_token(&state, user_id, account_id, permissions.clone()) {
-        Ok(token) => token,
-        Err(error) => {
-            tracing::error!(error = %error, "access token creation failed");
-            return ApiError::service_unavailable().into_response();
-        }
-    };
+    let (access_token, expires_in) =
+        match create_access_token(&state, user_id, account_id, permissions.clone()) {
+            Ok(token) => token,
+            Err(error) => {
+                tracing::error!(error = %error, "access token creation failed");
+                return ApiError::service_unavailable().into_response();
+            }
+        };
 
     let refresh_token = Uuid::new_v4().simple().to_string();
     let new_session_id = Uuid::new_v4();
@@ -468,11 +474,13 @@ async fn refresh(
     let new_expires_at = Utc::now() + Duration::days(REFRESH_TOKEN_DAYS);
 
     let result = async {
-        sqlx::query("UPDATE refresh_sessions SET revoked_at = NOW(), replaced_by = $2 WHERE id = $1")
-            .bind(session_id)
-            .bind(new_session_id)
-            .execute(&mut **(&mut transaction))
-            .await?;
+        sqlx::query(
+            "UPDATE refresh_sessions SET revoked_at = NOW(), replaced_by = $2 WHERE id = $1",
+        )
+        .bind(session_id)
+        .bind(new_session_id)
+        .execute(&mut **(&mut transaction))
+        .await?;
         sqlx::query(
             "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at) \
              VALUES ($1, $2, $3, $4, $5)",
@@ -510,10 +518,7 @@ async fn refresh(
     .into_response()
 }
 
-async fn logout(
-    State(state): State<IdentityState>,
-    Json(input): Json<RefreshRequest>,
-) -> Response {
+async fn logout(State(state): State<IdentityState>, Json(input): Json<RefreshRequest>) -> Response {
     if input.refresh_token.len() != 32
         || !input.refresh_token.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
@@ -630,7 +635,10 @@ fn hash_token(token: &str) -> Vec<u8> {
 fn valid_email(email: &str) -> bool {
     email.len() <= 254
         && email.split_once('@').is_some_and(|(local, domain)| {
-            !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
+            !local.is_empty()
+                && domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
         })
 }
 
@@ -660,7 +668,6 @@ mod tests {
         assert_ne!(hash_token("test"), hash_token("other"));
     }
 }
-
 
 #[derive(Serialize)]
 struct RoleView {
@@ -785,7 +792,8 @@ async fn create_role(
         })
         .into_response(),
         Err(error) if is_unique_violation(&error) => {
-            ApiError::conflict("role_name_taken", "A role with this name already exists").into_response()
+            ApiError::conflict("role_name_taken", "A role with this name already exists")
+                .into_response()
         }
         Err(error) => {
             tracing::error!(error = %error, "role creation failed");
@@ -806,7 +814,10 @@ async fn update_role_permissions(
     if input.permissions.len() > 128 {
         return ApiError::invalid_input().into_response();
     }
-    let unique = input.permissions.iter().collect::<std::collections::HashSet<_>>();
+    let unique = input
+        .permissions
+        .iter()
+        .collect::<std::collections::HashSet<_>>();
     if unique.len() != input.permissions.len() {
         return ApiError::invalid_input().into_response();
     }
@@ -843,7 +854,8 @@ async fn update_role_permissions(
     .bind(&input.permissions)
     .fetch_one(&mut *transaction)
     .await;
-    if !matches!(known_count, Ok(count) if usize::try_from(count).ok() == Some(input.permissions.len())) {
+    if !matches!(known_count, Ok(count) if usize::try_from(count).ok() == Some(input.permissions.len()))
+    {
         return ApiError::invalid_input().into_response();
     }
 
