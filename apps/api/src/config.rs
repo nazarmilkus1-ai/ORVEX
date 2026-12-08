@@ -15,6 +15,7 @@ pub struct AppConfig {
     pub jwt_secret: String,
     pub jwt_issuer: String,
     pub jwt_audience: String,
+    pub cors_allowed_origins: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -60,6 +61,19 @@ impl AppConfig {
             ));
         }
 
+        let cors_allowed_origins = env::var("ORVEX_CORS_ALLOWED_ORIGINS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|origin| !origin.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if cors_allowed_origins.iter().any(|origin| !valid_origin(origin)) {
+            return Err(ConfigError(
+                "ORVEX_CORS_ALLOWED_ORIGINS must contain explicit HTTPS origins or localhost HTTP origins, separated by commas".into(),
+            ));
+        }
+
         Ok(Self {
             database_url,
             bind_address,
@@ -69,6 +83,7 @@ impl AppConfig {
             jwt_issuer: env::var("ORVEX_JWT_ISSUER").unwrap_or_else(|_| "orvex".into()),
             jwt_audience: env::var("ORVEX_JWT_AUDIENCE")
                 .unwrap_or_else(|_| "orvex-dashboard".into()),
+            cors_allowed_origins,
         })
     }
 }
@@ -91,4 +106,22 @@ where
         Err(env::VarError::NotPresent) => Ok(default),
         Err(_) => Err(ConfigError(format!("{name} is not valid Unicode"))),
     }
+}
+
+fn valid_origin(origin: &str) -> bool {
+    if origin == "*" || origin.contains(['/', '?', '#', '@', ' '].as_slice()) {
+        return false;
+    }
+    if let Some(host) = origin.strip_prefix("https://") {
+        return !host.is_empty();
+    }
+    let Some(host) = origin.strip_prefix("http://") else {
+        return false;
+    };
+    host == "localhost"
+        || host.starts_with("localhost:")
+        || host == "127.0.0.1"
+        || host.starts_with("127.0.0.1:")
+        || host == "[::1]"
+        || host.starts_with("[::1]:")
 }
