@@ -6,7 +6,8 @@ React, TypeScript and Vite application for ORVEX account access.
 
 - `/` — entry page
 - `/auth/register` — creates an ORVEX user and account
-- `/auth/login` — signs in, including the second-factor challenge when TOTP is enabled, and opens the account dashboard
+- `/auth/login` — signs in with email/password or a configured external provider, including the second-factor challenge when TOTP is enabled
+- `/auth/oauth/callback` — exchanges a one-time social login ticket, handles account selection and completes any required TOTP challenge
 - `/auth/verify-email?token=...` — consumes a one-time email verification token
 - `/auth/forgot-password` — requests a password reset email
 - `/auth/reset-password?token=...` — consumes a one-time password reset token
@@ -54,6 +55,10 @@ For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_
 
 - Registration submits display name, account name, email and password to the API.
 - Login receives an access token in JSON only after password and any enabled TOTP/recovery-code challenge succeed. The API sets the refresh token as an HttpOnly cookie.
+- Sign in with configured Google or Discord providers. A verified provider email can create a new ORVEX account or link to an existing verified email.
+- Telegram sign-in is available after linking Telegram from the account's "Способи входу" section. Telegram's OIDC profile does not provide an email address, so it cannot create a new email-based ORVEX account by itself.
+- In "Способи входу", connect one identity per provider. An identity already linked to another ORVEX user cannot be attached again.
+- Social login still enforces account selection and TOTP when required. The Dashboard exchanges a short-lived, one-use HttpOnly ticket and never receives provider access tokens.
 - Enable TOTP in the account security section after confirming the current password. Add the displayed Base32 key to an authenticator app and confirm setup with a six-digit code within 15 minutes. Setup allows five failed code attempts. After activation, save the ten one-time recovery codes. Disabling TOTP requires the current password and a valid TOTP or unused recovery code.
 - If the email has multiple active account memberships, the API returns the account choices only after password verification. The user selects an account, then the Dashboard repeats login with that account ID. The API verifies the password again before issuing a session.
 - The access token remains in JavaScript memory only. It is not written to localStorage, sessionStorage or IndexedDB.
