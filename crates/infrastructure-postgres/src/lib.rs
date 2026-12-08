@@ -70,12 +70,10 @@ impl PostgresServerRepository {
         acquire_timeout: std::time::Duration,
     ) -> Result<Self, sqlx::Error> {
         if max_connections == 0 || acquire_timeout.is_zero() {
-            return Err(sqlx::Error::Configuration(Box::new(
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "pool size and acquire timeout must be positive",
-                ),
-            )));
+            return Err(sqlx::Error::Configuration(Box::new(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "pool size and acquire timeout must be positive",
+            ))));
         }
 
         let pool = PgPoolOptions::new()
