@@ -41,6 +41,7 @@ For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_
 - The refresh token is held in a host-only HttpOnly, Secure, SameSite=Lax cookie set by the API. JavaScript cannot read it.
 - The Dashboard restores the session after reload by calling the refresh endpoint with credentials enabled.
 - The API rotates the refresh cookie and the Dashboard renews the access token before expiry.
+- Browser tabs coordinate refresh rotation with the Web Locks API when supported, preventing concurrent refresh requests from racing over the same cookie.
 - Logout revokes the server-side refresh session and clears the cookie.
 - Login, refresh and logout require an exact Origin match. Configure `ORVEX_CORS_ALLOWED_ORIGINS` with the Dashboard's full origin.
 - Dashboard and API should be on the same site, such as subdomains of one domain. For unrelated sites, use a same-origin reverse proxy or BFF.
