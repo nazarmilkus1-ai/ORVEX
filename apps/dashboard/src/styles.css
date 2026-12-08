@@ -133,3 +133,16 @@ button, input { font: inherit; }
   .member-actions { width: 100%; justify-content: flex-start; }
   .member-actions select { max-width: none; width: 100%; }
 }
+
+
+.audit-list { display: grid; gap: 8px; }
+.audit-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(3, 12, 8, 0.22); }
+.audit-main { display: grid; min-width: 0; gap: 5px; }
+.audit-main strong { color: #dcebe2; font-size: 11px; font-weight: 650; }
+.audit-main span, .audit-main small, .audit-row time { color: var(--muted); font-size: 10px; line-height: 1.5; }
+.audit-main small { overflow-wrap: anywhere; color: #c0d0c7; }
+.audit-row time { flex: 0 0 auto; text-align: right; }
+@media (max-width: 560px) {
+  .audit-row { flex-direction: column; }
+  .audit-row time { text-align: left; }
+}
