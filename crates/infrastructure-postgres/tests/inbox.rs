@@ -422,7 +422,7 @@ async fn replay_rejects_invalid_reason_and_non_dead_letter_event(pool: PgPool) {
 #[sqlx::test(migrations = "./migrations")]
 async fn server_scoped_dead_letter_adapter_hides_other_servers_and_scopes_replay(pool: PgPool) {
     use orvex_application::dead_letters::{
-        DeadLetterCursor, DeadLetterRepository, DeadLetterRepositoryError,
+        DeadLetterRepository, DeadLetterRepositoryError,
     };
     use orvex_domain::ServerId;
 
@@ -508,5 +508,4 @@ async fn server_scoped_dead_letter_adapter_hides_other_servers_and_scopes_replay
         .await;
     assert!(matches!(invalid, Err(DeadLetterRepositoryError::InvalidInput)));
 
-    let _cursor: Option<DeadLetterCursor> = None;
 }
