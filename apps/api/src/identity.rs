@@ -847,7 +847,7 @@ async fn login(
             "INSERT INTO account_audit_events
              (id, account_id, actor_user_id, action, target_type, target_id, details)
              SELECT gen_random_uuid(), m.account_id, u.id, 'auth.login_failed',
-                    'account_security', u.id::text, '{"method":"password"}'::jsonb
+                    'account_security', u.id::text, jsonb_build_object('method', 'password')
              FROM users u
              JOIN account_memberships m ON m.user_id = u.id
              WHERE u.email_normalized = $1 AND m.status = 'active'",
