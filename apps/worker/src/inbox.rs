@@ -13,6 +13,7 @@ pub struct InboxBatchReport {
     pub claimed: usize,
     pub processed: usize,
     pub retried: usize,
+    pub dead_lettered: usize,
     pub lease_lost: usize,
     pub unhandled: usize,
 }
@@ -26,6 +27,7 @@ pub struct InboxDispatcher {
     batch_size: i64,
     lease_seconds: i64,
     processing_timeout: Duration,
+    max_attempts: i32,
 }
 
 impl InboxDispatcher {
@@ -67,6 +69,7 @@ impl InboxDispatcher {
             batch_size,
             lease_seconds,
             processing_timeout: Duration::from_secs(300),
+            max_attempts: 10,
         })
     }
 
@@ -80,6 +83,19 @@ impl InboxDispatcher {
             return Err("processing timeout must be greater than zero and at most one hour");
         }
         self.processing_timeout = timeout;
+        Ok(self)
+    }
+
+    /// Sets the maximum number of delivery attempts before dead-lettering.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the maximum is outside 1..=100.
+    pub fn with_max_attempts(mut self, max_attempts: i32) -> Result<Self, &'static str> {
+        if !(1..=100).contains(&max_attempts) {
+            return Err("maximum attempts must be between 1 and 100");
+        }
+        self.max_attempts = max_attempts;
         Ok(self)
     }
 
@@ -119,13 +135,23 @@ impl InboxDispatcher {
             };
 
             let token = message.lock_token.ok_or(InboxWorkerError::InvalidLease)?;
-            let event = IncomingEvent::new(
+            let event = match IncomingEvent::new(
                 message.event_id,
                 message.aggregate_id,
                 message.event_type.clone(),
                 message.payload.0.clone(),
-            )
-            .map_err(|_| InboxWorkerError::InvalidEvent)?;
+            ) {
+                Ok(event) => event,
+                Err(_) => {
+                    self.schedule_retry(
+                        &message,
+                        "persisted event metadata failed validation",
+                        &mut report,
+                    )
+                    .await?;
+                    continue;
+                }
+            };
 
             match self
                 .handle_with_lease_renewal(handler.clone(), &event, &message, token)
@@ -204,8 +230,33 @@ impl InboxDispatcher {
         report: &mut InboxBatchReport,
     ) -> Result<(), InboxWorkerError> {
         let token = message.lock_token.ok_or(InboxWorkerError::InvalidLease)?;
-        let delay = inbox_retry_delay_seconds(message.attempts);
         let diagnostic: String = diagnostic.chars().take(2000).collect();
+        if message.attempts >= self.max_attempts {
+            if self
+                .repository
+                .dead_letter(
+                    &self.consumer_name,
+                    message.event_id,
+                    token,
+                    &diagnostic,
+                )
+                .await
+                .map_err(InboxWorkerError::Repository)?
+            {
+                report.dead_lettered += 1;
+                tracing::error!(
+                    event_id = %message.event_id,
+                    attempts = message.attempts,
+                    "inbox event moved to dead-letter state"
+                );
+            } else {
+                report.lease_lost += 1;
+                tracing::warn!(event_id = %message.event_id, "inbox lease expired before dead-lettering");
+            }
+            return Ok(());
+        }
+
+        let delay = inbox_retry_delay_seconds(message.attempts);
         if self
             .repository
             .retry(
