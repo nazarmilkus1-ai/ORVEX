@@ -1121,6 +1121,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cookie_auth_requires_an_exact_allowed_origin() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            ORIGIN,
+            "https://dashboard.example.com".parse().expect("test origin should be valid"),
+        );
+        let allowed = vec!["https://dashboard.example.com".to_owned()];
+        assert!(is_allowed_origin(&headers, &allowed));
+        assert!(!is_allowed_origin(
+            &headers,
+            &["https://attacker.example.com".to_owned()]
+        ));
+        assert!(!is_allowed_origin(&HeaderMap::new(), &allowed));
+    }
+
+    #[test]
+    fn refresh_cookie_is_http_only_secure_and_host_scoped() {
+        let response = attach_refresh_cookie(
+            StatusCode::OK.into_response(),
+            Some("0123456789abcdef0123456789abcdef"),
+        );
+        let cookie = response
+            .headers()
+            .get(SET_COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .expect("refresh cookie should be present");
+        assert!(cookie.contains("HttpOnly"));
+        assert!(cookie.contains("Secure"));
+        assert!(cookie.contains("SameSite=Lax"));
+        assert!(cookie.contains("Path=/"));
+        assert!(cookie.starts_with("__Host-orvex_refresh="));
+    }
+
+    #[test]
     fn account_selection_response_exposes_only_account_choices() {
         let response = AccountSelectionResponse {
             status: "account_selection_required",
@@ -1441,6 +1475,7 @@ mod tests {
             b"orvex-test-secret-long-enough-for-hmac",
             "orvex-test",
             "orvex-dashboard",
+            vec!["https://dashboard.example.com".to_owned()],
         );
         let response = confirm_password_reset(
             State(state.clone()),
