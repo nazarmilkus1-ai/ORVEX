@@ -434,7 +434,7 @@ export default function App() {
   useEffect(() => {
     if (!shouldRestoreSession) return;
     let active = true;
-    apiRequest<TokenResponse>("/refresh")
+    refreshSession()
       .then((result) => {
         if (active) setSession({ ...result, expiresAt: Date.now() + result.expires_in * 1000 });
       })
