@@ -83,14 +83,27 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     Some(token)
 }
 
-fn unauthorized() -> Response {
-    (
+pub fn unauthorized() -> Response {
+    error_response(
         StatusCode::UNAUTHORIZED,
+        "unauthorized",
+        "A valid bearer token is required",
+    )
+}
+
+pub fn forbidden() -> Response {
+    error_response(
+        StatusCode::FORBIDDEN,
+        "forbidden",
+        "The token does not grant this permission",
+    )
+}
+
+fn error_response(status: StatusCode, code: &'static str, message: &'static str) -> Response {
+    (
+        status,
         Json(ErrorEnvelope {
-            error: ErrorBody {
-                code: "unauthorized",
-                message: "A valid bearer token is required",
-            },
+            error: ErrorBody { code, message },
         }),
     )
         .into_response()
