@@ -206,3 +206,19 @@ Current stable codes include `invalid_input`, `invalid_or_expired_token`, `unaut
 Every API error uses the JSON envelope `{ "error": { "code": "...", "message": "..." } }`. The `code` is a stable machine-readable identifier. Clients should select localized text by code and use `message` only as a fallback for codes they do not recognize. The response object contains no additional error fields. Error messages must remain safe for clients and must not expose credentials, tokens, SQL details, or internal diagnostics.
 
 The Rust test suite checks the envelope shape, non-empty safe message, stable code, and HTTP status mapping for the public error constructors.
+
+
+## Paper server pairing and Agent Protocol v1
+
+- `POST /api/v1/servers` creates a server in the authenticated account and returns a one-time pairing token. Requires `servers.manage`.
+- Pairing tokens expire after 10 minutes, are single-use, and are stored only as SHA-256 hashes.
+- `POST /api/v1/agent/pair` exchanges a valid pairing token for a server-specific credential. The credential is returned once; only its SHA-256 hash is stored. A successful re-pair revokes the previous active credential.
+- `GET /api/v1/servers` lists servers in the current account and their connection metadata. Requires `servers.read`.
+- `POST /api/v1/servers/{server_id}/pairing-token` rotates the pending pairing token for a server. Requires `servers.manage`.
+- `DELETE /api/v1/servers/{server_id}/agent-credential` revokes the active server credential and disconnects its current connection. Requires `servers.manage`.
+- `GET /api/v1/agent/connect` upgrades to an outbound TLS WebSocket connection authenticated by the server credential in the Authorization header. Credentials must never be placed in URL query parameters.
+- Protocol v1 requires a `hello` envelope before heartbeat or status messages. Heartbeats are expected at least every 45 seconds. The server status snapshot is validated and stored as current state.
+- Each connection has a fencing ID. A newer connection replaces the previous one, and old sockets cannot update the server state after replacement.
+- Agent messages are limited to 64 KiB. Unknown message types, invalid payloads, and protocol mismatches close the connection.
+- The server list reports a connection as `stale` when the last heartbeat is older than 45 seconds. A disconnected socket is marked `offline`.
+- The first protocol slice supports `hello`, `heartbeat`, `server.status`, `welcome`, `heartbeat.ack`, and `server.status.ack`. Remote command execution is a later protocol stage.

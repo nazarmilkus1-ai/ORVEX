@@ -1,0 +1,950 @@
+use axum::{
+    Json, Router,
+    extract::{
+        Path, State,
+        ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
+    },
+    http::{HeaderMap, StatusCode, header::AUTHORIZATION},
+    response::{IntoResponse, Response},
+    routing::{delete, get, post},
+};
+use chrono::{DateTime, Utc};
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{FromRow, PgPool, types::Json as SqlJson};
+use std::{borrow::Cow, time::Duration};
+use uuid::Uuid;
+
+use crate::{auth::{self, AuthClaims}, error::ApiError};
+
+const PROTOCOL_VERSION: u16 = 1;
+const PAIRING_TOKEN_TTL_MINUTES: i64 = 10;
+const HEARTBEAT_TIMEOUT_SECONDS: u64 = 45;
+const MAX_AGENT_MESSAGE_BYTES: usize = 64 * 1024;
+
+#[derive(Clone)]
+pub struct AgentState {
+    pool: PgPool,
+}
+
+impl AgentState {
+    #[must_use]
+    pub const fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+pub fn public_routes() -> Router<AgentState> {
+    Router::new()
+        .route("/api/v1/agent/pair", post(pair_agent))
+        .route("/api/v1/agent/connect", get(connect_agent))
+}
+
+pub fn protected_routes() -> Router<AgentState> {
+    Router::new()
+        .route("/api/v1/servers", get(list_servers).post(create_server))
+        .route(
+            "/api/v1/servers/{server_id}/pairing-token",
+            post(regenerate_pairing_token),
+        )
+        .route(
+            "/api/v1/servers/{server_id}/agent-credential",
+            delete(disconnect_agent),
+        )
+}
+
+#[derive(Deserialize)]
+struct CreateServerRequest {
+    name: String,
+}
+
+#[derive(Serialize)]
+struct CreateServerResponse {
+    id: Uuid,
+    name: String,
+    connection_state: &'static str,
+    pairing_token: String,
+    pairing_expires_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+struct PairingTokenResponse {
+    pairing_token: String,
+    expires_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+struct PairRequest {
+    pairing_token: String,
+}
+
+#[derive(Serialize)]
+struct PairResponse {
+    server_id: Uuid,
+    credential: String,
+    protocol_version: u16,
+}
+
+#[derive(Serialize, FromRow)]
+struct ServerListItem {
+    id: Uuid,
+    name: String,
+    connection_state: String,
+    created_at: DateTime<Utc>,
+    last_seen_at: Option<DateTime<Utc>>,
+    agent_version: Option<String>,
+    paper_version: Option<String>,
+    minecraft_version: Option<String>,
+    java_version: Option<String>,
+    protocol_version: Option<i32>,
+    capabilities: Option<SqlJson<Value>>,
+    current_status: Option<SqlJson<Value>>,
+}
+
+fn has_permission(claims: &AuthClaims, permission: &str) -> bool {
+    claims.has_permission(permission)
+}
+
+fn actor_id(claims: &AuthClaims) -> Result<Uuid, Response> {
+    Uuid::parse_str(&claims.sub).map_err(|_| auth::unauthorized())
+}
+
+fn valid_server_name(name: &str) -> Option<String> {
+    let normalized = name.trim();
+    if normalized.is_empty()
+        || normalized.chars().count() > 64
+        || normalized.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(normalized.to_owned())
+}
+
+fn new_secret() -> String {
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+
+fn hash_secret(secret: &str) -> Vec<u8> {
+    Sha256::digest(secret.as_bytes()).to_vec()
+}
+
+async fn create_pairing_token(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    server_id: Uuid,
+    created_by: Uuid,
+) -> Result<(String, DateTime<Utc>), sqlx::Error> {
+    sqlx::query(
+        "UPDATE server_pairing_tokens
+         SET consumed_at = NOW()
+         WHERE server_id = $1 AND consumed_at IS NULL",
+    )
+    .bind(server_id)
+    .execute(&mut **transaction)
+    .await?;
+
+    let token = new_secret();
+    let expires_at = Utc::now() + chrono::Duration::minutes(PAIRING_TOKEN_TTL_MINUTES);
+    sqlx::query(
+        "INSERT INTO server_pairing_tokens
+         (id, account_id, server_id, token_hash, created_by, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(server_id)
+    .bind(hash_secret(&token))
+    .bind(created_by)
+    .bind(expires_at)
+    .execute(&mut **transaction)
+    .await?;
+
+    Ok((token, expires_at))
+}
+
+#[allow(clippy::too_many_lines)]
+async fn create_server(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Json(request): Json<CreateServerRequest>,
+) -> Response {
+    if !has_permission(&claims, "servers.manage") {
+        return auth::forbidden();
+    }
+    let Ok(user_id) = actor_id(&claims) else {
+        return auth::unauthorized();
+    };
+    let Some(name) = valid_server_name(&request.name) else {
+        return ApiError::invalid_input().into_response();
+    };
+
+    let server_id = Uuid::new_v4();
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "server creation transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    if let Err(error) = sqlx::query(
+        "INSERT INTO servers (id, account_id, name, connection_state)
+         VALUES ($1, $2, $3, 'offline')",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .bind(&name)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "server record could not be created");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    let (pairing_token, pairing_expires_at) =
+        match create_pairing_token(&mut transaction, claims.account_id, server_id, user_id).await {
+            Ok(result) => result,
+            Err(error) => {
+                tracing::error!(error = %error, "server pairing token could not be created");
+                return ApiError::service_unavailable().into_response();
+            }
+        };
+
+    if let Err(error) = sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, $3, 'server.created', 'server', $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(claims.account_id)
+    .bind(user_id)
+    .bind(server_id)
+    .bind(json!({"name": name}))
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "server creation audit event could not be written");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "server creation transaction could not commit");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    (
+        StatusCode::CREATED,
+        Json(CreateServerResponse {
+            id: server_id,
+            name,
+            connection_state: "offline",
+            pairing_token,
+            pairing_expires_at,
+        }),
+    )
+        .into_response()
+}
+
+async fn list_servers(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+) -> Response {
+    if !has_permission(&claims, "servers.read") {
+        return auth::forbidden();
+    }
+
+    let servers = sqlx::query_as::<_, ServerListItem>(
+        "SELECT s.id, s.name,
+                CASE
+                    WHEN s.connection_state = 'online'
+                     AND s.last_seen_at < NOW() - INTERVAL '45 seconds'
+                    THEN 'stale'
+                    ELSE s.connection_state
+                END AS connection_state,
+                s.created_at, s.last_seen_at, s.agent_version, s.paper_version,
+                s.minecraft_version, s.java_version, s.protocol_version,
+                a.capabilities, a.current_status
+         FROM servers s
+         LEFT JOIN server_agent_state a ON a.server_id = s.id
+         WHERE s.account_id = $1
+         ORDER BY s.created_at DESC, s.id DESC",
+    )
+    .bind(claims.account_id)
+    .fetch_all(&state.pool)
+    .await;
+
+    match servers {
+        Ok(servers) => Json(servers).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "account servers could not be loaded");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn regenerate_pairing_token(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Path(server_id): Path<Uuid>,
+) -> Response {
+    if !has_permission(&claims, "servers.manage") {
+        return auth::forbidden();
+    }
+    let Ok(user_id) = actor_id(&claims) else {
+        return auth::unauthorized();
+    };
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "pairing token transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    let exists = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM servers WHERE id = $1 AND account_id = $2)",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .fetch_one(&mut *transaction)
+    .await;
+    match exists {
+        Ok(true) => {}
+        Ok(false) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "server ownership could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let (pairing_token, expires_at) =
+        match create_pairing_token(&mut transaction, claims.account_id, server_id, user_id).await {
+            Ok(result) => result,
+            Err(error) => {
+                tracing::error!(error = %error, "pairing token could not be generated");
+                return ApiError::service_unavailable().into_response();
+            }
+        };
+
+    if let Err(error) = sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, $3, 'server.pairing_token_created', 'server', $4, '{}'::jsonb)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(claims.account_id)
+    .bind(user_id)
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "pairing token audit event could not be written");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "pairing token transaction could not commit");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    Json(PairingTokenResponse {
+        pairing_token,
+        expires_at,
+    })
+    .into_response()
+}
+
+async fn disconnect_agent(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Path(server_id): Path<Uuid>,
+) -> Response {
+    if !has_permission(&claims, "servers.manage") {
+        return auth::forbidden();
+    }
+    let Ok(user_id) = actor_id(&claims) else {
+        return auth::unauthorized();
+    };
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "agent disconnect transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    let result = sqlx::query(
+        "UPDATE server_agent_credentials c
+         SET revoked_at = NOW()
+         FROM servers s
+         WHERE c.server_id = s.id AND s.id = $1 AND s.account_id = $2
+           AND c.revoked_at IS NULL",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .execute(&mut *transaction)
+    .await;
+    if let Err(error) = result {
+        tracing::error!(error = %error, "agent credentials could not be revoked");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    let server = sqlx::query(
+        "UPDATE servers SET connection_state = 'offline', agent_connection_id = NULL
+         WHERE id = $1 AND account_id = $2",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .execute(&mut *transaction)
+    .await;
+    match server {
+        Ok(result) if result.rows_affected() == 1 => {}
+        Ok(_) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "server connection state could not be updated");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    if let Err(error) = sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, $3, 'server.agent_disconnected', 'server', $4, '{}'::jsonb)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(claims.account_id)
+    .bind(user_id)
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "agent disconnect audit event could not be written");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "agent disconnect transaction could not commit");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[allow(clippy::too_many_lines)]
+async fn pair_agent(
+    State(state): State<AgentState>,
+    Json(request): Json<PairRequest>,
+) -> Response {
+    if request.pairing_token.len() != 64
+        || !request.pairing_token.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return ApiError::invalid_or_expired_token().into_response();
+    }
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "agent pairing transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    let pairing = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
+        "SELECT id, account_id, server_id
+         FROM server_pairing_tokens
+         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()
+         FOR UPDATE",
+    )
+    .bind(hash_secret(&request.pairing_token))
+    .fetch_optional(&mut *transaction)
+    .await;
+
+    let Some((pairing_id, _account_id, server_id)) = (match pairing {
+        Ok(pairing) => pairing,
+        Err(error) => {
+            tracing::error!(error = %error, "agent pairing token lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }) else {
+        return ApiError::invalid_or_expired_token().into_response();
+    };
+
+    if let Err(error) = sqlx::query(
+        "UPDATE server_pairing_tokens SET consumed_at = NOW()
+         WHERE id = $1 AND consumed_at IS NULL",
+    )
+    .bind(pairing_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "agent pairing token could not be consumed");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    if let Err(error) = sqlx::query(
+        "UPDATE server_agent_credentials SET revoked_at = NOW()
+         WHERE server_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "previous agent credentials could not be revoked");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    let credential = new_secret();
+    if let Err(error) = sqlx::query(
+        "INSERT INTO server_agent_credentials (id, server_id, token_hash)
+         VALUES ($1, $2, $3)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(server_id)
+    .bind(hash_secret(&credential))
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "agent credential could not be created");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    if let Err(error) = sqlx::query(
+        "UPDATE servers SET connection_state = 'offline', agent_connection_id = NULL
+         WHERE id = $1",
+    )
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "server connection state could not be reset");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "agent pairing transaction could not commit");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    Json(PairResponse {
+        server_id,
+        credential,
+        protocol_version: PROTOCOL_VERSION,
+    })
+    .into_response()
+}
+
+fn bearer_credential(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
+    let credential = value.strip_prefix("Bearer ")?;
+    if credential.len() != 64
+        || !credential.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    Some(credential)
+}
+
+async fn connect_agent(
+    State(state): State<AgentState>,
+    headers: HeaderMap,
+    websocket: WebSocketUpgrade,
+) -> Response {
+    let Some(credential) = bearer_credential(&headers) else {
+        return auth::unauthorized();
+    };
+
+    let server_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT server_id FROM server_agent_credentials
+         WHERE token_hash = $1 AND revoked_at IS NULL",
+    )
+    .bind(hash_secret(credential))
+    .fetch_optional(&state.pool)
+    .await;
+
+    let Ok(Some(server_id)) = server_id else {
+        return auth::unauthorized();
+    };
+
+    let connection_id = Uuid::new_v4();
+    let activated = sqlx::query(
+        "UPDATE servers SET connection_state = 'reconnecting',
+             agent_connection_id = $2, last_seen_at = NOW()
+         WHERE id = $1
+           AND EXISTS (
+               SELECT 1 FROM server_agent_credentials
+               WHERE server_id = $1 AND token_hash = $3 AND revoked_at IS NULL
+           )",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .bind(hash_secret(credential))
+    .execute(&state.pool)
+    .await;
+
+    match activated {
+        Ok(result) if result.rows_affected() == 1 => {}
+        Ok(_) => return auth::unauthorized(),
+        Err(error) => {
+            tracing::error!(error = %error, "agent connection could not be activated");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    websocket
+        .max_message_size(MAX_AGENT_MESSAGE_BYTES)
+        .max_frame_size(MAX_AGENT_MESSAGE_BYTES)
+        .on_upgrade(move |socket| agent_socket(socket, state, server_id, connection_id))
+}
+
+#[derive(Deserialize)]
+struct AgentEnvelope {
+    protocol_version: u16,
+    message_id: Uuid,
+    message_type: String,
+    payload: Value,
+}
+
+#[derive(Serialize)]
+struct AgentOutbound<'a> {
+    protocol_version: u16,
+    message_id: Uuid,
+    message_type: &'a str,
+    correlation_id: Option<Uuid>,
+    payload: Value,
+}
+
+#[derive(Deserialize)]
+struct AgentHello {
+    plugin_version: String,
+    paper_version: String,
+    minecraft_version: String,
+    java_version: String,
+    capabilities: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct ServerStatus {
+    online_players: u32,
+    max_players: u32,
+    tps: Option<f64>,
+    mspt: Option<f64>,
+    memory_used_bytes: Option<u64>,
+    memory_max_bytes: Option<u64>,
+    uptime_seconds: Option<u64>,
+}
+
+fn valid_hello(hello: &AgentHello) -> bool {
+    !hello.plugin_version.trim().is_empty()
+        && hello.plugin_version.len() <= 64
+        && !hello.paper_version.trim().is_empty()
+        && hello.paper_version.len() <= 128
+        && !hello.minecraft_version.trim().is_empty()
+        && hello.minecraft_version.len() <= 64
+        && !hello.java_version.trim().is_empty()
+        && hello.java_version.len() <= 64
+        && hello.capabilities.len() <= 32
+        && hello
+            .capabilities
+            .iter()
+            .all(|capability| !capability.trim().is_empty() && capability.len() <= 64)
+}
+
+fn valid_status(status: &ServerStatus) -> bool {
+    status.max_players <= 100_000
+        && status.online_players <= status.max_players
+        && status
+            .tps
+            .is_none_or(|value| value.is_finite() && (0.0..=20.0).contains(&value))
+        && status
+            .mspt
+            .is_none_or(|value| value.is_finite() && (0.0..=10_000.0).contains(&value))
+        && status
+            .memory_used_bytes
+            .zip(status.memory_max_bytes)
+            .is_none_or(|(used, maximum)| used <= maximum)
+}
+
+async fn mark_agent_seen(
+    state: &AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
+        "UPDATE servers SET connection_state = 'online', last_seen_at = NOW()
+         WHERE id = $1 AND agent_connection_id = $2
+           AND EXISTS (
+               SELECT 1 FROM server_agent_credentials
+               WHERE server_id = $1 AND revoked_at IS NULL
+           )",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .execute(&state.pool)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+async fn send_agent_message(
+    socket: &mut WebSocket,
+    message_type: &str,
+    correlation_id: Option<Uuid>,
+    payload: Value,
+) -> Result<(), axum::Error> {
+    let message = AgentOutbound {
+        protocol_version: PROTOCOL_VERSION,
+        message_id: Uuid::new_v4(),
+        message_type,
+        correlation_id,
+        payload,
+    };
+    let text = serde_json::to_string(&message).map_err(|error| {
+        axum::Error::new(std::io::Error::other(error.to_string()))
+    })?;
+    socket.send(Message::Text(text.into())).await
+}
+
+#[allow(clippy::too_many_lines)]
+async fn agent_socket(
+    mut socket: WebSocket,
+    state: AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+) {
+    let mut hello_received = false;
+
+    loop {
+        let incoming = tokio::time::timeout(
+            Duration::from_secs(HEARTBEAT_TIMEOUT_SECONDS),
+            socket.recv(),
+        )
+        .await;
+
+        let Some(message) = (match incoming {
+            Ok(message) => message,
+            Err(_) => {
+                tracing::warn!(server_id = %server_id, "agent heartbeat timed out");
+                if let Err(error) = sqlx::query(
+                    "UPDATE servers SET connection_state = 'stale'
+                     WHERE id = $1 AND agent_connection_id = $2",
+                )
+                .bind(server_id)
+                .bind(connection_id)
+                .execute(&state.pool)
+                .await
+                {
+                    tracing::warn!(error = %error, server_id = %server_id, "agent stale state could not be saved");
+                }
+                break;
+            }
+        }) else {
+            break;
+        };
+
+        match message {
+            Ok(Message::Text(text)) => {
+                if text.len() > MAX_AGENT_MESSAGE_BYTES {
+                    break;
+                }
+                let envelope = match serde_json::from_str::<AgentEnvelope>(&text) {
+                    Ok(envelope) if envelope.protocol_version == PROTOCOL_VERSION => envelope,
+                    _ => break,
+                };
+
+                if !hello_received {
+                    if envelope.message_type != "hello" {
+                        break;
+                    }
+                    let hello = match serde_json::from_value::<AgentHello>(envelope.payload) {
+                        Ok(hello) if valid_hello(&hello) => hello,
+                        _ => break,
+                    };
+                    let updated = sqlx::query(
+                        "UPDATE servers SET connection_state = 'online', last_seen_at = NOW(),
+                             agent_version = $3, paper_version = $4, minecraft_version = $5,
+                             java_version = $6, protocol_version = $7
+                         WHERE id = $1 AND agent_connection_id = $2
+                           AND EXISTS (
+                               SELECT 1 FROM server_agent_credentials
+                               WHERE server_id = $1 AND revoked_at IS NULL
+                           )",
+                    )
+                    .bind(server_id)
+                    .bind(connection_id)
+                    .bind(&hello.plugin_version)
+                    .bind(&hello.paper_version)
+                    .bind(&hello.minecraft_version)
+                    .bind(&hello.java_version)
+                    .bind(i32::from(PROTOCOL_VERSION))
+                    .execute(&state.pool)
+                    .await;
+                    if !matches!(updated, Ok(result) if result.rows_affected() == 1) {
+                        break;
+                    }
+                    if let Err(error) = sqlx::query(
+                        "INSERT INTO server_agent_state (server_id, capabilities)
+                         VALUES ($1, $2)
+                         ON CONFLICT (server_id) DO UPDATE
+                         SET capabilities = EXCLUDED.capabilities, updated_at = NOW()",
+                    )
+                    .bind(server_id)
+                    .bind(SqlJson(json!(hello.capabilities)))
+                    .execute(&state.pool)
+                    .await
+                    {
+                        tracing::error!(error = %error, server_id = %server_id, "agent capabilities could not be saved");
+                        break;
+                    }
+                    hello_received = true;
+                    if send_agent_message(
+                        &mut socket,
+                        "welcome",
+                        Some(envelope.message_id),
+                        json!({"server_id": server_id, "heartbeat_interval_seconds": 15}),
+                    )
+                    .await
+                    .is_err()
+                    {
+                        break;
+                    }
+                    tracing::info!(server_id = %server_id, "Paper agent connected");
+                    continue;
+                }
+
+                match envelope.message_type.as_str() {
+                    "heartbeat" => {
+                        match mark_agent_seen(&state, server_id, connection_id).await {
+                            Ok(true) => {}
+                            Ok(false) => break,
+                            Err(error) => {
+                                tracing::error!(error = %error, server_id = %server_id, "agent heartbeat update failed");
+                                break;
+                            }
+                        }
+                        if send_agent_message(
+                            &mut socket,
+                            "heartbeat.ack",
+                            Some(envelope.message_id),
+                            json!({}),
+                        )
+                        .await
+                        .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    "server.status" => {
+                        let status = match serde_json::from_value::<ServerStatus>(envelope.payload) {
+                            Ok(status) if valid_status(&status) => status,
+                            _ => break,
+                        };
+                        match mark_agent_seen(&state, server_id, connection_id).await {
+                            Ok(true) => {}
+                            Ok(false) => break,
+                            Err(error) => {
+                                tracing::error!(error = %error, server_id = %server_id, "agent status heartbeat failed");
+                                break;
+                            }
+                        }
+                        if let Err(error) = sqlx::query(
+                            "INSERT INTO server_agent_state (server_id, current_status)
+                             VALUES ($1, $2)
+                             ON CONFLICT (server_id) DO UPDATE
+                             SET current_status = EXCLUDED.current_status, updated_at = NOW()",
+                        )
+                        .bind(server_id)
+                        .bind(SqlJson(json!(status)))
+                        .execute(&state.pool)
+                        .await
+                        {
+                            tracing::error!(error = %error, server_id = %server_id, "agent status could not be saved");
+                            break;
+                        }
+                        if send_agent_message(
+                            &mut socket,
+                            "server.status.ack",
+                            Some(envelope.message_id),
+                            json!({}),
+                        )
+                        .await
+                        .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    _ => break,
+                }
+            }
+            Ok(Message::Ping(payload)) => {
+                if socket.send(Message::Pong(payload)).await.is_err() {
+                    break;
+                }
+            }
+            Ok(Message::Close(_)) | Err(_) => break,
+            Ok(Message::Binary(_)) | Ok(Message::Pong(_)) => {}
+        }
+    }
+
+    if let Err(error) = sqlx::query(
+        "UPDATE servers SET connection_state = 'offline', agent_connection_id = NULL
+         WHERE id = $1 AND agent_connection_id = $2",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .execute(&state.pool)
+    .await
+    {
+        tracing::warn!(error = %error, server_id = %server_id, "agent disconnect state could not be saved");
+    }
+    tracing::info!(server_id = %server_id, "Paper agent disconnected");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_agent_secrets_are_hex_and_only_hashes_are_persisted() {
+        let secret = new_secret();
+        assert_eq!(secret.len(), 64);
+        assert!(secret.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_eq!(hash_secret(&secret).len(), 32);
+        assert_ne!(hash_secret(&secret), secret.as_bytes());
+    }
+
+    #[test]
+    fn server_name_validation_trims_and_rejects_invalid_names() {
+        assert_eq!(valid_server_name("  Survival  ").as_deref(), Some("Survival"));
+        assert!(valid_server_name(" ").is_none());
+        assert!(valid_server_name("x".repeat(65).as_str()).is_none());
+        assert!(valid_server_name("server\nname").is_none());
+    }
+
+    #[test]
+    fn agent_status_validation_rejects_impossible_values() {
+        let valid = ServerStatus {
+            online_players: 5,
+            max_players: 20,
+            tps: Some(19.9),
+            mspt: Some(12.5),
+            memory_used_bytes: Some(100),
+            memory_max_bytes: Some(200),
+            uptime_seconds: Some(60),
+        };
+        assert!(valid_status(&valid));
+        let invalid = ServerStatus {
+            online_players: 21,
+            ..valid
+        };
+        assert!(!valid_status(&invalid));
+    }
+
+    #[test]
+    fn agent_protocol_is_versioned() {
+        assert_eq!(PROTOCOL_VERSION, 1);
+        assert_eq!(PAIRING_TOKEN_TTL_MINUTES, 10);
+    }
+}
