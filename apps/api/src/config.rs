@@ -109,19 +109,45 @@ where
 }
 
 fn valid_origin(origin: &str) -> bool {
-    if origin == "*" || origin.contains(['/', '?', '#', '@', ' '].as_slice()) {
-        return false;
-    }
-    if let Some(host) = origin.strip_prefix("https://") {
-        return !host.is_empty();
-    }
-    let Some(host) = origin.strip_prefix("http://") else {
+    let (host, is_https) = if let Some(host) = origin.strip_prefix("https://") {
+        (host, true)
+    } else if let Some(host) = origin.strip_prefix("http://") {
+        (host, false)
+    } else {
         return false;
     };
+
+    if host.is_empty()
+        || host
+            .chars()
+            .any(|character| matches!(character, '/' | '?' | '#' | '@' | ' '))
+    {
+        return false;
+    }
+    if is_https {
+        return true;
+    }
+
     host == "localhost"
         || host.starts_with("localhost:")
         || host == "127.0.0.1"
         || host.starts_with("127.0.0.1:")
         || host == "[::1]"
         || host.starts_with("[::1]:")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_origin;
+
+    #[test]
+    fn cors_origins_require_explicit_secure_origins() {
+        assert!(valid_origin("https://dashboard.example.com"));
+        assert!(valid_origin("http://localhost:5173"));
+        assert!(valid_origin("http://127.0.0.1:5173"));
+        assert!(!valid_origin("*"));
+        assert!(!valid_origin("https://dashboard.example.com/path"));
+        assert!(!valid_origin("http://example.com"));
+        assert!(!valid_origin("https://"));
+    }
 }
