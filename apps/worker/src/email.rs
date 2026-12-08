@@ -83,6 +83,45 @@ impl EventPublisher for SmtpEmailPublisher {
                     ),
                 )
             }
+            "identity.email_change_confirmation_requested" => {
+                let token = payload
+                    .get("change_token")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| PublishError::new("email change event is missing token"))?;
+                (
+                    "Confirm your new ORVEX email address",
+                    format!(
+                        "A request was made to change the email address on your ORVEX account. Confirm the new address by opening this one-time link:\\n\\n{}/auth/confirm-email-change?token={}\\n\\nThe link expires in 30 minutes. Your current email remains active until confirmation. If you did not request this change, ignore this message and review your account sessions.",
+                        self.public_base_url, token
+                    ),
+                )
+            }
+            "identity.email_change_requested_alert" => {
+                let new_email = payload
+                    .get("new_email")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| PublishError::new("email change alert is missing new address"))?;
+                (
+                    "Email change requested for your ORVEX account",
+                    format!(
+                        "A request was made to change your ORVEX account email address to {new_email}. The current address remains active until the new address is confirmed. If you did not make this request, change your password and review active sessions.\\n\\nOpen ORVEX: {}",
+                        self.public_base_url
+                    ),
+                )
+            }
+            "identity.email_changed_alert" => {
+                let new_email = payload
+                    .get("new_email")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| PublishError::new("email changed alert is missing new address"))?;
+                (
+                    "Your ORVEX account email was changed",
+                    format!(
+                        "The primary email address for your ORVEX account was changed to {new_email}. All refresh sessions were revoked. If you did not make this change, use account recovery and contact support.\\n\\nOpen ORVEX: {}",
+                        self.public_base_url
+                    ),
+                )
+            }
             "identity.new_browser_login_detected" => {
                 let account_name = payload
                     .get("account_name")
