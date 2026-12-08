@@ -380,12 +380,12 @@ async fn dead_letter_can_be_inspected_and_replayed_with_atomic_audit(pool: PgPoo
     assert_eq!(audit.1, "Reviewed and approved");
     assert_eq!(audit.2, 1);
 
-    assert!(
+    assert_eq!(
         repository
             .list_dead_letters("audit", 10, None)
             .await
-            .expect("replayed event is no longer dead-lettered")
-            .is_empty()
+            .expect("replayed event is no longer dead-lettered"),
+        Vec::new()
     );
 }
 
