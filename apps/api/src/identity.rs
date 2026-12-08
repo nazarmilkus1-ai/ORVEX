@@ -520,7 +520,10 @@ async fn refresh(
 
 async fn logout(State(state): State<IdentityState>, Json(input): Json<RefreshRequest>) -> Response {
     if input.refresh_token.len() != 32
-        || !input.refresh_token.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !input
+            .refresh_token
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
     {
         return StatusCode::NO_CONTENT.into_response();
     }
