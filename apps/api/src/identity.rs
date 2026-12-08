@@ -18,7 +18,10 @@ use jsonwebtoken::{EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool};
-use std::{net::{IpAddr, SocketAddr}, str::FromStr};
+use std::{
+    net::{IpAddr, SocketAddr},
+    str::FromStr,
+};
 use uuid::Uuid;
 
 use crate::{auth::AuthClaims, error::ApiError};
@@ -870,7 +873,9 @@ async fn login(
                 tracing::error!(error = %error, "unknown-user login attempt could not be recorded");
                 return ApiError::service_unavailable().into_response();
             }
-            if let Err(error) = record_failed_source_login(&state.pool, &state.rate_limit_key, client_ip).await {
+            if let Err(error) =
+                record_failed_source_login(&state.pool, &state.rate_limit_key, client_ip).await
+            {
                 tracing::error!(error = %error, "unknown-user source login attempt could not be recorded");
                 return ApiError::service_unavailable().into_response();
             }
@@ -897,7 +902,9 @@ async fn login(
             tracing::error!(error = %error, "failed login attempt could not be rate limited");
             return ApiError::service_unavailable().into_response();
         }
-        if let Err(error) = record_failed_source_login(&state.pool, &state.rate_limit_key, client_ip).await {
+        if let Err(error) =
+            record_failed_source_login(&state.pool, &state.rate_limit_key, client_ip).await
+        {
             tracing::error!(error = %error, "failed source login attempt could not be rate limited");
             return ApiError::service_unavailable().into_response();
         }
@@ -1374,6 +1381,7 @@ fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error>
 
 fn source_ip_hash(secret: &[u8], ip: IpAddr) -> Vec<u8> {
     let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("HMAC accepts keys of any length");
+    mac.update(b"orvex-login-source-v1:");
     mac.update(ip.to_string().as_bytes());
     mac.finalize().into_bytes().to_vec()
 }
@@ -1581,8 +1589,14 @@ mod tests {
     #[test]
     fn source_ip_hash_is_keyed_and_stable() {
         let ip = "203.0.113.9".parse().expect("test IP");
-        assert_eq!(source_ip_hash(b"secret-a", ip), source_ip_hash(b"secret-a", ip));
-        assert_ne!(source_ip_hash(b"secret-a", ip), source_ip_hash(b"secret-b", ip));
+        assert_eq!(
+            source_ip_hash(b"secret-a", ip),
+            source_ip_hash(b"secret-a", ip)
+        );
+        assert_ne!(
+            source_ip_hash(b"secret-a", ip),
+            source_ip_hash(b"secret-b", ip)
+        );
         assert_ne!(
             source_ip_hash(b"secret-a", ip),
             source_ip_hash(b"secret-a", "203.0.113.10".parse().expect("other IP"))
