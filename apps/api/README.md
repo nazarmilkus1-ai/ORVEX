@@ -11,8 +11,11 @@ Copy `.env.example` into the deployment environment and replace every placeholde
 - `ORVEX_DB_MAX_CONNECTIONS`: pool size, default 10.
 - `ORVEX_DB_ACQUIRE_TIMEOUT_SECONDS`: pool acquisition timeout, 1–120 seconds, default 5.
 - `ORVEX_LOG`: tracing filter, default `info`.
+- `ORVEX_CORS_ALLOWED_ORIGINS`: comma-separated explicit HTTPS origins allowed to call the API from a browser. HTTP is accepted only for localhost development origins. Wildcards and URL paths are rejected. Leave empty when the Dashboard is served through the same origin.
 
 Do not put real credentials in Git. Use deployment secrets. The API never logs the database URL or JWT key.
+
+For a separately hosted Dashboard, set `ORVEX_CORS_ALLOWED_ORIGINS` to its exact origin, for example `https://dashboard.example.com`. For local Vite development, use `http://localhost:5173`. The allowlist does not enable cookies or wildcard origins. The Dashboard sends bearer tokens in the Authorization header.
 
 ## Startup and health
 
