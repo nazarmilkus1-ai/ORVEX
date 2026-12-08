@@ -37,8 +37,10 @@ For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_
 - Registration submits display name, account name, email and password to the API.
 - Login receives access and refresh tokens from the API.
 - If the email has multiple active account memberships, the API returns the account choices only after password verification. The user selects an account, then the Dashboard repeats login with that account ID. The API verifies the password again before issuing a session.
-- Access and refresh tokens remain in JavaScript memory only. They are not written to localStorage, sessionStorage, cookies or IndexedDB.
-- The refresh token rotates when the access token is close to expiry while the Dashboard is open.
-- Reloading the page ends the in-memory browser session. The user signs in again.
-- Logout revokes the refresh token through the API.
-- A persistent production browser session requires a same-origin backend-for-frontend (BFF) or API cookie-session implementation using HttpOnly, Secure and SameSite cookies. This Dashboard does not persist bearer tokens in browser storage.
+- The access token remains in JavaScript memory only. It is not written to localStorage, sessionStorage or IndexedDB.
+- The refresh token is held in a host-only HttpOnly, Secure, SameSite=Lax cookie set by the API. JavaScript cannot read it.
+- The Dashboard restores the session after reload by calling the refresh endpoint with credentials enabled.
+- The API rotates the refresh cookie and the Dashboard renews the access token before expiry.
+- Logout revokes the server-side refresh session and clears the cookie.
+- Login, refresh and logout require an exact Origin match. Configure `ORVEX_CORS_ALLOWED_ORIGINS` with the Dashboard's full origin.
+- Dashboard and API should be on the same site, such as subdomains of one domain. For unrelated sites, use a same-origin reverse proxy or BFF.
