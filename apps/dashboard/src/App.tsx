@@ -700,9 +700,9 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
         {accountAudit.length === 0 ? <div className="field-hint">Змін ролей і дозволів ще немає.</div> : <div className="audit-list">
           {accountAudit.map((event) => <article className="audit-row" key={event.id}>
             <div className="audit-main">
-              <strong>{event.action === "role.created" ? "Створено роль" : event.action === "role.permissions_updated" ? "Оновлено дозволи ролі" : event.action}</strong>
+              <strong>{event.action === "role.created" ? "Створено роль" : event.action === "role.permissions_updated" ? "Оновлено дозволи ролі" : event.action === "member.role_assigned" ? "Призначено роль учаснику" : event.action === "member.role_removed" ? "Знято роль з учасника" : event.action}</strong>
               <span>{event.actor_display_name} · {event.target_type} {event.target_id ?? ""}</span>
-              <small>{typeof event.details.name === "string" ? event.details.name : Array.isArray(event.details.permissions) ? `Дозволів: ${event.details.permissions.length}` : JSON.stringify(event.details)}</small>
+              <small>{typeof event.details.name === "string" ? event.details.name : Array.isArray(event.details.permissions) ? `Дозволів: ${event.details.permissions.length}` : typeof event.details.user_id === "string" ? `ID учасника: ${event.details.user_id}` : JSON.stringify(event.details)}</small>
             </div>
             <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
           </article>)}
