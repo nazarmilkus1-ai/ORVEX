@@ -2413,8 +2413,8 @@ async fn list_member_audit_events(
          FROM account_member_audit_events e \
          JOIN users actor ON actor.id = e.actor_user_id \
          JOIN users target ON target.id = e.target_user_id \
-         WHERE e.account_id = $1 AND ($2::timestamptz IS NULL OR e.created_at < $2) \
-         ORDER BY e.created_at DESC, e.id DESC LIMIT $3",
+         WHERE e.account_id = $1 AND ($2::timestamptz IS NULL OR (e.created_at, e.id) < ($2, $3)) \
+         ORDER BY e.created_at DESC, e.id DESC LIMIT $4",
     )
     .bind(claims.account_id)
     .bind(query.before)
