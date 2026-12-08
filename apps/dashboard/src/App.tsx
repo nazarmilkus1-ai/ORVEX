@@ -696,8 +696,8 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       </section>}
 
       {canReadAudit && <section className="dashboard-section">
-        <div className="section-heading"><h3>Журнал ролей і дозволів</h3><span>{accountAudit.length} записів</span></div>
-        {accountAudit.length === 0 ? <div className="field-hint">Змін ролей і дозволів ще немає.</div> : <div className="audit-list">
+        <div className="section-heading"><h3>Журнал аудиту акаунта</h3><span>{accountAudit.length} записів</span></div>
+        {accountAudit.length === 0 ? <div className="field-hint">Подій безпеки та керування акаунтом ще немає.</div> : <div className="audit-list">
           {accountAudit.map((event) => <article className="audit-row" key={event.id}>
             <div className="audit-main">
               <strong>{event.action === "role.created" ? "Створено роль" : event.action === "role.permissions_updated" ? "Оновлено дозволи ролі" : event.action === "member.role_assigned" ? "Призначено роль учаснику" : event.action === "member.role_removed" ? "Знято роль з учасника" : event.action === "auth.login_succeeded" ? "Успішний вхід" : event.action === "auth.login_failed" ? "Невдала спроба входу" : event.action === "auth.session_rotated" ? "Оновлено сесію" : event.action === "auth.session_revoked" ? "Завершено сесію" : event.action === "auth.password_changed" ? "Змінено пароль" : event.action === "auth.password_reset" ? "Відновлено пароль" : event.action === "auth.email_verified" ? "Підтверджено email" : event.action}</strong>
