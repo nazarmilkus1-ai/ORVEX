@@ -136,6 +136,19 @@ Do not expose the HS256 secret to dashboard clients. Supply it only as a deploym
 Security-relevant identity actions are written to the account audit stream in the same PostgreSQL transaction as the session or credential change where applicable. Events include successful and failed password logins, new-browser sign-ins, refresh-session rotation and revocation, password changes and resets, and email verification. Failed attempts are associated only with known users and their active account memberships. Audit records contain action identifiers and session IDs, never passwords, access tokens, refresh tokens, verification tokens, reset tokens, or password hashes. Read events through `GET /api/v1/account/audit/events` with the `audit.read` permission.
 
 
+
+### Two-factor authentication
+
+- `GET /api/v1/account/2fa/status` returns whether the authenticated user has TOTP enabled.
+- `POST /api/v1/account/2fa/enroll` rechecks the current password, creates a pending authenticator secret, and returns its Base32 value plus an `otpauth://` URI. Pending setup expires after 15 minutes.
+- `POST /api/v1/account/2fa/confirm` verifies the first six-digit code, enables TOTP, and returns ten one-time recovery codes. Recovery codes are displayed only once.
+- `POST /api/v1/account/2fa/disable` requires the current password and a valid TOTP or unused recovery code.
+- Login uses RFC 6238 TOTP with the interoperable SHA-1, six-digit, 30-second profile. A valid time step is recorded and cannot be reused.
+- Authenticator secrets are encrypted at rest with AES-256-GCM. The 32-byte encryption key comes from `ORVEX_TOTP_ENCRYPTION_KEY` and is not stored in PostgreSQL. Preserve this key across restarts and backups. There is no key-rotation workflow yet.
+- Login challenge tokens are random, stored only as SHA-256 hashes, expire after five minutes, and allow at most five attempts each. Failed second-factor attempts also increment the existing email and source-IP login throttles.
+- Ten recovery codes are generated during enrollment. Only their SHA-256 hashes are stored, and each code is consumed once. Disabling 2FA removes all associated recovery codes.
+- Enabling, disabling, and successful second-factor login are written to the account audit stream.
+
 ### Active account sessions
 
 - `GET /api/v1/account/sessions` requires `sessions.read` and returns active, unexpired sessions for the authenticated user and selected account.
