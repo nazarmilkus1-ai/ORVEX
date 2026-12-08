@@ -1,10 +1,10 @@
 use axum::{
-    Json,
     extract::Request,
-    http::{HeaderMap, StatusCode, header::AUTHORIZATION},
+    http::{HeaderMap, header::AUTHORIZATION},
     middleware::Next,
-    response::{IntoResponse, Response},
+    response::Response,
 };
+use crate::error::ApiError;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -84,40 +84,11 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 }
 
 pub fn unauthorized() -> Response {
-    error_response(
-        StatusCode::UNAUTHORIZED,
-        "unauthorized",
-        "A valid bearer token is required",
-    )
+    ApiError::unauthorized().into_response()
 }
 
 pub fn forbidden() -> Response {
-    error_response(
-        StatusCode::FORBIDDEN,
-        "forbidden",
-        "The token does not grant this permission",
-    )
-}
-
-fn error_response(status: StatusCode, code: &'static str, message: &'static str) -> Response {
-    (
-        status,
-        Json(ErrorEnvelope {
-            error: ErrorBody { code, message },
-        }),
-    )
-        .into_response()
-}
-
-#[derive(Serialize)]
-struct ErrorEnvelope {
-    error: ErrorBody,
-}
-
-#[derive(Serialize)]
-struct ErrorBody {
-    code: &'static str,
-    message: &'static str,
+    ApiError::forbidden().into_response()
 }
 
 #[cfg(test)]
