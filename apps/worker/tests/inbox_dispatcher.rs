@@ -251,12 +251,14 @@ async fn dispatcher_stops_handling_after_lease_is_reclaimed(pool: PgPool) {
     assert_eq!(report.retried, 0);
 }
 
-
 #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
 async fn dispatcher_schedules_retry_when_handler_times_out(pool: PgPool) {
     let repository = PostgresInboxRepository::new(pool.clone());
     let event_id = accept_event(&repository, "test.event.v1").await;
-    let handler = Arc::new(TestConsumer::new(HandlerBehavior::Succeed));
+    let handler = Arc::new(TestConsumer::blocking(
+        Arc::new(Notify::new()),
+        Arc::new(Notify::new()),
+    ));
     let dispatcher = dispatcher(repository, handler.clone(), "timeout-worker", 30)
         .with_processing_timeout(std::time::Duration::from_millis(50))
         .expect("short processing timeout should be valid");
@@ -272,7 +274,14 @@ async fn dispatcher_schedules_retry_when_handler_times_out(pool: PgPool) {
     assert_eq!(report.lease_lost, 0);
     assert_eq!(handler.calls.load(Ordering::SeqCst), 0);
 
-    let row = sqlx::query_as::<_, (Option<String>, Option<String>, Option<chrono::DateTime<chrono::Utc>>)>(
+    let row = sqlx::query_as::<
+        _,
+        (
+            Option<String>,
+            Option<String>,
+            Option<chrono::DateTime<chrono::Utc>>,
+        ),
+    >(
         "SELECT locked_by, last_error, processed_at FROM inbox_events
          WHERE consumer_name = $1 AND event_id = $2",
     )
@@ -287,7 +296,10 @@ async fn dispatcher_schedules_retry_when_handler_times_out(pool: PgPool) {
         row.1.as_deref(),
         Some("event handling exceeded its configured timeout")
     );
-    assert!(row.2.is_none(), "timed out event must not be marked processed");
+    assert!(
+        row.2.is_none(),
+        "timed out event must not be marked processed"
+    );
 }
 
 #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
