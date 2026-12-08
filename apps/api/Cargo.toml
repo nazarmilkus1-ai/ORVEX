@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 argon2 = { version = "0.5", features = ["rand"] }
+aes-gcm = "0.10"
+base64 = "0.22"
 axum = "0.8"
 jsonwebtoken = "9"
 hmac = "0.12"
@@ -19,6 +21,7 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tower-http = { version = "0.6", features = ["cors"] }
+totp-rs = { version = "6", features = ["otpauth", "gen_secret", "zeroize"] }
 uuid = { version = "1", features = ["serde"] }
 
 [lints]
