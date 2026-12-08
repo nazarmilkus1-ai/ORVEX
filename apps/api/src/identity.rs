@@ -4206,3 +4206,39 @@ async fn remove_member(
     }
     StatusCode::NO_CONTENT.into_response()
 }
+
+
+#[cfg(test)]
+mod two_factor_crypto_tests {
+    use super::{build_totp, decrypt_totp_secret, encrypt_totp_secret, generate_recovery_codes};
+    use std::collections::HashSet;
+
+    #[test]
+    fn encrypted_totp_secret_round_trips_and_rejects_wrong_key() {
+        let key = [42_u8; 32];
+        let secret = b"test-totp-secret-material";
+        let (nonce, ciphertext) = encrypt_totp_secret(&key, secret).expect("encryption succeeds");
+        assert_eq!(
+            decrypt_totp_secret(&key, &nonce, &ciphertext).expect("decryption succeeds"),
+            secret
+        );
+        assert!(decrypt_totp_secret(&[7_u8; 32], &nonce, &ciphertext).is_err());
+    }
+
+    #[test]
+    fn totp_matches_rfc_6238_sha1_vector() {
+        let totp = build_totp(b"12345678901234567890", "test@example.com")
+            .expect("TOTP configuration is valid");
+        assert_eq!(totp.generate(59).to_string(), "287082");
+        assert!(totp.check("287082", 59).is_some());
+    }
+
+    #[test]
+    fn recovery_codes_are_unique_and_have_high_entropy() {
+        let codes = generate_recovery_codes();
+        let unique = codes.iter().collect::<HashSet<_>>();
+        assert_eq!(codes.len(), 10);
+        assert_eq!(unique.len(), 10);
+        assert!(codes.iter().all(|code| code.len() == 64));
+    }
+}
