@@ -1,5 +1,6 @@
 mod auth;
 mod config;
+mod error;
 
 use auth::{AuthClaims, AuthState, authenticate};
 use axum::{
@@ -11,6 +12,7 @@ use axum::{
     routing::get,
 };
 use config::AppConfig;
+use error::ApiError;
 use orvex_infrastructure_postgres::PostgresServerRepository;
 use serde::Serialize;
 use std::{error::Error, time::Instant};
@@ -60,6 +62,7 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .merge(protected_routes)
+        .fallback(|| async { ApiError::not_found().into_response() })
         .with_state(state.clone())
         .layer(middleware::from_fn(request_context));
 
@@ -98,14 +101,7 @@ async fn readiness(State(state): State<AppState>) -> Response {
             .into_response(),
         Err(error) => {
             tracing::warn!(error = %error, "database readiness check failed");
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(HealthResponse {
-                    status: "not_ready",
-                    database: "unavailable",
-                }),
-            )
-                .into_response()
+            ApiError::service_unavailable().into_response()
         }
     }
 }
