@@ -252,8 +252,8 @@ export function setActiveLocale(locale: Locale): void {
 }
 
 export function localizeApiError(code: string | undefined, fallback: string): string {
-  if (!code) return fallback;
-  return apiErrorTranslations[code]?.[activeLocale] ?? fallback;
+  if (!code || !Object.prototype.hasOwnProperty.call(apiErrorTranslations, code)) return fallback;
+  return apiErrorTranslations[code as ApiErrorCode][activeLocale] ?? fallback;
 }
 
 let activeLocale: Locale = "uk";
