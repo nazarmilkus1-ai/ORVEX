@@ -851,7 +851,9 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
 
     let row = match row {
         Ok(Some(row)) => row,
-        Ok(None) => return ApiError::unauthorized().into_response(),
+        Ok(None) => {
+            return attach_refresh_cookie(ApiError::unauthorized().into_response(), None);
+        },
         Err(error) => {
             tracing::error!(error = %error, "refresh identity lookup failed");
             return ApiError::service_unavailable().into_response();
