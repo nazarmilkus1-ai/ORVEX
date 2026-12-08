@@ -6,10 +6,13 @@ license.workspace = true
 
 [dependencies]
 axum = "0.8"
+jsonwebtoken = "9"
+orvex-infrastructure-postgres = { path = "../../crates/infrastructure-postgres" }
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1", features = ["serde"] }
 
 [lints]
 workspace = true
