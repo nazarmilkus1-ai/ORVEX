@@ -1,4 +1,10 @@
-use std::{env, error::Error, fmt, net::{IpAddr, SocketAddr}, time::Duration};
+use std::{
+    env,
+    error::Error,
+    fmt,
+    net::{IpAddr, SocketAddr},
+    time::Duration,
+};
 
 #[derive(Clone, Debug)]
 pub struct AppConfig {
