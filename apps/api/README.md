@@ -78,6 +78,9 @@ Do not expose tokens in logs or analytics. SMTP credentials belong only in deplo
 - `GET /api/v1/account/profile`: returns the authenticated user's ID, email, display name, email verification timestamp and account creation timestamp. Requires `account.read`.
 - `PUT /api/v1/account/profile`: updates the authenticated user's display name. Email changes are intentionally handled by a separate confirmation flow, not this endpoint.
 - `GET /api/v1/account/members`: lists members of the active account, their status, join date and assigned role names. Requires `users.read`.
+- `PUT /api/v1/account/members/{user_id}/status`: suspends or reactivates a member with a required reason. Requires `users.manage`. Suspension revokes refresh sessions for that account immediately. The protected Owner membership cannot be changed.
+- `DELETE /api/v1/account/members/{user_id}`: permanently removes a membership, with a required reason. Requires `users.manage`. Refresh sessions for that account are revoked. The protected Owner membership and the current actor cannot be removed.
+- Member suspension, reactivation and removal are recorded transactionally in `account_member_audit_events`. The audit event is retained even after membership deletion.
 - `GET /api/v1/account/invitations`: lists unexpired pending invitations. Requires `users.manage`.
 - `POST /api/v1/account/invitations`: creates a seven-day, single-use invitation for an email address. An optional custom `role_id` sets the initial role. Requires `users.manage`.
 - `DELETE /api/v1/account/invitations/{invitation_id}`: revokes a pending invitation. Requires `users.manage`.
@@ -104,7 +107,7 @@ The authorization middleware verifies JWT signature, expiry, issuer and audience
 
 ### Current scope and remaining work
 
-Implemented: local email/password registration, email verification and resend requests, password reset request and confirmation, authenticated password change, login, access-token issuance, refresh rotation and revocation, account creation, profile read/update, member directory, email invitations and acceptance, Owner role, custom roles, permission catalog, role assignment, and live database-backed authorization.
+Implemented: local email/password registration, email verification and resend requests, password reset request and confirmation, authenticated password change, login, access-token issuance, refresh rotation and revocation, account creation, profile read/update, member directory, member suspension/reactivation/removal with audit records, email invitations and acceptance, Owner role, custom roles, permission catalog, role assignment, and live database-backed authorization.
 
 Still required before calling Identity production-complete: configure and deploy the SMTP worker, account invitations and member management endpoints, active-session listing and revocation, login throttling and suspicious-login controls, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for security and role changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
 
