@@ -23,7 +23,7 @@ async function apiRequest<T = void>(path: string, body?: Record<string, string>,
     return (contentType.includes("application/json") ? await response.json() : undefined) as T;
   }
 
-  let message = "Запит не виконано. Спробуй ще раз.";\n  let errorCode: string | undefined;
+  let message = "Запит не виконано. Спробуй ще раз.";
   let errorCode: string | undefined;
   try {
     const payload: unknown = await response.json();
@@ -85,6 +85,7 @@ async function protectedRequest<T>(
     return (await response.json()) as T;
   }
   let message = "Запит не виконано. Спробуй ще раз.";
+  let errorCode: string | undefined;
   try {
     const payload: unknown = await response.json();
     if (typeof payload === "object" && payload !== null && "error" in payload &&
