@@ -34,6 +34,7 @@ SIGINT and SIGTERM trigger graceful HTTP shutdown and close the database pool.
 - `POST /api/v1/auth/resend-verification`: requests a replacement confirmation email. Responses do not reveal whether the address exists.
 - `POST /api/v1/auth/password-reset/request`: requests a password reset email. Responses do not reveal whether the address exists.
 - `POST /api/v1/auth/password-reset/confirm`: consumes a one-time reset token and changes the password.
+- `PUT /api/v1/account/password`: changes the authenticated user's password after verifying the current password. All refresh sessions for that user are revoked.
 - `POST /api/v1/auth/login`: accepts a verified email and password. An optional `account_id` selects the active account when the user belongs to more than one.
 - `POST /api/v1/auth/refresh`: rotates a refresh token. The previous token is revoked in the same transaction.
 - `POST /api/v1/auth/logout`: revokes the supplied refresh token.
@@ -64,7 +65,9 @@ Email requests are written to the PostgreSQL outbox in the same transaction as t
 
 Verification tokens expire after 24 hours. Password reset tokens expire after one hour. Both are single-use, stored only as SHA-256 hashes, and replaced outstanding tokens are invalidated. Password reset and authenticated password change revoke all refresh sessions for the user. Existing access JWTs remain valid until their 15-minute expiry.
 
-The API creates durable email events, but actual delivery requires the SMTP worker and deployment mail settings. Do not expose tokens in logs or analytics.
+The API creates durable email events. The runnable SMTP worker is `apps/worker`. Configure `ORVEX_DATABASE_URL`, `ORVEX_SMTP_RELAY`, `ORVEX_SMTP_PORT`, `ORVEX_SMTP_USERNAME`, `ORVEX_SMTP_PASSWORD`, `ORVEX_EMAIL_FROM`, and an HTTPS `ORVEX_PUBLIC_BASE_URL` using the worker's `.env.example`. Run the worker with `cargo run -p orvex-worker`. The worker leases outbox events, sends verification and reset emails over SMTP, retries failures with backoff, and acknowledges an event only after successful delivery. Unsupported event types are retried by this email-only worker, so route other outbox event types to their own consumer before running a shared worker against the full outbox.
+
+Do not expose tokens in logs or analytics. SMTP credentials belong only in deployment secrets.
 
 ### Account roles and permissions
 
@@ -87,6 +90,6 @@ The authorization middleware verifies JWT signature, expiry, issuer and audience
 
 Implemented: local email/password registration, email verification and resend requests, password reset request and confirmation, authenticated password change, login, access-token issuance, refresh rotation and revocation, account creation, account membership, Owner role, custom roles, permission catalog, role assignment, and live database-backed authorization.
 
-Still required before calling Identity production-complete: deploy and configure the SMTP outbox worker, account invitations and member management endpoints, active-session listing and revocation, login throttling and suspicious-login controls, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for security and role changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
+Still required before calling Identity production-complete: configure and deploy the SMTP worker, account invitations and member management endpoints, active-session listing and revocation, login throttling and suspicious-login controls, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for security and role changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
 
 Do not expose the HS256 secret to dashboard clients. Supply it only as a deployment secret. Never commit real credentials.
