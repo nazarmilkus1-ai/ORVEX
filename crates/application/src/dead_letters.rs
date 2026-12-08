@@ -270,7 +270,7 @@ mod tests {
     use super::*;
     use crate::{ServerRepository, RepositoryError};
     use async_trait::async_trait;
-    use orvex_domain::{ConnectionState, Server, ServerName};
+    use orvex_domain::{Server, ServerName};
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Default)]
@@ -351,8 +351,4 @@ mod tests {
         assert_ne!(DeadLetterPermission::View, DeadLetterPermission::Replay);
     }
 
-    #[test]
-    fn unused_connection_state_import_is_not_needed() {
-        let _ = ConnectionState::Offline;
-    }
 }
