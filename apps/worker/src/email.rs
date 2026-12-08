@@ -50,6 +50,7 @@ impl SmtpEmailPublisher {
 
 #[async_trait]
 impl EventPublisher for SmtpEmailPublisher {
+    #[allow(clippy::too_many_lines)]
     async fn publish(&self, event: &OutboxMessage) -> Result<(), PublishError> {
         let payload = &event.payload.0;
         let recipient = payload

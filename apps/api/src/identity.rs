@@ -617,6 +617,7 @@ async fn verify_email(
     StatusCode::NO_CONTENT.into_response()
 }
 
+#[allow(clippy::too_many_lines)]
 async fn request_email_change(
     State(state): State<IdentityState>,
     Extension(claims): Extension<AuthClaims>,
@@ -767,6 +768,7 @@ async fn request_email_change(
     email_request_accepted()
 }
 
+#[allow(clippy::too_many_lines)]
 async fn confirm_email_change(
     State(state): State<IdentityState>,
     Json(input): Json<ConfirmEmailChangeRequest>,

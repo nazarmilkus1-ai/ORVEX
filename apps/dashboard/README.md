@@ -101,3 +101,14 @@ The account audit section also displays security events: successful and failed s
 ## Dashboard localization
 
 The Dashboard supports Ukrainian (`uk`), English (`en`) and Russian (`ru`). The selected locale is stored in the user's PostgreSQL profile, applied immediately in the current interface, and restored after the profile loads. Text labels, form hints, status messages and supported accessibility attributes use the local translation catalog in `src/i18n.ts`. Unknown API error messages remain as returned by the API; known interface messages are localized.
+
+
+## Automated tests
+
+Run the Dashboard tests with:
+
+```bash
+npm test
+```
+
+The API error translation tests run on Node.js 22 using the built-in test runner. They cover every registered stable API error code in Ukrainian, English and Russian, plus unknown-code and missing-code fallback behavior.

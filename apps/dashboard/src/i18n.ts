@@ -209,7 +209,27 @@ const translations: Record<string, Record<Locale, string>> = {
 };
 
 
-const apiErrorTranslations: Record<string, Record<Locale, string>> = {
+export const API_ERROR_CODES = [
+  "invalid_input",
+  "invalid_or_expired_token",
+  "unauthorized",
+  "forbidden",
+  "not_found",
+  "service_unavailable",
+  "email_already_registered",
+  "two_factor_already_enabled",
+  "two_factor_enrollment_missing",
+  "two_factor_enrollment_attempts_exhausted",
+  "two_factor_state_changed",
+  "two_factor_not_enabled",
+  "already_a_member",
+  "role_name_taken",
+  "current_session"
+] as const;
+
+type ApiErrorCode = (typeof API_ERROR_CODES)[number];
+
+const apiErrorTranslations: Record<ApiErrorCode, Record<Locale, string>> = {
   invalid_input: { uk: "Перевір введені дані та спробуй ще раз.", en: "Check the submitted information and try again.", ru: "Проверь введённые данные и попробуй ещё раз." },
   invalid_or_expired_token: { uk: "Посилання або токен недійсні, прострочені чи вже використані.", en: "The link or token is invalid, expired, or already used.", ru: "Ссылка или токен недействительны, просрочены или уже использованы." },
   unauthorized: { uk: "Потрібно увійти до акаунта або повторно пройти автентифікацію.", en: "Sign in or authenticate again to continue.", ru: "Войди в аккаунт или пройди аутентификацию повторно." },
@@ -226,6 +246,10 @@ const apiErrorTranslations: Record<string, Record<Locale, string>> = {
   role_name_taken: { uk: "Роль із такою назвою вже існує.", en: "A role with this name already exists.", ru: "Роль с таким названием уже существует." },
   current_session: { uk: "Поточну сесію заверши через кнопку виходу.", en: "Use the sign-out action to end the current session.", ru: "Заверши текущий сеанс через кнопку выхода." }
 };
+
+export function setActiveLocale(locale: Locale): void {
+  activeLocale = locale;
+}
 
 export function localizeApiError(code: string | undefined, fallback: string): string {
   if (!code) return fallback;
@@ -289,7 +313,7 @@ function localizeNode(node: Node): void {
 }
 
 export function setDocumentLocale(locale: Locale): void {
-  activeLocale = locale;
+  setActiveLocale(locale);
   document.documentElement.lang = locale;
   localizeNode(document.body);
   if (!observer) {
