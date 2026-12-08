@@ -46,6 +46,9 @@ pub fn routes() -> Router<IdentityState> {
     Router::new()
         .route("/register", post(register))
         .route("/verify-email", post(verify_email))
+        .route("/resend-verification", post(resend_verification))
+        .route("/password-reset/request", post(request_password_reset))
+        .route("/password-reset/confirm", post(confirm_password_reset))
         .route("/login", post(login))
         .route("/refresh", post(refresh))
         .route("/logout", post(logout))
@@ -53,6 +56,7 @@ pub fn routes() -> Router<IdentityState> {
 
 pub fn protected_routes() -> Router<IdentityState> {
     Router::new()
+        .route("/api/v1/account/password", put(change_password))
         .route("/api/v1/account/roles", get(list_roles).post(create_role))
         .route("/api/v1/account/permissions", get(list_permissions))
         .route(
@@ -78,6 +82,26 @@ struct RegisterRequest {
 #[serde(deny_unknown_fields)]
 struct VerifyEmailRequest {
     token: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmailRequest {
+    email: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PasswordResetRequest {
+    token: String,
+    new_password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChangePasswordRequest {
+    current_password: String,
+    new_password: String,
 }
 
 #[derive(Deserialize)]
@@ -333,6 +357,340 @@ async fn verify_email(
     }
 
     StatusCode::NO_CONTENT.into_response()
+}
+
+async fn resend_verification(
+    State(state): State<IdentityState>,
+    Json(input): Json<EmailRequest>,
+) -> Response {
+    let email = input.email.trim().to_lowercase();
+    if !valid_email(&email) {
+        return ApiError::invalid_input().into_response();
+    }
+    match reserve_email_request(&state.pool, "email_verification", &email).await {
+        Ok(true) => {}
+        Ok(false) => return email_request_accepted(),
+        Err(error) => {
+            tracing::error!(error = %error, "email verification throttle failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "verification resend transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let user = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id, email FROM users WHERE email_normalized = $1 AND email_verified_at IS NULL FOR UPDATE",
+    )
+    .bind(&email)
+    .fetch_optional(&mut *transaction)
+    .await;
+    let Ok(Some((user_id, stored_email))) = user else {
+        if let Err(error) = transaction.commit().await {
+            tracing::error!(error = %error, "verification resend transaction commit failed");
+            return ApiError::service_unavailable().into_response();
+        }
+        return email_request_accepted();
+    };
+
+    let token = Uuid::new_v4().simple().to_string();
+    let result = async {
+        sqlx::query(
+            "UPDATE email_verification_tokens SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO email_verification_tokens (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(hash_token(&token))
+        .bind(Utc::now() + Duration::hours(EMAIL_VERIFICATION_HOURS))
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO outbox_events (id, aggregate_id, event_type, payload) VALUES ($1, $2, 'identity.email_verification_requested', $3)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(sqlx::types::Json(serde_json::json!({
+            "user_id": user_id,
+            "email": stored_email,
+            "verification_token": token,
+        })))
+        .execute(&mut *transaction)
+        .await?;
+        Ok::<(), sqlx::Error>(())
+    }
+    .await;
+    if let Err(error) = result {
+        tracing::error!(error = %error, "verification resend persistence failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "verification resend commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    email_request_accepted()
+}
+
+async fn request_password_reset(
+    State(state): State<IdentityState>,
+    Json(input): Json<EmailRequest>,
+) -> Response {
+    let email = input.email.trim().to_lowercase();
+    if !valid_email(&email) {
+        return ApiError::invalid_input().into_response();
+    }
+    match reserve_email_request(&state.pool, "password_reset", &email).await {
+        Ok(true) => {}
+        Ok(false) => return email_request_accepted(),
+        Err(error) => {
+            tracing::error!(error = %error, "password reset throttle failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "password reset request transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let user = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id, email FROM users WHERE email_normalized = $1 AND email_verified_at IS NOT NULL FOR UPDATE",
+    )
+    .bind(&email)
+    .fetch_optional(&mut *transaction)
+    .await;
+    let Ok(Some((user_id, stored_email))) = user else {
+        if let Err(error) = transaction.commit().await {
+            tracing::error!(error = %error, "password reset request transaction commit failed");
+            return ApiError::service_unavailable().into_response();
+        }
+        return email_request_accepted();
+    };
+
+    let token = Uuid::new_v4().simple().to_string();
+    let result = async {
+        sqlx::query(
+            "UPDATE password_reset_tokens SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(hash_token(&token))
+        .bind(Utc::now() + Duration::hours(1))
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO outbox_events (id, aggregate_id, event_type, payload) VALUES ($1, $2, 'identity.password_reset_requested', $3)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(sqlx::types::Json(serde_json::json!({
+            "user_id": user_id,
+            "email": stored_email,
+            "reset_token": token,
+        })))
+        .execute(&mut *transaction)
+        .await?;
+        Ok::<(), sqlx::Error>(())
+    }
+    .await;
+    if let Err(error) = result {
+        tracing::error!(error = %error, "password reset request persistence failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "password reset request commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    email_request_accepted()
+}
+
+async fn confirm_password_reset(
+    State(state): State<IdentityState>,
+    Json(input): Json<PasswordResetRequest>,
+) -> Response {
+    if !valid_one_time_token(&input.token) || !valid_password(&input.new_password) {
+        return ApiError::invalid_input().into_response();
+    }
+    let password_hash = match hash_password(&input.new_password) {
+        Ok(hash) => hash,
+        Err(error) => {
+            tracing::error!(error = %error, "password reset hashing failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "password reset transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let token = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT id, user_id FROM password_reset_tokens WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW() FOR UPDATE",
+    )
+    .bind(hash_token(&input.token))
+    .fetch_optional(&mut *transaction)
+    .await;
+    let Ok(Some((token_id, user_id))) = token else {
+        return ApiError::invalid_or_expired_token().into_response();
+    };
+    let result = async {
+        sqlx::query("UPDATE users SET password_hash = $1, password_changed_at = NOW(), updated_at = NOW() WHERE id = $2")
+            .bind(password_hash)
+            .bind(user_id)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("UPDATE password_reset_tokens SET consumed_at = NOW() WHERE id = $1")
+            .bind(token_id)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("UPDATE password_reset_tokens SET consumed_at = NOW() WHERE user_id = $1 AND consumed_at IS NULL")
+            .bind(user_id)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("UPDATE refresh_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL")
+            .bind(user_id)
+            .execute(&mut *transaction)
+            .await?;
+        Ok::<(), sqlx::Error>(())
+    }
+    .await;
+    if let Err(error) = result {
+        tracing::error!(error = %error, "password reset persistence failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "password reset commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn change_password(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Json(input): Json<ChangePasswordRequest>,
+) -> Response {
+    if !valid_password(&input.new_password) || input.current_password.is_empty() {
+        return ApiError::invalid_input().into_response();
+    }
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    let stored_hash = sqlx::query_scalar::<_, String>(
+        "SELECT password_hash FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await;
+    let stored_hash = match stored_hash {
+        Ok(Some(hash)) => hash,
+        Ok(None) => return ApiError::unauthorized().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "password change lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let parsed_hash = match PasswordHash::new(&stored_hash) {
+        Ok(hash) => hash,
+        Err(error) => {
+            tracing::error!(error = %error, "stored password hash is invalid");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if Argon2::default()
+        .verify_password(input.current_password.as_bytes(), &parsed_hash)
+        .is_err()
+    {
+        return ApiError::unauthorized().into_response();
+    }
+    let password_hash = match hash_password(&input.new_password) {
+        Ok(hash) => hash,
+        Err(error) => {
+            tracing::error!(error = %error, "password change hashing failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "password change transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let result = async {
+        sqlx::query("UPDATE users SET password_hash = $1, password_changed_at = NOW(), updated_at = NOW() WHERE id = $2")
+            .bind(password_hash)
+            .bind(user_id)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("UPDATE refresh_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL")
+            .bind(user_id)
+            .execute(&mut *transaction)
+            .await?;
+        Ok::<(), sqlx::Error>(())
+    }
+    .await;
+    if let Err(error) = result {
+        tracing::error!(error = %error, "password change persistence failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "password change commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+fn email_request_accepted() -> Response {
+    (
+        StatusCode::ACCEPTED,
+        Json(RegisterResponse {
+            status: "request_accepted",
+            message: "If the address is eligible, an email will be sent shortly",
+        }),
+    )
+        .into_response()
+}
+
+async fn reserve_email_request(
+    pool: &PgPool,
+    action: &str,
+    email: &str,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query_scalar::<_, bool>(
+        "INSERT INTO identity_email_request_limits (action, email_hash, window_started_at, request_count, last_requested_at) \
+         VALUES ($1, $2, NOW(), 1, NOW()) \
+         ON CONFLICT (action, email_hash) DO UPDATE SET \
+             window_started_at = CASE WHEN identity_email_request_limits.window_started_at <= NOW() - INTERVAL '1 day' THEN NOW() ELSE identity_email_request_limits.window_started_at END, \
+             request_count = CASE WHEN identity_email_request_limits.window_started_at <= NOW() - INTERVAL '1 day' THEN 1 ELSE identity_email_request_limits.request_count + 1 END, \
+             last_requested_at = NOW() \
+         WHERE identity_email_request_limits.last_requested_at <= NOW() - INTERVAL '60 seconds' \
+           AND (identity_email_request_limits.window_started_at <= NOW() - INTERVAL '1 day' OR identity_email_request_limits.request_count < 5) \
+         RETURNING TRUE",
+    )
+    .bind(action)
+    .bind(hash_token(email))
+    .fetch_optional(pool)
+    .await?;
+    Ok(result.unwrap_or(false))
 }
 
 async fn login(State(state): State<IdentityState>, Json(input): Json<LoginRequest>) -> Response {
@@ -633,6 +991,21 @@ fn create_access_token(
     Ok((token, ACCESS_TOKEN_SECONDS))
 }
 
+fn valid_one_time_token(token: &str) -> bool {
+    token.len() == 32 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn valid_password(password: &str) -> bool {
+    password.chars().count() >= 12 && password.len() <= 1024
+}
+
+fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error> {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map(|hash| hash.to_string())
+}
+
 fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
@@ -664,6 +1037,20 @@ mod tests {
         assert!(!valid_email("owner"));
         assert!(!valid_email("@example.com"));
         assert!(!valid_email("owner@example"));
+    }
+
+    #[test]
+    fn password_policy_requires_twelve_characters_and_caps_input() {
+        assert!(!valid_password("short"));
+        assert!(valid_password("a-long-unique-password"));
+        assert!(!valid_password(&"x".repeat(1025)));
+    }
+
+    #[test]
+    fn one_time_tokens_require_32_hexadecimal_characters() {
+        assert!(valid_one_time_token("0123456789abcdef0123456789abcdef"));
+        assert!(!valid_one_time_token("not-a-token"));
+        assert!(!valid_one_time_token("0123456789abcdef0123456789abcdeg"));
     }
 
     #[test]
