@@ -1662,6 +1662,7 @@ async fn two_factor_status(
     }
 }
 
+#[allow(clippy::too_many_lines)]
 async fn enroll_two_factor(
     State(state): State<IdentityState>,
     Extension(claims): Extension<AuthClaims>,
@@ -1769,6 +1770,7 @@ async fn enroll_two_factor(
     }
 }
 
+#[allow(clippy::too_many_lines)]
 async fn confirm_two_factor_enrollment(
     State(state): State<IdentityState>,
     Extension(claims): Extension<AuthClaims>,
@@ -1930,6 +1932,7 @@ async fn confirm_two_factor_enrollment(
     .into_response()
 }
 
+#[allow(clippy::too_many_lines)]
 async fn disable_two_factor(
     State(state): State<IdentityState>,
     Extension(claims): Extension<AuthClaims>,
@@ -2085,6 +2088,7 @@ async fn disable_two_factor(
     StatusCode::NO_CONTENT.into_response()
 }
 
+#[allow(clippy::too_many_lines)]
 async fn verify_two_factor_login(
     State(state): State<IdentityState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
