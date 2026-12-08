@@ -2379,6 +2379,7 @@ async fn remove_role(
 struct MemberAuditQuery {
     limit: Option<i64>,
     before: Option<chrono::DateTime<Utc>>,
+    before_id: Option<Uuid>,
 }
 
 #[derive(Serialize, FromRow)]
@@ -2402,7 +2403,7 @@ async fn list_member_audit_events(
         return ApiError::forbidden().into_response();
     }
     let limit = query.limit.unwrap_or(50);
-    if !(1..=100).contains(&limit) {
+    if !(1..=100).contains(&limit) || query.before.is_some() != query.before_id.is_some() {
         return ApiError::invalid_input().into_response();
     }
 
@@ -2417,6 +2418,7 @@ async fn list_member_audit_events(
     )
     .bind(claims.account_id)
     .bind(query.before)
+    .bind(query.before_id)
     .bind(limit)
     .fetch_all(&state.pool)
     .await;
