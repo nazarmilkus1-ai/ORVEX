@@ -1,4 +1,3 @@
-use url::Url;
 use std::{
     env,
     error::Error,
@@ -6,6 +5,7 @@ use std::{
     net::{IpAddr, SocketAddr},
     time::Duration,
 };
+use url::Url;
 
 #[derive(Clone, Debug)]
 pub struct SocialProviderConfig {
@@ -108,7 +108,8 @@ impl AppConfig {
             .collect::<Vec<_>>();
         if !social_providers.is_empty() && cors_allowed_origins.is_empty() {
             return Err(ConfigError(
-                "ORVEX_CORS_ALLOWED_ORIGINS must be configured when social sign-in is enabled".into(),
+                "ORVEX_CORS_ALLOWED_ORIGINS must be configured when social sign-in is enabled"
+                    .into(),
             ));
         }
         if cors_allowed_origins
@@ -136,7 +137,6 @@ impl AppConfig {
         })
     }
 }
-
 
 fn parse_social_provider(provider: &str) -> Result<Option<SocialProviderConfig>, ConfigError> {
     let prefix = format!("ORVEX_{}", provider.to_ascii_uppercase());
@@ -273,7 +273,8 @@ mod tests {
     #[test]
     fn social_redirect_uri_requires_exact_provider_callback_and_secure_origin() {
         use super::Url;
-        let url = Url::parse("https://api.example.com/api/v1/auth/oauth/google/callback").expect("URL");
+        let url =
+            Url::parse("https://api.example.com/api/v1/auth/oauth/google/callback").expect("URL");
         assert_eq!(url.path(), "/api/v1/auth/oauth/google/callback");
         assert_eq!(url.scheme(), "https");
     }
