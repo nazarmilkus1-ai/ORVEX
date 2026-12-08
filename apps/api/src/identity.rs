@@ -1,4 +1,7 @@
-use aes_gcm::{Aes256Gcm, Nonce, aead::{Aead, KeyInit}};
+use aes_gcm::{
+    Aes256Gcm, Nonce,
+    aead::{Aead, KeyInit},
+};
 use argon2::{
     Argon2,
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},
@@ -93,7 +96,10 @@ pub fn protected_routes() -> Router<IdentityState> {
         .route("/api/v1/account/password", put(change_password))
         .route("/api/v1/account/2fa/status", get(two_factor_status))
         .route("/api/v1/account/2fa/enroll", post(enroll_two_factor))
-        .route("/api/v1/account/2fa/confirm", post(confirm_two_factor_enrollment))
+        .route(
+            "/api/v1/account/2fa/confirm",
+            post(confirm_two_factor_enrollment),
+        )
         .route("/api/v1/account/2fa/disable", post(disable_two_factor))
         .route(
             "/api/v1/account/profile",
@@ -1000,11 +1006,7 @@ async fn login(
         }
     };
     if requires_two_factor {
-        let challenge_token = format!(
-            "{}{}",
-            Uuid::new_v4().simple(),
-            Uuid::new_v4().simple()
-        );
+        let challenge_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let inserted = sqlx::query(
             "INSERT INTO identity_2fa_challenges
              (id, token_hash, user_id, account_id, user_agent, expires_at)
@@ -1637,7 +1639,6 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
         .is_some_and(|code| code == "23505")
 }
 
-
 async fn two_factor_status(
     State(state): State<IdentityState>,
     Extension(claims): Extension<AuthClaims>,
@@ -1668,13 +1669,12 @@ async fn enroll_two_factor(
     let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
         return ApiError::unauthorized().into_response();
     };
-    let password_hash = match sqlx::query_scalar::<_, String>(
-        "SELECT password_hash FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_optional(&state.pool)
-    .await
-    {
+    let password_hash =
+        match sqlx::query_scalar::<_, String>("SELECT password_hash FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&state.pool)
+            .await
+        {
         Ok(Some(hash)) => hash,
         Ok(None) => return ApiError::unauthorized().into_response(),
         Err(error) => {
@@ -1689,7 +1689,10 @@ async fn enroll_two_factor(
             return ApiError::service_unavailable().into_response();
         }
     };
-    if Argon2::default().verify_password(input.password.as_bytes(), &parsed).is_err() {
+    if Argon2::default()
+        .verify_password(input.password.as_bytes(), &parsed)
+        .is_err()
+    {
         return ApiError::unauthorized().into_response();
     }
     let email = match sqlx::query_scalar::<_, String>("SELECT email FROM users WHERE id = $1")
@@ -1715,10 +1718,8 @@ async fn enroll_two_factor(
             return ApiError::service_unavailable().into_response();
         }
     };
-    let (nonce, ciphertext) = match encrypt_totp_secret(
-        &state.totp_encryption_key,
-        totp.secret().as_bytes(),
-    ) {
+    let (nonce, ciphertext) =
+        match encrypt_totp_secret(&state.totp_encryption_key, totp.secret().as_bytes()) {
         Ok(encrypted) => encrypted,
         Err(error) => {
             tracing::error!(error, "TOTP secret encryption failed");
@@ -1902,7 +1903,6 @@ async fn confirm_two_factor_enrollment(
     .into_response()
 }
 
-
 async fn disable_two_factor(
     State(state): State<IdentityState>,
     Extension(claims): Extension<AuthClaims>,
@@ -2009,12 +2009,11 @@ async fn disable_two_factor(
                 return ApiError::service_unavailable().into_response();
             }
         };
-        if let Err(error) = sqlx::query(
-            "UPDATE user_totp_recovery_codes SET used_at = NOW() WHERE id = $1",
-        )
-        .bind(recovery_id)
-        .execute(&mut *transaction)
-        .await
+        if let Err(error) =
+            sqlx::query("UPDATE user_totp_recovery_codes SET used_at = NOW() WHERE id = $1")
+                .bind(recovery_id)
+                .execute(&mut *transaction)
+                .await
         {
             tracing::error!(error = %error, "TOTP recovery code consumption failed");
             return ApiError::service_unavailable().into_response();
@@ -2263,10 +2262,7 @@ async fn verify_two_factor_login(
     issue_session(&state, row, user_agent).await
 }
 
-fn encrypt_totp_secret(
-    key: &[u8; 32],
-    secret: &[u8],
-) -> Result<(Vec<u8>, Vec<u8>), &'static str> {
+fn encrypt_totp_secret(key: &[u8; 32], secret: &[u8]) -> Result<(Vec<u8>, Vec<u8>), &'static str> {
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "invalid TOTP encryption key")?;
     let nonce = Uuid::new_v4();
     let nonce_bytes = &nonce.as_bytes()[..12];
@@ -4206,7 +4202,6 @@ async fn remove_member(
     }
     StatusCode::NO_CONTENT.into_response()
 }
-
 
 #[cfg(test)]
 mod two_factor_crypto_tests {
