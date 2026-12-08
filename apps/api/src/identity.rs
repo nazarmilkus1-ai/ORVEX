@@ -2544,6 +2544,7 @@ mod tests {
             "orvex-dashboard",
             vec!["https://dashboard.example.com".to_owned()],
             Vec::new(),
+            [7_u8; 32],
         );
         let mut origin_headers = HeaderMap::new();
         origin_headers.insert(
