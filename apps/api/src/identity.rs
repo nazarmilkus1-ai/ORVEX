@@ -5,7 +5,10 @@ use argon2::{
 use axum::{
     Json, Router,
     extract::{Extension, Path, State},
-    http::{HeaderMap, StatusCode, header::{COOKIE, ORIGIN, SET_COOKIE}},
+    http::{
+        HeaderMap, StatusCode,
+        header::{COOKIE, ORIGIN, SET_COOKIE},
+    },
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
@@ -853,7 +856,7 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
         Ok(Some(row)) => row,
         Ok(None) => {
             return attach_refresh_cookie(ApiError::unauthorized().into_response(), None);
-        },
+        }
         Err(error) => {
             tracing::error!(error = %error, "refresh identity lookup failed");
             return ApiError::service_unavailable().into_response();
@@ -1072,9 +1075,9 @@ fn attach_refresh_cookie(mut response: Response, token: Option<&str>) -> Respons
             "{REFRESH_COOKIE_NAME}={token}; Path=/; Max-Age={}; HttpOnly; Secure; SameSite=Lax",
             REFRESH_TOKEN_DAYS * 24 * 60 * 60
         ),
-        None => format!(
-            "{REFRESH_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
-        ),
+        None => {
+            format!("{REFRESH_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax")
+        }
     };
     if let Ok(value) = cookie.parse() {
         response.headers_mut().insert(SET_COOKIE, value);
@@ -1164,7 +1167,9 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             ORIGIN,
-            "https://dashboard.example.com".parse().expect("test origin should be valid"),
+            "https://dashboard.example.com"
+                .parse()
+                .expect("test origin should be valid"),
         );
         let allowed = vec!["https://dashboard.example.com".to_owned()];
         assert!(is_allowed_origin(&headers, &allowed));
@@ -1294,7 +1299,12 @@ mod tests {
             vec!["https://dashboard.example.com".to_owned()],
         );
         let mut origin_headers = HeaderMap::new();
-        origin_headers.insert(ORIGIN, "https://dashboard.example.com".parse().expect("test origin should be valid"));
+        origin_headers.insert(
+            ORIGIN,
+            "https://dashboard.example.com"
+                .parse()
+                .expect("test origin should be valid"),
+        );
         let selection = login(
             State(state.clone()),
             origin_headers.clone(),
