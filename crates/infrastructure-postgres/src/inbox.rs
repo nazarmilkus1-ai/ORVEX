@@ -413,3 +413,134 @@ impl PostgresInboxRepository {
         Ok(result.rows_affected() == 1)
     }
 }
+
+#[async_trait::async_trait]
+impl orvex_application::dead_letters::DeadLetterRepository for PostgresInboxRepository {
+    async fn list_for_server(
+        &self,
+        server_id: orvex_domain::ServerId,
+        consumer: &str,
+        limit: i64,
+        before: Option<orvex_application::dead_letters::DeadLetterCursor>,
+    ) -> Result<
+        Vec<orvex_application::dead_letters::DeadLetterRecord>,
+        orvex_application::dead_letters::DeadLetterRepositoryError,
+    > {
+        if consumer.trim().is_empty() || consumer.len() > 128 || !(1..=100).contains(&limit) {
+            return Err(orvex_application::dead_letters::DeadLetterRepositoryError::InvalidInput);
+        }
+
+        let (before_at, before_id) = match before {
+            Some(cursor) => (Some(cursor.dead_lettered_at), Some(cursor.event_id)),
+            None => (None, None),
+        };
+
+        let rows = sqlx::query_as::<_, DeadLetterSummary>(
+            "SELECT consumer_name, event_id, aggregate_id, event_type, received_at,
+                    attempts, dead_lettered_at, last_error
+             FROM inbox_events
+             WHERE aggregate_id = $1 AND consumer_name = $2
+               AND dead_lettered_at IS NOT NULL AND processed_at IS NULL
+               AND ($3::timestamptz IS NULL OR (dead_lettered_at, event_id) < ($3, $4))
+             ORDER BY dead_lettered_at DESC, event_id DESC
+             LIMIT $5",
+        )
+        .bind(server_id.0)
+        .bind(consumer)
+        .bind(before_at)
+        .bind(before_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable)?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| orvex_application::dead_letters::DeadLetterRecord {
+                consumer_name: row.consumer_name,
+                event_id: row.event_id,
+                aggregate_id: row.aggregate_id,
+                event_type: row.event_type,
+                received_at: row.received_at,
+                attempts: row.attempts,
+                dead_lettered_at: row.dead_lettered_at,
+                last_error: row.last_error,
+            })
+            .collect())
+    }
+
+    async fn replay_for_server(
+        &self,
+        server_id: orvex_domain::ServerId,
+        consumer: &str,
+        event_id: Uuid,
+        actor_id: Uuid,
+        reason: &str,
+    ) -> Result<bool, orvex_application::dead_letters::DeadLetterRepositoryError> {
+        if consumer.trim().is_empty()
+            || consumer.len() > 128
+            || event_id.is_nil()
+            || actor_id.is_nil()
+            || reason.trim().is_empty()
+            || reason.len() > 1_000
+        {
+            return Err(orvex_application::dead_letters::DeadLetterRepositoryError::InvalidInput);
+        }
+
+        let mut tx = self.pool.begin().await.map_err(|_| {
+            orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable
+        })?;
+
+        let previous_attempts = sqlx::query_scalar::<_, i32>(
+            "SELECT attempts FROM inbox_events
+             WHERE aggregate_id = $1 AND consumer_name = $2 AND event_id = $3
+               AND processed_at IS NULL AND dead_lettered_at IS NOT NULL
+             FOR UPDATE",
+        )
+        .bind(server_id.0)
+        .bind(consumer)
+        .bind(event_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable)?;
+
+        let Some(previous_attempts) = previous_attempts else {
+            tx.rollback().await.map_err(|_| {
+                orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable
+            })?;
+            return Ok(false);
+        };
+
+        sqlx::query(
+            "UPDATE inbox_events
+             SET dead_lettered_at = NULL, attempts = 0, available_at = NOW(), last_error = NULL
+             WHERE aggregate_id = $1 AND consumer_name = $2 AND event_id = $3
+               AND processed_at IS NULL AND dead_lettered_at IS NOT NULL",
+        )
+        .bind(server_id.0)
+        .bind(consumer)
+        .bind(event_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable)?;
+
+        sqlx::query(
+            "INSERT INTO inbox_dead_letter_replays
+                (consumer_name, event_id, actor_id, reason, previous_attempts)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(consumer)
+        .bind(event_id)
+        .bind(actor_id)
+        .bind(reason.trim())
+        .bind(previous_attempts)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable)?;
+
+        tx.commit().await.map_err(|_| {
+            orvex_application::dead_letters::DeadLetterRepositoryError::Unavailable
+        })?;
+        Ok(true)
+    }
+}
