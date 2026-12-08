@@ -4,10 +4,10 @@ use argon2::{
 };
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{Extension, Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{delete, get, post, put},
 };
 use chrono::{Duration, Utc};
 use jsonwebtoken::{EncodingKey, Header, encode};
@@ -49,6 +49,20 @@ pub fn routes() -> Router<IdentityState> {
         .route("/login", post(login))
         .route("/refresh", post(refresh))
         .route("/logout", post(logout))
+}
+
+pub fn protected_routes() -> Router<IdentityState> {
+    Router::new()
+        .route("/api/v1/account/roles", get(list_roles).post(create_role))
+        .route("/api/v1/account/permissions", get(list_permissions))
+        .route(
+            "/api/v1/account/roles/{role_id}/permissions",
+            put(update_role_permissions),
+        )
+        .route(
+            "/api/v1/account/members/{user_id}/roles/{role_id}",
+            put(assign_role).delete(remove_role),
+        )
 }
 
 #[derive(Deserialize)]
@@ -646,5 +660,283 @@ mod tests {
         assert_eq!(hash_token("test").len(), 32);
         assert_eq!(hash_token("test"), hash_token("test"));
         assert_ne!(hash_token("test"), hash_token("other"));
+    }
+}
+
+
+#[derive(Serialize)]
+struct RoleView {
+    id: Uuid,
+    name: String,
+    is_owner: bool,
+    permissions: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct PermissionView {
+    key: String,
+    description: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateRoleRequest {
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RolePermissionsRequest {
+    permissions: Vec<String>,
+}
+
+fn has_permission(claims: &AuthClaims, permission: &str) -> bool {
+    claims.has_permission(permission)
+}
+
+async fn list_roles(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+) -> Response {
+    if !has_permission(&claims, "roles.read") {
+        return ApiError::forbidden().into_response();
+    }
+    let result = sqlx::query_as::<_, (Uuid, String, bool, Vec<String>)>(
+        "SELECT r.id, r.name, r.is_owner, \
+         COALESCE(array_agg(rp.permission_key) FILTER (WHERE rp.permission_key IS NOT NULL), ARRAY[]::text[]) \
+         FROM roles r LEFT JOIN role_permissions rp ON rp.role_id = r.id \
+         WHERE r.account_id = $1 GROUP BY r.id ORDER BY r.is_owner DESC, lower(r.name)",
+    )
+    .bind(claims.account_id)
+    .fetch_all(&state.pool)
+    .await;
+
+    match result {
+        Ok(rows) => Json(
+            rows.into_iter()
+                .map(|(id, name, is_owner, permissions)| RoleView {
+                    id,
+                    name,
+                    is_owner,
+                    permissions,
+                })
+                .collect::<Vec<_>>(),
+        )
+        .into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "role listing failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn list_permissions(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+) -> Response {
+    if !has_permission(&claims, "roles.read") {
+        return ApiError::forbidden().into_response();
+    }
+    match sqlx::query_as::<_, (String, String)>(
+        "SELECT permission_key, description FROM permissions ORDER BY permission_key",
+    )
+    .fetch_all(&state.pool)
+    .await
+    {
+        Ok(rows) => Json(
+            rows.into_iter()
+                .map(|(key, description)| PermissionView { key, description })
+                .collect::<Vec<_>>(),
+        )
+        .into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "permission catalog lookup failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn create_role(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Json(input): Json<CreateRoleRequest>,
+) -> Response {
+    if !has_permission(&claims, "roles.manage") {
+        return ApiError::forbidden().into_response();
+    }
+    let name = input.name.trim();
+    if name.is_empty() || name.chars().count() > 64 || name.eq_ignore_ascii_case("owner") {
+        return ApiError::invalid_input().into_response();
+    }
+    let result = sqlx::query_as::<_, (Uuid, String, bool)>(
+        "INSERT INTO roles (id, account_id, name, is_owner) VALUES ($1, $2, $3, FALSE) \
+         RETURNING id, name, is_owner",
+    )
+    .bind(Uuid::new_v4())
+    .bind(claims.account_id)
+    .bind(name)
+    .fetch_one(&state.pool)
+    .await;
+
+    match result {
+        Ok((id, name, is_owner)) => Json(RoleView {
+            id,
+            name,
+            is_owner,
+            permissions: Vec::new(),
+        })
+        .into_response(),
+        Err(error) if is_unique_violation(&error) => {
+            ApiError::conflict("role_name_taken", "A role with this name already exists").into_response()
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "role creation failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn update_role_permissions(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Path(role_id): Path<Uuid>,
+    Json(input): Json<RolePermissionsRequest>,
+) -> Response {
+    if !has_permission(&claims, "roles.manage") {
+        return ApiError::forbidden().into_response();
+    }
+    if input.permissions.len() > 128 {
+        return ApiError::invalid_input().into_response();
+    }
+    let unique = input.permissions.iter().collect::<std::collections::HashSet<_>>();
+    if unique.len() != input.permissions.len() {
+        return ApiError::invalid_input().into_response();
+    }
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "role permission transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    let role = sqlx::query_as::<_, (bool,)>(
+        "SELECT is_owner FROM roles WHERE id = $1 AND account_id = $2 FOR UPDATE",
+    )
+    .bind(role_id)
+    .bind(claims.account_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+
+    match role {
+        Ok(Some((true,))) => return ApiError::forbidden().into_response(),
+        Ok(Some((false,))) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "role lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let known_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM permissions WHERE permission_key = ANY($1)",
+    )
+    .bind(&input.permissions)
+    .fetch_one(&mut *transaction)
+    .await;
+    if !matches!(known_count, Ok(count) if usize::try_from(count).ok() == Some(input.permissions.len())) {
+        return ApiError::invalid_input().into_response();
+    }
+
+    let result = async {
+        sqlx::query("DELETE FROM role_permissions WHERE role_id = $1")
+            .bind(role_id)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query(
+            "INSERT INTO role_permissions (role_id, permission_key) \
+             SELECT $1, permission_key FROM unnest($2::text[]) AS permission_key",
+        )
+        .bind(role_id)
+        .bind(&input.permissions)
+        .execute(&mut *transaction)
+        .await?;
+        Ok::<(), sqlx::Error>(())
+    }
+    .await;
+
+    if let Err(error) = result {
+        tracing::error!(error = %error, "role permission update failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "role permission transaction commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn assign_role(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Path((user_id, role_id)): Path<(Uuid, Uuid)>,
+) -> Response {
+    if !has_permission(&claims, "users.manage") && !has_permission(&claims, "roles.manage") {
+        return ApiError::forbidden().into_response();
+    }
+
+    let result = sqlx::query(
+        "INSERT INTO membership_roles (account_id, membership_id, role_id) \
+         SELECT m.account_id, m.id, r.id \
+         FROM account_memberships m JOIN roles r ON r.account_id = m.account_id \
+         WHERE m.account_id = $1 AND m.user_id = $2 AND m.status = 'active' \
+           AND r.id = $3 AND r.is_owner = FALSE \
+         ON CONFLICT (membership_id, role_id) DO NOTHING",
+    )
+    .bind(claims.account_id)
+    .bind(user_id)
+    .bind(role_id)
+    .execute(&state.pool)
+    .await;
+
+    match result {
+        Ok(result) if result.rows_affected() > 0 => StatusCode::NO_CONTENT.into_response(),
+        Ok(_) => ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "role assignment failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn remove_role(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Path((user_id, role_id)): Path<(Uuid, Uuid)>,
+) -> Response {
+    if !has_permission(&claims, "users.manage") && !has_permission(&claims, "roles.manage") {
+        return ApiError::forbidden().into_response();
+    }
+
+    let result = sqlx::query(
+        "DELETE FROM membership_roles mr USING account_memberships m, roles r \
+         WHERE mr.membership_id = m.id AND mr.role_id = r.id \
+           AND m.account_id = $1 AND m.user_id = $2 AND r.account_id = $1 \
+           AND r.id = $3 AND r.is_owner = FALSE",
+    )
+    .bind(claims.account_id)
+    .bind(user_id)
+    .bind(role_id)
+    .execute(&state.pool)
+    .await;
+
+    match result {
+        Ok(result) if result.rows_affected() > 0 => StatusCode::NO_CONTENT.into_response(),
+        Ok(_) => ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "role removal failed");
+            ApiError::service_unavailable().into_response()
+        }
     }
 }
