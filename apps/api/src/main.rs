@@ -88,7 +88,8 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([header::ACCEPT, header::AUTHORIZATION, header::CONTENT_TYPE]);
+        .allow_headers([header::ACCEPT, header::AUTHORIZATION, header::CONTENT_TYPE])
+        .allow_credentials(true);
 
     let state = AppState { database };
     let metrics = MetricsState::default();
