@@ -9,7 +9,6 @@ use axum::{
     routing::{delete, get, post},
 };
 use chrono::{DateTime, Utc};
-use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -725,8 +724,9 @@ async fn agent_socket(
         )
         .await;
 
-        let Some(message) = (match incoming {
-            Ok(message) => message,
+        let message = match incoming {
+            Ok(Some(message)) => message,
+            Ok(None) => break,
             Err(_) => {
                 tracing::warn!(server_id = %server_id, "agent heartbeat timed out");
                 if let Err(error) = sqlx::query(
@@ -742,8 +742,6 @@ async fn agent_socket(
                 }
                 break;
             }
-        }) else {
-            break;
         };
 
         match message {
@@ -887,7 +885,7 @@ async fn agent_socket(
                 }
             }
             Ok(Message::Close(_)) | Err(_) => break,
-            Ok(Message::Binary(_)) | Ok(Message::Pong(_)) => {}
+            Ok(Message::Binary(_) | Message::Pong(_)) => {}
         }
     }
 
