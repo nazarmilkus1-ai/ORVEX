@@ -4,6 +4,7 @@ CREATE TABLE user_totp_authenticators (
     secret_ciphertext BYTEA NOT NULL,
     enabled_at TIMESTAMPTZ,
     last_accepted_step BIGINT CHECK (last_accepted_step IS NULL OR last_accepted_step >= 0),
+    expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '15 minutes'),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
