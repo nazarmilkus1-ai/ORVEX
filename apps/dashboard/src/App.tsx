@@ -376,7 +376,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       try {
         let current = session;
         if (Date.now() >= current.expiresAt - 30_000) {
-          const rotated = await apiRequest<TokenResponse>("/refresh");
+          const rotated = await refreshSession();
           current = { ...rotated, expiresAt: Date.now() + rotated.expires_in * 1000 };
           onSessionUpdate(current);
         }
