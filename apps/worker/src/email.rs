@@ -83,6 +83,27 @@ impl EventPublisher for SmtpEmailPublisher {
                     ),
                 )
             }
+            "identity.account_invitation_requested" => {
+                let token = payload
+                    .get("invitation_token")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| PublishError::new("invitation event is missing token"))?;
+                let account_name = payload
+                    .get("account_name")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| PublishError::new("invitation event is missing account name"))?;
+                let inviter_name = payload
+                    .get("inviter_name")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| PublishError::new("invitation event is missing inviter name"))?;
+                (
+                    "Invitation to join an ORVEX account",
+                    format!(
+                        "{inviter_name} invited you to join the ORVEX account \"{account_name}\". Sign in with this email address and open the invitation link:\n\n{}/auth/accept-invitation?token={}\n\nThe invitation expires in seven days and can be used once. If you did not expect this invitation, ignore this email.",
+                        self.public_base_url, token
+                    ),
+                )
+            }
             _ => return Err(PublishError::new("unsupported email outbox event")),
         };
 
