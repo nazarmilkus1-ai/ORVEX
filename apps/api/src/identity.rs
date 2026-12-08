@@ -1726,13 +1726,14 @@ async fn enroll_two_factor(
         }
     };
     let result = sqlx::query(
-        "INSERT INTO user_totp_authenticators (user_id, secret_nonce, secret_ciphertext, enabled_at, last_accepted_step)
-         VALUES ($1, $2, $3, NULL, NULL)
+        "INSERT INTO user_totp_authenticators (user_id, secret_nonce, secret_ciphertext, enabled_at, last_accepted_step, expires_at)
+         VALUES ($1, $2, $3, NULL, NULL, NOW() + INTERVAL '15 minutes')
          ON CONFLICT (user_id) DO UPDATE
          SET secret_nonce = EXCLUDED.secret_nonce,
              secret_ciphertext = EXCLUDED.secret_ciphertext,
              enabled_at = NULL,
              last_accepted_step = NULL,
+             expires_at = NOW() + INTERVAL '15 minutes',
              updated_at = NOW()
          WHERE user_totp_authenticators.enabled_at IS NULL",
     )
@@ -1786,7 +1787,8 @@ async fn confirm_two_factor_enrollment(
     };
     let row = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, Option<chrono::DateTime<Utc>>)>(
         "SELECT secret_nonce, secret_ciphertext, enabled_at
-         FROM user_totp_authenticators WHERE user_id = $1 FOR UPDATE",
+         FROM user_totp_authenticators
+         WHERE user_id = $1 AND expires_at > NOW() FOR UPDATE",
     )
     .bind(user_id)
     .fetch_optional(&mut *transaction)
@@ -1852,6 +1854,14 @@ async fn confirm_two_factor_enrollment(
             tracing::error!(error = %error, "TOTP activation failed");
             return ApiError::service_unavailable().into_response();
         }
+    }
+    if let Err(error) = sqlx::query("DELETE FROM user_totp_recovery_codes WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await
+    {
+        tracing::error!(error = %error, "previous TOTP recovery code cleanup failed");
+        return ApiError::service_unavailable().into_response();
     }
     for code in &recovery_codes {
         if let Err(error) = sqlx::query(
@@ -2010,6 +2020,14 @@ async fn disable_two_factor(
             return ApiError::service_unavailable().into_response();
         }
     }
+    if let Err(error) = sqlx::query("DELETE FROM user_totp_recovery_codes WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await
+    {
+        tracing::error!(error = %error, "TOTP recovery code cleanup failed during disable");
+        return ApiError::service_unavailable().into_response();
+    }
     if let Err(error) = sqlx::query("DELETE FROM user_totp_authenticators WHERE user_id = $1")
         .bind(user_id)
         .execute(&mut *transaction)
@@ -2041,12 +2059,14 @@ async fn disable_two_factor(
 
 async fn verify_two_factor_login(
     State(state): State<IdentityState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(input): Json<TwoFactorCodeRequest>,
 ) -> Response {
     if !is_allowed_origin(&headers, &state.allowed_origins) {
         return ApiError::forbidden().into_response();
     }
+    let client_ip = resolve_client_ip(peer.ip(), &headers, &state.trusted_proxy_ips);
     let challenge_token = input.challenge_token.trim();
     let code = input.code.trim();
     if challenge_token.len() != 64
@@ -2063,16 +2083,17 @@ async fn verify_two_factor_login(
             return ApiError::service_unavailable().into_response();
         }
     };
-    let challenge = sqlx::query_as::<_, (Uuid, Uuid, Option<String>, i32)>(
-        "SELECT user_id, account_id, user_agent, attempts
-         FROM identity_2fa_challenges
-         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()
-         FOR UPDATE",
+    let challenge = sqlx::query_as::<_, (Uuid, Uuid, Option<String>, i32, String)>(
+        "SELECT c.user_id, c.account_id, c.user_agent, c.attempts, u.email
+         FROM identity_2fa_challenges c
+         JOIN users u ON u.id = c.user_id
+         WHERE c.token_hash = $1 AND c.consumed_at IS NULL AND c.expires_at > NOW()
+         FOR UPDATE OF c",
     )
     .bind(hash_token(challenge_token))
     .fetch_optional(&mut *transaction)
     .await;
-    let (user_id, account_id, user_agent, attempts) = match challenge {
+    let (user_id, account_id, user_agent, attempts, user_email) = match challenge {
         Ok(Some(challenge)) if challenge.3 < 5 => challenge,
         Ok(_) => return ApiError::unauthorized().into_response(),
         Err(error) => {
@@ -2158,6 +2179,16 @@ async fn verify_two_factor_login(
                 }
                 if let Err(error) = transaction.commit().await {
                     tracing::error!(error = %error, "failed two-factor attempt commit failed");
+                    return ApiError::service_unavailable().into_response();
+                }
+                if let Err(error) = record_failed_login(&state.pool, &user_email).await {
+                    tracing::error!(error = %error, "two-factor email login throttle update failed");
+                    return ApiError::service_unavailable().into_response();
+                }
+                if let Err(error) =
+                    record_failed_source_login(&state.pool, &state.rate_limit_key, client_ip).await
+                {
+                    tracing::error!(error = %error, "two-factor source login throttle update failed");
                     return ApiError::service_unavailable().into_response();
                 }
                 return ApiError::unauthorized().into_response();
