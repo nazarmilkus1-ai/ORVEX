@@ -88,11 +88,16 @@ impl AppConfig {
 
         let social_providers = ["google", "discord", "telegram"]
             .into_iter()
-            .filter_map(|provider| match parse_social_provider(provider) {
-                Ok(config) => Some(Ok(config)),
-                Err(error) => Some(Err(error)),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+            .map(parse_social_provider)
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        if !social_providers.is_empty() && cors_allowed_origins.is_empty() {
+            return Err(ConfigError(
+                "ORVEX_CORS_ALLOWED_ORIGINS must be configured when social sign-in is enabled".into(),
+            ));
+        }
 
         let trusted_proxy_ips = parse_ip_list(
             &env::var("ORVEX_TRUSTED_PROXY_IPS").unwrap_or_default(),
