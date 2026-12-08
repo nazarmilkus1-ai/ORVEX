@@ -135,22 +135,19 @@ impl InboxDispatcher {
             };
 
             let token = message.lock_token.ok_or(InboxWorkerError::InvalidLease)?;
-            let event = match IncomingEvent::new(
+            let Ok(event) = IncomingEvent::new(
                 message.event_id,
                 message.aggregate_id,
                 message.event_type.clone(),
                 message.payload.0.clone(),
-            ) {
-                Ok(event) => event,
-                Err(_) => {
-                    self.schedule_retry(
-                        &message,
-                        "persisted event metadata failed validation",
-                        &mut report,
-                    )
-                    .await?;
-                    continue;
-                }
+            ) else {
+                self.schedule_retry(
+                    &message,
+                    "persisted event metadata failed validation",
+                    &mut report,
+                )
+                .await?;
+                continue;
             };
 
             match self
@@ -244,7 +241,7 @@ impl InboxDispatcher {
         if message.attempts >= self.max_attempts {
             if self
                 .repository
-                .dead_letter(&self.consumer_name, message.event_id, token, &diagnostic)
+                .dead_letter(&self.consumer_name, message.event_id, token, diagnostic)
                 .await
                 .map_err(InboxWorkerError::Repository)?
             {
@@ -269,7 +266,7 @@ impl InboxDispatcher {
                 message.event_id,
                 token,
                 delay,
-                &diagnostic,
+                diagnostic,
             )
             .await
             .map_err(InboxWorkerError::Repository)?
