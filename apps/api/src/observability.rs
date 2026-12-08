@@ -65,7 +65,7 @@ pub async fn prometheus_metrics(
 
 pub async fn request_context(
     State(metrics): State<MetricsState>,
-    request: axum::extract::Request,
+    mut request: axum::extract::Request,
     next: Next,
 ) -> Response {
     request.extensions_mut().insert(metrics.clone());
