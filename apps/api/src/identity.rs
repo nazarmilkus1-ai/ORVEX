@@ -198,8 +198,9 @@ async fn register(
             .await?;
 
         sqlx::query(
-            "INSERT INTO membership_roles (membership_id, role_id) VALUES ($1, $2)",
+            "INSERT INTO membership_roles (account_id, membership_id, role_id) VALUES ($1, $2, $3)",
         )
+        .bind(account_id)
         .bind(membership_id)
         .bind(owner_role_id)
         .execute(&mut *transaction)
