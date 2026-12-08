@@ -57,3 +57,11 @@ The repository primitive is internal infrastructure. It must not be exposed thro
 The inbox now has durable acceptance, duplicate-payload comparison, bounded lease claiming, fencing-token acknowledgement, retry scheduling, dead-lettering, metadata-only dead-letter listing and an atomic audited replay primitive. Worker processing and PostgreSQL integration tests cover these transitions.
 
 API ingestion, authenticated operator workflows, tenant-aware filtering, and user-facing review screens remain future tasks. The API must not report durable acceptance until the inbox insert is committed.
+
+## Application authorization boundary
+
+The application layer exposes separate permissions with stable keys: `dead_letter.view` and `dead_letter.replay`. Every operation first resolves the server inside the supplied account, then asks the authorization port for the actor's permission on that exact account/server pair. A server ID alone is not an ownership proof.
+
+The list use case accepts only bounded pagination and returns metadata records without payloads. Replay requires a non-empty operator reason and a non-nil actor/event ID. The replay repository contract requires the queue transition and audit insert to commit atomically. A denied or unavailable authorization check must never reach the dead-letter repository.
+
+The authorization and dead-letter repository ports are defined in `orvex-application`. HTTP handlers, role storage, and the concrete PostgreSQL adapter for the server-scoped repository contract are still pending. Until those adapters are connected, no user-facing replay endpoint should be exposed.
