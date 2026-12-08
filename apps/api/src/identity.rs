@@ -848,7 +848,7 @@ async fn login(
                 return ApiError::service_unavailable().into_response();
             }
             return ApiError::unauthorized().into_response();
-        },
+        }
         Err(error) => {
             tracing::error!(error = %error, "identity login lookup failed");
             return ApiError::service_unavailable().into_response();
@@ -1421,14 +1421,22 @@ mod tests {
             return;
         };
         let email = format!("login-throttle-{}@example.com", Uuid::new_v4());
-        assert!(!login_is_blocked(&pool, &email).await.expect("throttle lookup"));
+        assert!(
+            !login_is_blocked(&pool, &email)
+                .await
+                .expect("throttle lookup")
+        );
 
         for _ in 0..LOGIN_MAX_FAILURES {
             record_failed_login(&pool, &email)
                 .await
                 .expect("failed login should be recorded");
         }
-        assert!(login_is_blocked(&pool, &email).await.expect("blocked lookup"));
+        assert!(
+            login_is_blocked(&pool, &email)
+                .await
+                .expect("blocked lookup")
+        );
 
         clear_login_failures(&pool, &email)
             .await
