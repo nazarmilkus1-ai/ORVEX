@@ -5,7 +5,7 @@ use argon2::{
 use axum::{
     Json, Router,
     extract::{Extension, Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header::{COOKIE, SET_COOKIE}},
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
@@ -20,6 +20,7 @@ use crate::{auth::AuthClaims, error::ApiError};
 
 const ACCESS_TOKEN_SECONDS: i64 = 15 * 60;
 const REFRESH_TOKEN_DAYS: i64 = 30;
+const REFRESH_COOKIE_NAME: &str = "__Host-orvex_refresh";
 const EMAIL_VERIFICATION_HOURS: i64 = 24;
 
 #[derive(Clone)]
@@ -114,10 +115,6 @@ struct LoginRequest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RefreshRequest {
-    refresh_token: String,
-}
-
 #[derive(Serialize)]
 struct RegisterResponse {
     status: &'static str,
@@ -140,7 +137,6 @@ struct AccountSelectionResponse {
 struct TokenResponse {
     token_type: &'static str,
     access_token: String,
-    refresh_token: String,
     expires_in: i64,
     user_id: Uuid,
     account_id: Uuid,
@@ -794,20 +790,12 @@ async fn login(State(state): State<IdentityState>, Json(input): Json<LoginReques
 }
 
 #[allow(clippy::too_many_lines)]
-async fn refresh(
-    State(state): State<IdentityState>,
-    Json(input): Json<RefreshRequest>,
-) -> Response {
-    if input.refresh_token.len() != 32
-        || !input
-            .refresh_token
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
-    {
-        return ApiError::unauthorized().into_response();
-    }
+async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Response {
+    let Some(refresh_token) = refresh_token_from_headers(&headers) else {
+        return attach_refresh_cookie(ApiError::unauthorized().into_response(), None);
+    };
 
-    let token_hash = hash_token(&input.refresh_token);
+    let token_hash = hash_token(&refresh_token);
     let mut transaction = match state.pool.begin().await {
         Ok(transaction) => transaction,
         Err(error) => {
@@ -904,34 +892,29 @@ async fn refresh(
         return ApiError::service_unavailable().into_response();
     }
 
-    Json(TokenResponse {
+    let response = Json(TokenResponse {
         token_type: "Bearer",
         access_token,
-        refresh_token,
         expires_in,
         user_id: row.user_id,
         account_id: row.account_id,
         account_name: row.account_name,
         permissions,
     })
-    .into_response()
+    .into_response();
+    attach_refresh_cookie(response, Some(&refresh_token))
 }
 
-async fn logout(State(state): State<IdentityState>, Json(input): Json<RefreshRequest>) -> Response {
-    if input.refresh_token.len() != 32
-        || !input
-            .refresh_token
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
-    {
-        return StatusCode::NO_CONTENT.into_response();
-    }
+async fn logout(State(state): State<IdentityState>, headers: HeaderMap) -> Response {
+    let Some(refresh_token) = refresh_token_from_headers(&headers) else {
+        return attach_refresh_cookie(StatusCode::NO_CONTENT.into_response(), None);
+    };
 
     if let Err(error) = sqlx::query(
         "UPDATE refresh_sessions SET revoked_at = NOW() \
          WHERE token_hash = $1 AND revoked_at IS NULL",
     )
-    .bind(hash_token(&input.refresh_token))
+    .bind(hash_token(&refresh_token))
     .execute(&state.pool)
     .await
     {
@@ -939,7 +922,7 @@ async fn logout(State(state): State<IdentityState>, Json(input): Json<RefreshReq
         return ApiError::service_unavailable().into_response();
     }
 
-    StatusCode::NO_CONTENT.into_response()
+    attach_refresh_cookie(StatusCode::NO_CONTENT.into_response(), None)
 }
 
 async fn issue_session(state: &IdentityState, row: LoginRow) -> Response {
@@ -978,17 +961,17 @@ async fn issue_session(state: &IdentityState, row: LoginRow) -> Response {
         return ApiError::service_unavailable().into_response();
     }
 
-    Json(TokenResponse {
+    let response = Json(TokenResponse {
         token_type: "Bearer",
         access_token,
-        refresh_token,
         expires_in,
         user_id: row.user_id,
         account_id: row.account_id,
         account_name: row.account_name,
         permissions,
     })
-    .into_response()
+    .into_response();
+    attach_refresh_cookie(response, Some(&refresh_token))
 }
 
 async fn load_permissions(
@@ -1028,6 +1011,43 @@ fn create_access_token(
     };
     let token = encode(&Header::default(), &claims, &state.encoding_key)?;
     Ok((token, ACCESS_TOKEN_SECONDS))
+}
+
+fn refresh_token_from_headers(headers: &HeaderMap) -> Option<String> {
+    let mut found = None;
+    for cookie_header in headers.get_all(COOKIE) {
+        let Ok(cookie_header) = cookie_header.to_str() else {
+            continue;
+        };
+        for cookie in cookie_header.split(';') {
+            let Some((name, value)) = cookie.trim().split_once('=') else {
+                continue;
+            };
+            if name == REFRESH_COOKIE_NAME {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some(value.to_owned());
+            }
+        }
+    }
+    found.filter(|token| valid_one_time_token(token))
+}
+
+fn attach_refresh_cookie(mut response: Response, token: Option<&str>) -> Response {
+    let cookie = match token {
+        Some(token) => format!(
+            "{REFRESH_COOKIE_NAME}={token}; Path=/; Max-Age={}; HttpOnly; Secure; SameSite=Lax",
+            REFRESH_TOKEN_DAYS * 24 * 60 * 60
+        ),
+        None => format!(
+            "{REFRESH_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+        ),
+    };
+    if let Ok(value) = cookie.parse() {
+        response.headers_mut().insert(SET_COOKIE, value);
+    }
+    response
 }
 
 fn valid_one_time_token(token: &str) -> bool {
