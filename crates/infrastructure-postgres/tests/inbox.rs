@@ -293,11 +293,11 @@ async fn dead_lettered_event_is_terminal_and_not_claimable(pool: PgPool) {
     assert_eq!(row.1.as_deref(), Some("unsupported event schema"));
     assert!(row.2.is_none());
 
-    assert!(
+    assert_eq!(
         repository
             .claim("audit", "worker-b", 1, 30)
             .await
-            .expect("dead-lettered event must not be claimable")
-            .is_empty()
+            .expect("dead-lettered event must not be claimable"),
+        Vec::new()
     );
 }
