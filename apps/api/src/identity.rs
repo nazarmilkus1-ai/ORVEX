@@ -79,6 +79,10 @@ pub fn protected_routes() -> Router<IdentityState> {
             get(list_member_audit_events),
         )
         .route(
+            "/api/v1/account/audit/events",
+            get(list_account_audit_events),
+        )
+        .route(
             "/api/v1/account/members/{user_id}/status",
             put(update_member_status),
         )
@@ -2272,6 +2276,9 @@ async fn update_role_permissions(
         return ApiError::invalid_input().into_response();
     }
 
+    let Ok(actor_user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
     let mut transaction = match state.pool.begin().await {
         Ok(transaction) => transaction,
         Err(error) => {
@@ -2322,7 +2329,6 @@ async fn update_role_permissions(
         .bind(&input.permissions)
         .execute(&mut *transaction)
         .await?;
-        let actor_user_id = Uuid::parse_str(&claims.sub).map_err(|_| sqlx::Error::Protocol("invalid actor id".into()))?;
         sqlx::query(
             "INSERT INTO account_audit_events (id, account_id, actor_user_id, action, target_type, target_id, details) \
              VALUES ($1, $2, $3, 'role.permissions_updated', 'role', $4, $5)",
