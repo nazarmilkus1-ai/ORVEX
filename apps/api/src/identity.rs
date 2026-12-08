@@ -787,7 +787,10 @@ async fn login(State(state): State<IdentityState>, Json(input): Json<LoginReques
         .into_response();
     }
 
-    issue_session(&state, rows.into_iter().next().expect("non-empty rows")).await
+    let Some(row) = rows.into_iter().next() else {
+        return ApiError::unauthorized().into_response();
+    };
+    issue_session(&state, row).await
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1062,6 +1065,22 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
         .and_then(sqlx::error::DatabaseError::code)
         .is_some_and(|code| code == "23505")
 }
+
+    #[test]
+    fn account_selection_response_exposes_only_account_choices() {
+        let response = AccountSelectionResponse {
+            status: "account_selection_required",
+            accounts: vec![AccountChoice {
+                id: Uuid::nil(),
+                name: "Example Network".to_owned(),
+            }],
+        };
+        let value = serde_json::to_value(response).expect("response should serialize");
+        assert_eq!(value["status"], "account_selection_required");
+        assert_eq!(value["accounts"][0]["name"], "Example Network");
+        assert!(value.get("access_token").is_none());
+        assert!(value.get("refresh_token").is_none());
+    }
 
 #[cfg(test)]
 mod tests {
