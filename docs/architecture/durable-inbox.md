@@ -37,6 +37,23 @@ If a consumer's side effect targets another system, that system must support ide
 - Secrets are not stored in payloads or logs.
 - Inbox rows are retained according to a future explicit retention policy. Deleting deduplication records too early can allow an old event to be applied again.
 
+## Dead-letter inspection and replay
+
+Dead-letter records can be listed by consumer using bounded cursor pagination. The listing returns metadata and diagnostics but deliberately omits the raw JSON payload, which may contain sensitive values.
+
+A manual replay is an explicit state transition:
+- The operator must supply an authenticated actor ID and a non-empty reason.
+- The application layer must authorize the actor before invoking the infrastructure repository. The repository method itself is not an authorization boundary.
+- The event row is locked in a transaction and must still be dead-lettered and unprocessed.
+- The event ID and payload remain unchanged. The delivery attempt counter resets so the replay receives a fresh retry budget.
+- The dead-letter state is cleared and the event becomes immediately eligible for normal claiming.
+- An audit row records actor, reason, previous attempt count, event and timestamp in the same transaction. If the audit insert fails, the requeue also rolls back.
+- A second replay of the same event is a no-op unless it has entered dead-letter state again after processing.
+
+The repository primitive is internal infrastructure. It must not be exposed through an HTTP, Telegram or Discord endpoint until identity, account/server scope, fine-grained authorization and audit-aware application use cases are wired. In particular, a global consumer name is not sufficient to prove that a user owns the event's server.
+
 ## Current implementation boundary
 
-Migration `0005_create_inbox_events.sql` creates the durable storage schema and pending-event index. API ingestion, duplicate-payload comparison, lease claiming, consumer processing, and end-to-end tests remain subsequent implementation tasks. The API must not report durable acceptance until the inbox insert is wired to a committed database transaction.
+The inbox now has durable acceptance, duplicate-payload comparison, bounded lease claiming, fencing-token acknowledgement, retry scheduling, dead-lettering, metadata-only dead-letter listing and an atomic audited replay primitive. Worker processing and PostgreSQL integration tests cover these transitions.
+
+API ingestion, authenticated operator workflows, tenant-aware filtering, and user-facing review screens remain future tasks. The API must not report durable acceptance until the inbox insert is committed.
