@@ -244,12 +244,7 @@ impl InboxDispatcher {
         if message.attempts >= self.max_attempts {
             if self
                 .repository
-                .dead_letter(
-                    &self.consumer_name,
-                    message.event_id,
-                    token,
-                    &diagnostic,
-                )
+                .dead_letter(&self.consumer_name, message.event_id, token, &diagnostic)
                 .await
                 .map_err(InboxWorkerError::Repository)?
             {
