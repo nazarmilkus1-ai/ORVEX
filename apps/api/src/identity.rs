@@ -394,6 +394,16 @@ async fn verify_email(
             .bind(token_id)
             .execute(&mut *transaction)
             .await?;
+        sqlx::query(
+            "INSERT INTO account_audit_events
+             (id, account_id, actor_user_id, action, target_type, target_id, details)
+             SELECT gen_random_uuid(), m.account_id, $1, 'auth.email_verified',
+                    'account_security', $1::text, '{}'::jsonb
+             FROM account_memberships m WHERE m.user_id = $1",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
         Ok::<(), sqlx::Error>(())
     }
     .await;
@@ -639,6 +649,16 @@ async fn confirm_password_reset(
             .bind(user_id)
             .execute(&mut *transaction)
             .await?;
+        sqlx::query(
+            "INSERT INTO account_audit_events
+             (id, account_id, actor_user_id, action, target_type, target_id, details)
+             SELECT gen_random_uuid(), m.account_id, $1, 'auth.password_reset',
+                    'account_security', $1::text, '{}'::jsonb
+             FROM account_memberships m WHERE m.user_id = $1",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
         Ok::<(), sqlx::Error>(())
     }
     .await;
@@ -717,6 +737,16 @@ async fn change_password(
             .bind(user_id)
             .execute(&mut *transaction)
             .await?;
+        sqlx::query(
+            "INSERT INTO account_audit_events
+             (id, account_id, actor_user_id, action, target_type, target_id, details)
+             VALUES ($1, $2, $3, 'auth.password_changed', 'account_security', $3::text, '{}'::jsonb)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(claims.account_id)
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
         Ok::<(), sqlx::Error>(())
     }
     .await;
@@ -813,6 +843,21 @@ async fn login(
         .verify_password(input.password.as_bytes(), &parsed_hash)
         .is_err()
     {
+        if let Err(error) = sqlx::query(
+            "INSERT INTO account_audit_events
+             (id, account_id, actor_user_id, action, target_type, target_id, details)
+             SELECT gen_random_uuid(), m.account_id, u.id, 'auth.login_failed',
+                    'account_security', u.id::text, '{"method":"password"}'::jsonb
+             FROM users u
+             JOIN account_memberships m ON m.user_id = u.id
+             WHERE u.email_normalized = $1 AND m.status = 'active'",
+        )
+        .bind(&email)
+        .execute(&state.pool)
+        .await
+        {
+            tracing::error!(error = %error, "failed login audit write failed");
+        }
         return ApiError::unauthorized().into_response();
     }
 
@@ -938,6 +983,17 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
         .bind(new_expires_at)
         .execute(&mut *transaction)
         .await?;
+        sqlx::query(
+            "INSERT INTO account_audit_events
+             (id, account_id, actor_user_id, action, target_type, target_id, details)
+             VALUES ($1, $2, $3, 'auth.session_rotated', 'account_security', $4, '{}'::jsonb)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(account_id)
+        .bind(user_id)
+        .bind(new_session_id.to_string())
+        .execute(&mut *transaction)
+        .await?;
         Ok::<(), sqlx::Error>(())
     }
     .await;
@@ -972,18 +1028,49 @@ async fn logout(State(state): State<IdentityState>, headers: HeaderMap) -> Respo
         return attach_refresh_cookie(StatusCode::NO_CONTENT.into_response(), None);
     };
 
-    if let Err(error) = sqlx::query(
-        "UPDATE refresh_sessions SET revoked_at = NOW() \
-         WHERE token_hash = $1 AND revoked_at IS NULL",
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "logout transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let session = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
+        "UPDATE refresh_sessions SET revoked_at = NOW()
+         WHERE token_hash = $1 AND revoked_at IS NULL
+         RETURNING id, user_id, account_id",
     )
     .bind(hash_token(&refresh_token))
-    .execute(&state.pool)
-    .await
-    {
-        tracing::error!(error = %error, "refresh session revocation failed");
+    .fetch_optional(&mut *transaction)
+    .await;
+    match session {
+        Ok(Some((session_id, user_id, account_id))) => {
+            if let Err(error) = sqlx::query(
+                "INSERT INTO account_audit_events
+                 (id, account_id, actor_user_id, action, target_type, target_id, details)
+                 VALUES ($1, $2, $3, 'auth.session_revoked', 'account_security', $4, '{}'::jsonb)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(account_id)
+            .bind(user_id)
+            .bind(session_id.to_string())
+            .execute(&mut *transaction)
+            .await
+            {
+                tracing::error!(error = %error, "logout audit write failed");
+                return ApiError::service_unavailable().into_response();
+            }
+        }
+        Ok(None) => {}
+        Err(error) => {
+            tracing::error!(error = %error, "refresh session revocation failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "logout transaction commit failed");
         return ApiError::service_unavailable().into_response();
     }
-
     attach_refresh_cookie(StatusCode::NO_CONTENT.into_response(), None)
 }
 
@@ -1006,20 +1093,46 @@ async fn issue_session(state: &IdentityState, row: LoginRow) -> Response {
         };
 
     let refresh_token = Uuid::new_v4().simple().to_string();
-    let insert = sqlx::query(
-        "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at) \
-         VALUES ($1, $2, $3, $4, $5)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(row.user_id)
-    .bind(row.account_id)
-    .bind(hash_token(&refresh_token))
-    .bind(Utc::now() + Duration::days(REFRESH_TOKEN_DAYS))
-    .execute(&state.pool)
+    let session_id = Uuid::new_v4();
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "login session transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let result = async {
+        sqlx::query(
+            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(session_id)
+        .bind(row.user_id)
+        .bind(row.account_id)
+        .bind(hash_token(&refresh_token))
+        .bind(Utc::now() + Duration::days(REFRESH_TOKEN_DAYS))
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO account_audit_events
+             (id, account_id, actor_user_id, action, target_type, target_id, details)
+             VALUES ($1, $2, $3, 'auth.login_succeeded', 'account_security', $4, '{}'::jsonb)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(row.account_id)
+        .bind(row.user_id)
+        .bind(session_id.to_string())
+        .execute(&mut *transaction)
+        .await?;
+        Ok::<(), sqlx::Error>(())
+    }
     .await;
-
-    if let Err(error) = insert {
-        tracing::error!(error = %error, "refresh session insert failed");
+    if let Err(error) = result {
+        tracing::error!(error = %error, "login session persistence failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "login session commit failed");
         return ApiError::service_unavailable().into_response();
     }
 
@@ -2244,10 +2357,17 @@ async fn create_role(
                 tracing::error!(error = %error, "role creation commit failed");
                 return ApiError::service_unavailable().into_response();
             }
-            Json(RoleView { id, name, is_owner, permissions: Vec::new() }).into_response()
+            Json(RoleView {
+                id,
+                name,
+                is_owner,
+                permissions: Vec::new(),
+            })
+            .into_response()
         }
         Err(error) if is_unique_violation(&error) => {
-            ApiError::conflict("role_name_taken", "A role with this name already exists").into_response()
+            ApiError::conflict("role_name_taken", "A role with this name already exists")
+                .into_response()
         }
         Err(error) => {
             tracing::error!(error = %error, "role creation failed");
