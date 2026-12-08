@@ -1,6 +1,7 @@
 mod auth;
 mod config;
 mod error;
+mod identity;
 mod observability;
 
 use auth::{AuthClaims, AuthState, authenticate};
@@ -14,6 +15,7 @@ use axum::{
 };
 use config::AppConfig;
 use error::ApiError;
+use identity::IdentityState;
 use observability::{MetricsState, prometheus_metrics, request_context};
 use orvex_infrastructure_postgres::PostgresServerRepository;
 use serde::Serialize;
@@ -54,6 +56,16 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     database.migrate().await?;
     database.ping().await?;
 
+    let identity_state = IdentityState::new(
+        database.pool().clone(),
+        config.jwt_secret.as_bytes(),
+        &config.jwt_issuer,
+        &config.jwt_audience,
+    );
+    let identity_routes = Router::new()
+        .nest("/api/v1/auth", identity::routes())
+        .with_state(identity_state);
+
     let state = AppState { database };
     let metrics = MetricsState::default();
     let protected_routes = Router::new()
@@ -65,6 +77,7 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/metrics", get(prometheus_metrics))
+        .merge(identity_routes)
         .merge(protected_routes)
         .fallback(|| async { ApiError::not_found().into_response() })
         .with_state(state.clone())
