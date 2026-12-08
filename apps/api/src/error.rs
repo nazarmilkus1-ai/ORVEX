@@ -13,6 +13,30 @@ pub(crate) struct ApiError {
 }
 
 impl ApiError {
+    pub(crate) const fn invalid_input() -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            code: "invalid_input",
+            message: "The request contains invalid input",
+        }
+    }
+
+    pub(crate) const fn invalid_or_expired_token() -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            code: "invalid_or_expired_token",
+            message: "The token is invalid, expired or already used",
+        }
+    }
+
+    pub(crate) const fn conflict(code: &'static str, message: &'static str) -> Self {
+        Self {
+            status: StatusCode::CONFLICT,
+            code,
+            message,
+        }
+    }
+
     pub(crate) const fn unauthorized() -> Self {
         Self {
             status: StatusCode::UNAUTHORIZED,
