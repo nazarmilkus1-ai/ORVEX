@@ -85,6 +85,12 @@ impl PostgresServerRepository {
         Ok(Self { pool })
     }
 
+    /// Returns a cloneable handle to the shared PostgreSQL connection pool.
+    #[must_use]
+    pub const fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
     /// Checks whether PostgreSQL can execute a lightweight query.
     ///
     /// # Errors
