@@ -21,6 +21,19 @@ pub struct InboxMessage {
     pub last_error: Option<String>,
 }
 
+/// Metadata for a dead-letter event. Payloads are intentionally excluded.
+#[derive(Clone, Debug, PartialEq, FromRow)]
+pub struct DeadLetterSummary {
+    pub consumer_name: String,
+    pub event_id: Uuid,
+    pub aggregate_id: Uuid,
+    pub event_type: String,
+    pub received_at: DateTime<Utc>,
+    pub attempts: i32,
+    pub dead_lettered_at: DateTime<Utc>,
+    pub last_error: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InboxInsertResult {
     Inserted,
@@ -225,6 +238,116 @@ impl PostgresInboxRepository {
         .await?;
 
         Ok(result.rows_affected() == 1)
+    }
+
+    /// Lists dead-letter metadata for one consumer, newest first.
+    ///
+    /// Payloads are deliberately omitted because event data may contain sensitive values.
+    /// The cursor is the (dead_lettered_at, event_id) pair from the last returned row.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for invalid filters or Database on PostgreSQL failure.
+    pub async fn list_dead_letters(
+        &self,
+        consumer: &str,
+        limit: i64,
+        before: Option<(DateTime<Utc>, Uuid)>,
+    ) -> Result<Vec<DeadLetterSummary>, InboxError> {
+        if consumer.trim().is_empty() || consumer.len() > 128 || !(1..=100).contains(&limit) {
+            return Err(InboxError::InvalidInput);
+        }
+
+        let (before_at, before_id) = match before {
+            Some((timestamp, event_id)) => (Some(timestamp), Some(event_id)),
+            None => (None, None),
+        };
+
+        sqlx::query_as::<_, DeadLetterSummary>(
+            "SELECT consumer_name, event_id, aggregate_id, event_type, received_at,
+                    attempts, dead_lettered_at, last_error
+             FROM inbox_events
+             WHERE consumer_name = $1 AND dead_lettered_at IS NOT NULL
+               AND processed_at IS NULL
+               AND ($2::timestamptz IS NULL OR (dead_lettered_at, event_id) < ($2, $3))
+             ORDER BY dead_lettered_at DESC, event_id DESC
+             LIMIT $4",
+        )
+        .bind(consumer)
+        .bind(before_at)
+        .bind(before_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(Into::into)
+    }
+
+    /// Requeues a dead-letter event and records the operator action atomically.
+    ///
+    /// The caller must authenticate actor_id and authorize the operation before
+    /// calling this infrastructure method. This method is not an authorization boundary.
+    /// A successful replay resets the delivery-attempt budget and preserves the event ID.
+    ///
+    /// # Errors
+    /// Returns InvalidInput for invalid identity/reason data or Database on failure.
+    pub async fn replay_dead_letter(
+        &self,
+        consumer: &str,
+        event_id: Uuid,
+        actor_id: Uuid,
+        reason: &str,
+    ) -> Result<bool, InboxError> {
+        if consumer.trim().is_empty()
+            || consumer.len() > 128
+            || actor_id.is_nil()
+            || reason.trim().is_empty()
+            || reason.len() > 1_000
+        {
+            return Err(InboxError::InvalidInput);
+        }
+
+        let mut tx = self.pool.begin().await?;
+        let previous_attempts = sqlx::query_scalar::<_, i32>(
+            "SELECT attempts FROM inbox_events
+             WHERE consumer_name = $1 AND event_id = $2
+               AND processed_at IS NULL AND dead_lettered_at IS NOT NULL
+             FOR UPDATE",
+        )
+        .bind(consumer)
+        .bind(event_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let Some(previous_attempts) = previous_attempts else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+
+        sqlx::query(
+            "UPDATE inbox_events
+             SET dead_lettered_at = NULL, attempts = 0, available_at = NOW(), last_error = NULL
+             WHERE consumer_name = $1 AND event_id = $2 AND processed_at IS NULL
+               AND dead_lettered_at IS NOT NULL",
+        )
+        .bind(consumer)
+        .bind(event_id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "INSERT INTO inbox_dead_letter_replays
+                (consumer_name, event_id, actor_id, reason, previous_attempts)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(consumer)
+        .bind(event_id)
+        .bind(actor_id)
+        .bind(reason.trim())
+        .bind(previous_attempts)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// Extends an active lease without changing its fencing token.
