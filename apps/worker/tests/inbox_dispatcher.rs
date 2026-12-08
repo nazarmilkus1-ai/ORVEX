@@ -347,7 +347,6 @@ async fn dispatcher_renews_lease_during_long_running_handler(pool: PgPool) {
     assert_eq!(report.lease_lost, 0);
 }
 
-
 #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
 async fn dispatcher_dead_letters_event_after_maximum_attempts(pool: PgPool) {
     let repository = PostgresInboxRepository::new(pool.clone());
