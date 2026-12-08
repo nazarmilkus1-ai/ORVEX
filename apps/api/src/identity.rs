@@ -1466,7 +1466,7 @@ fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error>
 }
 
 fn source_ip_hash(secret: &[u8], ip: IpAddr) -> Vec<u8> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("HMAC accepts keys of any length");
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(secret).expect("HMAC accepts keys of any length");
     mac.update(b"orvex-login-source-v1:");
     mac.update(ip.to_string().as_bytes());
     mac.finalize().into_bytes().to_vec()
@@ -2397,7 +2397,7 @@ mod tests {
     #[test]
     fn client_ip_uses_forwarded_value_only_from_an_explicit_trusted_proxy() {
         let proxy = "10.0.0.5".parse().expect("proxy IP");
-        let client = "203.0.113.9".parse().expect("client IP");
+        let client: IpAddr = "203.0.113.9".parse().expect("client IP");
         let direct = "198.51.100.2".parse().expect("direct IP");
         let trusted = vec![proxy];
         let mut headers = HeaderMap::new();
@@ -2846,6 +2846,7 @@ mod tests {
             "orvex-dashboard",
             vec!["https://dashboard.example.com".to_owned()],
             Vec::new(),
+            [7_u8; 32],
         );
         let response = confirm_password_reset(
             State(state.clone()),
