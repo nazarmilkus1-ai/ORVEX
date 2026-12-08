@@ -423,7 +423,7 @@ type AccountAuditEvent = {
   details: Record<string, unknown>;
   created_at: string;
 };
-type SessionData = {
+type ActiveSessionData = {
   id: string;
   user_agent: string | null;
   created_at: string;
@@ -446,7 +446,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [accountAudit, setAccountAudit] = useState<AccountAuditEvent[]>([]);
   const [accountAuditHasMore, setAccountAuditHasMore] = useState(false);
   const [accountAuditBusy, setAccountAuditBusy] = useState(false);
-  const [sessions, setSessions] = useState<SessionData[]>([]);
+  const [sessions, setSessions] = useState<ActiveSessionData[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("");
@@ -484,7 +484,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       canReadRoles ? protectedRequest<PermissionData[]>("/api/v1/account/permissions", session) : Promise.resolve([]),
       canReadAudit ? protectedRequest<MemberAuditEvent[]>("/api/v1/account/audit/member-events?limit=50", session) : Promise.resolve([]),
       canReadAudit ? protectedRequest<AccountAuditEvent[]>("/api/v1/account/audit/events?limit=50", session) : Promise.resolve([]),
-      canReadSessions ? protectedRequest<SessionData[]>("/api/v1/account/sessions", session) : Promise.resolve([]),
+      canReadSessions ? protectedRequest<ActiveSessionData[]>("/api/v1/account/sessions", session) : Promise.resolve([]),
     ]);
     setProfile(results[0]);
     setDisplayName(results[0].display_name);
@@ -657,7 +657,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     }
   }
 
-  async function revokeSession(target: SessionData) {
+  async function revokeSession(target: ActiveSessionData) {
     if (target.is_current) return;
     if (!window.confirm("Завершити цю сесію? Пристрій втратить доступ після наступного оновлення токена.")) return;
     await runAction(async () => {
