@@ -97,6 +97,7 @@ pub fn routes() -> Router<IdentityState> {
         .route("/2fa/verify", post(verify_two_factor_login))
         .route("/refresh", post(refresh))
         .route("/logout", post(logout))
+        .route("/oauth/providers", get(list_enabled_social_providers))
         .route("/oauth/{provider}/start", get(social_login_start))
         .route("/oauth/{provider}/callback", get(social_callback))
         .route("/oauth/exchange", post(social_exchange))
@@ -212,6 +213,17 @@ struct DiscordUserInfo {
     verified: Option<bool>,
     global_name: Option<String>,
     username: String,
+}
+
+#[derive(Deserialize)]
+struct GoogleIdClaims {
+    iss: String,
+    sub: String,
+    exp: usize,
+    nonce: Option<String>,
+    email: String,
+    email_verified: bool,
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1717,6 +1729,11 @@ fn social_redirect(state: &IdentityState, path: &str, clear_state: bool) -> Resp
     }
 }
 
+
+async fn list_enabled_social_providers(State(state): State<IdentityState>) -> Json<Vec<String>> {
+    Json(state.social_providers.iter().map(|provider| provider.provider.clone()).collect())
+}
+
 async fn social_login_start(
     State(state): State<IdentityState>,
     Path(provider): Path<String>,
@@ -1868,6 +1885,16 @@ async fn social_callback(
 
     let social_user = match provider.as_str() {
         "google" => {
+            let Some(id_token) = token_response.id_token.as_deref() else {
+                return social_redirect(&state, "/auth/login?oauth_error=invalid_token", true);
+            };
+            let verified = match verify_google_id_token(&state, id_token, &config.client_id, &oauth_state.nonce).await {
+                Ok(claims) => claims,
+                Err(error) => {
+                    tracing::warn!(error, "Google ID token validation failed");
+                    return social_redirect(&state, "/auth/login?oauth_error=invalid_token", true);
+                }
+            };
             let response = state.http_client
                 .get(userinfo_endpoint)
                 .bearer_auth(&token_response.access_token)
@@ -1875,12 +1902,13 @@ async fn social_callback(
                 .send().await;
             match response {
                 Ok(response) if response.status().is_success() => match response.json::<GoogleUserInfo>().await {
-                    Ok(user) => SocialUser {
-                        subject: user.sub,
-                        email: user.email,
-                        email_verified: user.email_verified.unwrap_or(false),
-                        display_name: user.name.unwrap_or_else(|| "ORVEX user".to_owned()),
+                    Ok(user) if user.sub == verified.sub && user.email.as_deref() == Some(verified.email.as_str()) => SocialUser {
+                        subject: verified.sub,
+                        email: Some(verified.email),
+                        email_verified: verified.email_verified && user.email_verified.unwrap_or(false),
+                        display_name: verified.name.or(user.name).unwrap_or_else(|| "ORVEX user".to_owned()),
                     },
+                    Ok(_) => return social_redirect(&state, "/auth/login?oauth_error=profile_mismatch", true),
                     Err(error) => {
                         tracing::warn!(error = %error, "Google userinfo response was invalid");
                         return social_redirect(&state, "/auth/login?oauth_error=invalid_profile", true);
@@ -1986,6 +2014,50 @@ async fn social_callback(
     }
     let response = social_redirect(&state, "/auth/oauth/callback", true);
     append_oauth_ticket_cookie(response, Some(&ticket))
+}
+
+
+async fn verify_google_id_token(
+    state: &IdentityState,
+    token: &str,
+    client_id: &str,
+    expected_nonce: &str,
+) -> Result<GoogleIdClaims, String> {
+    let header = decode_header(token).map_err(|_| "invalid JWT header")?;
+    if header.alg != Algorithm::RS256 {
+        return Err("unsupported Google ID token algorithm".to_owned());
+    }
+    let kid = header.kid.ok_or_else(|| "Google ID token has no key ID".to_owned())?;
+    let jwks = state.http_client
+        .get("https://www.googleapis.com/oauth2/v3/certs")
+        .timeout(std::time::Duration::from_secs(10))
+        .send().await
+        .map_err(|_| "Google signing keys are unavailable")?
+        .error_for_status()
+        .map_err(|_| "Google signing keys request failed")?
+        .json::<JwkSet>().await
+        .map_err(|_| "Google signing keys response is invalid")?;
+    let jwk = jwks.find(&kid).ok_or_else(|| "Google signing key was not found".to_owned())?;
+    let key = DecodingKey::from_jwk(jwk).map_err(|_| "Google signing key is invalid")?;
+    let mut validation = Validation::new(Algorithm::RS256);
+    validation.set_issuer(&["https://accounts.google.com", "accounts.google.com"]);
+    validation.set_audience(&[client_id]);
+    let claims = decode::<GoogleIdClaims>(token, &key, &validation)
+        .map_err(|_| "Google ID token claims are invalid")?
+        .claims;
+    if claims.iss != "https://accounts.google.com"
+        && claims.iss != "accounts.google.com"
+    {
+        return Err("Google ID token issuer mismatch".to_owned());
+    }
+    if claims.sub.is_empty()
+        || claims.nonce.as_deref() != Some(expected_nonce)
+        || claims.exp == 0
+        || !claims.email_verified
+    {
+        return Err("Google ID token validation failed".to_owned());
+    }
+    Ok(claims)
 }
 
 async fn verify_telegram_id_token(
