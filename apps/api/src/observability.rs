@@ -27,11 +27,11 @@ struct MetricsInner {
 }
 
 impl MetricsState {
-    fn record(&self, status: StatusCode, elapsed_micros: u64) {
+    fn record(&self, status: StatusCode, elapsed_nanos: u64) {
         self.0.requests_total.fetch_add(1, Ordering::Relaxed);
         self.0
-            .duration_micros_total
-            .fetch_add(elapsed_micros, Ordering::Relaxed);
+            .duration_nanos_total
+            .fetch_add(elapsed_nanos, Ordering::Relaxed);
         let counter = match status.as_u16() {
             200..=299 => &self.0.responses_2xx,
             300..=399 => &self.0.responses_3xx,
