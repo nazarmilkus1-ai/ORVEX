@@ -347,6 +347,25 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
 
   useEffect(() => {
     let active = true;
+    const delay = Math.max(session.expiresAt - Date.now() - 60_000, 0);
+    const timer = window.setTimeout(async () => {
+      try {
+        const rotated = await apiRequest<TokenResponse>("/refresh");
+        if (active) {
+          onSessionUpdate({ ...rotated, expiresAt: Date.now() + rotated.expires_in * 1000 });
+        }
+      } catch {
+        if (active) onLogout();
+      }
+    }, delay);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [session.expiresAt, onSessionUpdate]);
+
+  useEffect(() => {
+    let active = true;
     async function loadIdentity() {
       try {
         let current = session;
@@ -356,6 +375,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
           onSessionUpdate(current);
         }
         const response = await fetch(`${API_BASE}/api/v1/me`, {
+          credentials: "include",
           headers: { Accept: "application/json", Authorization: `Bearer ${current.access_token}` },
         });
         if (!response.ok) throw new Error("Сесію завершено. Увійди ще раз.");
@@ -389,7 +409,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
         <div><span>Дозволи</span><strong>{identity?.permissions?.length ?? session.permissions.length}</strong></div>
       </div>
       <NoticeView notice={notice} />
-      <div className="notice notice-info">Сесія зберігається лише в пам'яті вкладки. Після перезавантаження сторінки потрібно увійти знову.</div>
+      <div className="notice notice-info">Refresh-сесія зберігається в HttpOnly cookie на 30 днів. Access-токен оновлюється автоматично та не записується в браузерне сховище.</div>
       <button className="secondary-button" type="button" onClick={() => void logout()} disabled={busy}>{busy ? "Вихід…" : "Вийти з акаунта"}</button>
     </AuthCard>
   );
