@@ -11,11 +11,13 @@ Copy `.env.example` into the deployment environment and replace every placeholde
 - `ORVEX_DB_MAX_CONNECTIONS`: pool size, default 10.
 - `ORVEX_DB_ACQUIRE_TIMEOUT_SECONDS`: pool acquisition timeout, 1–120 seconds, default 5.
 - `ORVEX_LOG`: tracing filter, default `info`.
-- `ORVEX_CORS_ALLOWED_ORIGINS`: comma-separated explicit HTTPS origins allowed to call the API from a browser. HTTP is accepted only for localhost development origins. Wildcards and URL paths are rejected. Leave empty when the Dashboard is served through the same origin.
+- `ORVEX_CORS_ALLOWED_ORIGINS`: comma-separated explicit HTTPS origins allowed to call the API from a browser. HTTP is accepted only for localhost development origins. Wildcards and URL paths are rejected. Set the exact Dashboard origin even for same-origin deployments. Login, refresh and logout require an exact Origin match to prevent cross-site request forgery.
 
 Do not put real credentials in Git. Use deployment secrets. The API never logs the database URL or JWT key.
 
-For a separately hosted Dashboard, set `ORVEX_CORS_ALLOWED_ORIGINS` to its exact origin, for example `https://dashboard.example.com`. For local Vite development, use `http://localhost:5173`. The allowlist does not enable cookies or wildcard origins. The Dashboard sends bearer tokens in the Authorization header.
+Set `ORVEX_CORS_ALLOWED_ORIGINS` to the exact browser origin, for example `https://dashboard.example.com` or `http://localhost:5173` during local development. The API checks the Origin header on login, refresh and logout. Wildcards are not accepted. Credentialed CORS is limited to this allowlist.
+
+The refresh token is stored only as a host-only `__Host-orvex_refresh` cookie with `HttpOnly`, `Secure`, `SameSite=Lax`, and `Path=/`. It is never returned in JSON. The Dashboard sends requests with credentials enabled. The Dashboard and API should use the same site (for example, two subdomains of one domain) so the Lax cookie is sent. For unrelated sites, put the API behind a same-origin reverse proxy or BFF.
 
 ## Startup and health
 
