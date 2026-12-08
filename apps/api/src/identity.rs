@@ -30,7 +30,7 @@ const EMAIL_VERIFICATION_HOURS: i64 = 24;
 const LOGIN_WINDOW_MINUTES: i32 = 15;
 const LOGIN_MAX_FAILURES: i32 = 8;
 const LOGIN_BLOCK_MINUTES: i32 = 15;
-const SOURCE_LOGIN_MAX_FAILURES: i32 = 30;
+const SOURCE_LOGIN_MAX_FAILURES: i32 = 60;
 const SOURCE_LOGIN_WINDOW_MINUTES: i32 = 15;
 const SOURCE_LOGIN_BLOCK_MINUTES: i32 = 15;
 
@@ -814,6 +814,7 @@ async fn reserve_email_request(
     Ok(result.unwrap_or(false))
 }
 
+#[allow(clippy::too_many_lines)]
 async fn login(
     State(state): State<IdentityState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -1575,6 +1576,17 @@ mod tests {
             .await
             .expect("successful login should clear failures");
         assert!(!login_is_blocked(&pool, &email).await.expect("reset lookup"));
+    }
+
+    #[test]
+    fn source_ip_hash_is_keyed_and_stable() {
+        let ip = "203.0.113.9".parse().expect("test IP");
+        assert_eq!(source_ip_hash(b"secret-a", ip), source_ip_hash(b"secret-a", ip));
+        assert_ne!(source_ip_hash(b"secret-a", ip), source_ip_hash(b"secret-b", ip));
+        assert_ne!(
+            source_ip_hash(b"secret-a", ip),
+            source_ip_hash(b"secret-a", "203.0.113.10".parse().expect("other IP"))
+        );
     }
 
     #[test]
