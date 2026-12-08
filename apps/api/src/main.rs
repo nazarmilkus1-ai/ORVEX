@@ -77,7 +77,7 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     let allowed_origins = config
         .cors_allowed_origins
         .iter()
-        .map(|origin| HeaderValue::from_str(origin))
+        .map(|origin| origin.parse::<HeaderValue>())
         .collect::<Result<Vec<_>, _>>()?;
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(allowed_origins))
