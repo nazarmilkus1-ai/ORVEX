@@ -75,6 +75,11 @@ pub fn protected_routes() -> Router<IdentityState> {
         )
         .route("/api/v1/account/members", get(list_members))
         .route(
+            "/api/v1/account/members/{user_id}/status",
+            put(update_member_status),
+        )
+        .route("/api/v1/account/members/{user_id}", delete(remove_member))
+        .route(
             "/api/v1/account/invitations",
             get(list_invitations).post(create_invitation),
         )
@@ -2367,4 +2372,205 @@ async fn remove_role(
             ApiError::service_unavailable().into_response()
         }
     }
+}
+
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MemberStatusRequest {
+    status: String,
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoveMemberRequest {
+    reason: String,
+}
+
+async fn update_member_status(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Path(user_id): Path<Uuid>,
+    Json(input): Json<MemberStatusRequest>,
+) -> Response {
+    if !has_permission(&claims, "users.manage") {
+        return ApiError::forbidden().into_response();
+    }
+    let status = input.status.trim();
+    let reason = input.reason.trim();
+    if !matches!(status, "active" | "suspended")
+        || reason.is_empty()
+        || reason.chars().count() > 500
+        || user_id == claims.sub
+    {
+        return ApiError::invalid_input().into_response();
+    }
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "member status transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    let membership = sqlx::query_as::<_, (Uuid, bool, String)>(
+        "SELECT m.id, COALESCE(bool_or(r.is_owner), FALSE), m.status \
+         FROM account_memberships m \
+         LEFT JOIN membership_roles mr ON mr.membership_id = m.id \
+         LEFT JOIN roles r ON r.id = mr.role_id AND r.account_id = m.account_id \
+         WHERE m.account_id = $1 AND m.user_id = $2 \
+         GROUP BY m.id FOR UPDATE OF m",
+    )
+    .bind(claims.account_id)
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+
+    let (membership_id, is_owner, current_status) = match membership {
+        Ok(Some(row)) => row,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "member status lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if is_owner {
+        return ApiError::forbidden().into_response();
+    }
+    if current_status == status {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+
+    let result = async {
+        sqlx::query(
+            "UPDATE account_memberships SET status = $1 WHERE id = $2 AND account_id = $3",
+        )
+        .bind(status)
+        .bind(membership_id)
+        .bind(claims.account_id)
+        .execute(&mut *transaction)
+        .await?;
+        if status == "suspended" {
+            sqlx::query(
+                "UPDATE refresh_sessions SET revoked_at = NOW() \
+                 WHERE user_id = $1 AND account_id = $2 AND revoked_at IS NULL",
+            )
+            .bind(user_id)
+            .bind(claims.account_id)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        sqlx::query(
+            "INSERT INTO account_member_audit_events \
+             (id, account_id, actor_user_id, target_user_id, action, reason) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(claims.account_id)
+        .bind(claims.sub)
+        .bind(user_id)
+        .bind(if status == "suspended" { "member.suspended" } else { "member.reactivated" })
+        .bind(reason)
+        .execute(&mut *transaction)
+        .await?;
+        Ok::<(), sqlx::Error>(())
+    }
+    .await;
+
+    if let Err(error) = result {
+        tracing::error!(error = %error, "member status update failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "member status transaction commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn remove_member(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Path(user_id): Path<Uuid>,
+    Json(input): Json<RemoveMemberRequest>,
+) -> Response {
+    if !has_permission(&claims, "users.manage") {
+        return ApiError::forbidden().into_response();
+    }
+    let reason = input.reason.trim();
+    if reason.is_empty() || reason.chars().count() > 500 || user_id == claims.sub {
+        return ApiError::invalid_input().into_response();
+    }
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "member removal transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let membership = sqlx::query_as::<_, (Uuid, bool)>(
+        "SELECT m.id, COALESCE(bool_or(r.is_owner), FALSE) \
+         FROM account_memberships m \
+         LEFT JOIN membership_roles mr ON mr.membership_id = m.id \
+         LEFT JOIN roles r ON r.id = mr.role_id AND r.account_id = m.account_id \
+         WHERE m.account_id = $1 AND m.user_id = $2 \
+         GROUP BY m.id FOR UPDATE OF m",
+    )
+    .bind(claims.account_id)
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+    let (membership_id, is_owner) = match membership {
+        Ok(Some(row)) => row,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "member removal lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if is_owner {
+        return ApiError::forbidden().into_response();
+    }
+
+    let result = async {
+        sqlx::query(
+            "INSERT INTO account_member_audit_events \
+             (id, account_id, actor_user_id, target_user_id, action, reason) \
+             VALUES ($1, $2, $3, $4, 'member.removed', $5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(claims.account_id)
+        .bind(claims.sub)
+        .bind(user_id)
+        .bind(reason)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "UPDATE refresh_sessions SET revoked_at = NOW() \
+             WHERE user_id = $1 AND account_id = $2 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .bind(claims.account_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query("DELETE FROM account_memberships WHERE id = $1 AND account_id = $2")
+            .bind(membership_id)
+            .bind(claims.account_id)
+            .execute(&mut *transaction)
+            .await?;
+        Ok::<(), sqlx::Error>(())
+    }
+    .await;
+    if let Err(error) = result {
+        tracing::error!(error = %error, "member removal failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "member removal commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
 }
