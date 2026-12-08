@@ -1892,6 +1892,346 @@ async fn confirm_two_factor_enrollment(
     .into_response()
 }
 
+
+async fn disable_two_factor(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Json(input): Json<TwoFactorDisableRequest>,
+) -> Response {
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    let password_hash = match sqlx::query_scalar::<_, String>(
+        "SELECT password_hash FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        Ok(Some(hash)) => hash,
+        Ok(None) => return ApiError::unauthorized().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor disable identity lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let parsed = match PasswordHash::new(&password_hash) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            tracing::error!(error = %error, "stored password hash is invalid");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if Argon2::default().verify_password(input.password.as_bytes(), &parsed).is_err() {
+        return ApiError::unauthorized().into_response();
+    }
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "TOTP disable transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let row = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, Option<i64>)>(
+        "SELECT secret_nonce, secret_ciphertext, last_accepted_step
+         FROM user_totp_authenticators WHERE user_id = $1 AND enabled_at IS NOT NULL FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+    let (nonce, ciphertext, last_step) = match row {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return ApiError::conflict(
+                "two_factor_not_enabled",
+                "Two-factor authentication is not enabled",
+            )
+            .into_response();
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "TOTP disable authenticator lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let secret = match decrypt_totp_secret(&state.totp_encryption_key, &nonce, &ciphertext) {
+        Ok(secret) => secret,
+        Err(error) => {
+            tracing::error!(error, "TOTP secret decryption failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let totp = match build_totp(&secret, "ORVEX account") {
+        Ok(totp) => totp,
+        Err(error) => {
+            tracing::error!(error, "TOTP verifier construction failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let valid_totp_step = totp.check_current(input.code.trim()).filter(|step| {
+        last_step.is_none_or(|last| i64::try_from(*step).is_ok_and(|step| step > last))
+    });
+    if let Some(step) = valid_totp_step {
+        if let Err(error) = sqlx::query(
+            "UPDATE user_totp_authenticators SET last_accepted_step = $2, updated_at = NOW() WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .bind(i64::try_from(step).unwrap_or(i64::MAX))
+        .execute(&mut *transaction)
+        .await
+        {
+            tracing::error!(error = %error, "TOTP disable step update failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    } else {
+        let recovery_id = match sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM user_totp_recovery_codes
+             WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL FOR UPDATE",
+        )
+        .bind(user_id)
+        .bind(hash_token(input.code.trim()))
+        .fetch_optional(&mut *transaction)
+        .await
+        {
+            Ok(Some(id)) => id,
+            Ok(None) => return ApiError::unauthorized().into_response(),
+            Err(error) => {
+                tracing::error!(error = %error, "TOTP recovery code lookup failed");
+                return ApiError::service_unavailable().into_response();
+            }
+        };
+        if let Err(error) = sqlx::query(
+            "UPDATE user_totp_recovery_codes SET used_at = NOW() WHERE id = $1",
+        )
+        .bind(recovery_id)
+        .execute(&mut *transaction)
+        .await
+        {
+            tracing::error!(error = %error, "TOTP recovery code consumption failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+    if let Err(error) = sqlx::query("DELETE FROM user_totp_authenticators WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await
+    {
+        tracing::error!(error = %error, "TOTP disable failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         SELECT gen_random_uuid(), account_id, $1, 'auth.two_factor_disabled',
+                'account_security', $1::text, '{}'::jsonb
+         FROM account_memberships WHERE user_id = $1 AND status = 'active'",
+    )
+    .bind(user_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "TOTP disable audit write failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "TOTP disable transaction commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn verify_two_factor_login(
+    State(state): State<IdentityState>,
+    headers: HeaderMap,
+    Json(input): Json<TwoFactorCodeRequest>,
+) -> Response {
+    if !is_allowed_origin(&headers, &state.allowed_origins) {
+        return ApiError::forbidden().into_response();
+    }
+    let challenge_token = input.challenge_token.trim();
+    let code = input.code.trim();
+    if challenge_token.len() != 64
+        || !challenge_token.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || code.is_empty()
+        || code.len() > 64
+    {
+        return ApiError::invalid_input().into_response();
+    }
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor login transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let challenge = sqlx::query_as::<_, (Uuid, Uuid, Option<String>, i32)>(
+        "SELECT user_id, account_id, user_agent, attempts
+         FROM identity_2fa_challenges
+         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()
+         FOR UPDATE",
+    )
+    .bind(hash_token(challenge_token))
+    .fetch_optional(&mut *transaction)
+    .await;
+    let (user_id, account_id, user_agent, attempts) = match challenge {
+        Ok(Some(challenge)) if challenge.3 < 5 => challenge,
+        Ok(_) => return ApiError::unauthorized().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor login challenge lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let authenticator = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, Option<i64>)>(
+        "SELECT secret_nonce, secret_ciphertext, last_accepted_step
+         FROM user_totp_authenticators WHERE user_id = $1 AND enabled_at IS NOT NULL
+         FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+    let (nonce, ciphertext, last_step) = match authenticator {
+        Ok(Some(row)) => row,
+        Ok(None) => return ApiError::unauthorized().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor login authenticator lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let secret = match decrypt_totp_secret(&state.totp_encryption_key, &nonce, &ciphertext) {
+        Ok(secret) => secret,
+        Err(error) => {
+            tracing::error!(error, "TOTP secret decryption failed during login");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let totp = match build_totp(&secret, "ORVEX account") {
+        Ok(totp) => totp,
+        Err(error) => {
+            tracing::error!(error, "TOTP verifier construction failed during login");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let matched_step = if code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit()) {
+        totp.check_current(code).filter(|step| {
+            last_step.is_none_or(|last| i64::try_from(*step).is_ok_and(|step| step > last))
+        })
+    } else {
+        None
+    };
+    let used_recovery;
+    if let Some(step) = matched_step {
+        used_recovery = false;
+        if let Err(error) = sqlx::query(
+            "UPDATE user_totp_authenticators SET last_accepted_step = $2, updated_at = NOW() WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .bind(i64::try_from(step).unwrap_or(i64::MAX))
+        .execute(&mut *transaction)
+        .await
+        {
+            tracing::error!(error = %error, "TOTP replay state update failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    } else {
+        let recovery_id = match sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM user_totp_recovery_codes
+             WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL FOR UPDATE",
+        )
+        .bind(user_id)
+        .bind(hash_token(code))
+        .fetch_optional(&mut *transaction)
+        .await
+        {
+            Ok(Some(id)) => id,
+            Ok(None) => {
+                if let Err(error) = sqlx::query(
+                    "UPDATE identity_2fa_challenges SET attempts = $2,
+                     consumed_at = CASE WHEN $2 >= 5 THEN NOW() ELSE consumed_at END
+                     WHERE token_hash = $1",
+                )
+                .bind(hash_token(challenge_token))
+                .bind(attempts + 1)
+                .execute(&mut *transaction)
+                .await
+                {
+                    tracing::error!(error = %error, "two-factor failed-attempt counter update failed");
+                    return ApiError::service_unavailable().into_response();
+                }
+                if let Err(error) = transaction.commit().await {
+                    tracing::error!(error = %error, "failed two-factor attempt commit failed");
+                    return ApiError::service_unavailable().into_response();
+                }
+                return ApiError::unauthorized().into_response();
+            }
+            Err(error) => {
+                tracing::error!(error = %error, "TOTP recovery code lookup failed during login");
+                return ApiError::service_unavailable().into_response();
+            }
+        };
+        used_recovery = true;
+        if let Err(error) = sqlx::query(
+            "UPDATE user_totp_recovery_codes SET used_at = NOW() WHERE id = $1",
+        )
+        .bind(recovery_id)
+        .execute(&mut *transaction)
+        .await
+        {
+            tracing::error!(error = %error, "TOTP recovery code consumption failed during login");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+    if let Err(error) = sqlx::query(
+        "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+         WHERE token_hash = $1 AND consumed_at IS NULL",
+    )
+    .bind(hash_token(challenge_token))
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "two-factor challenge consumption failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES (gen_random_uuid(), $1, $2, 'auth.two_factor_login_succeeded',
+                 'account_security', $2::text, jsonb_build_object('recovery_code_used', $3))",
+    )
+    .bind(account_id)
+    .bind(user_id)
+    .bind(used_recovery)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "two-factor login audit write failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "two-factor login transaction commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    let row = match sqlx::query_as::<_, LoginRow>(
+        "SELECT u.id AS user_id, u.email, u.password_hash,
+                a.id AS account_id, a.name AS account_name
+         FROM users u
+         JOIN account_memberships m ON m.user_id = u.id AND m.account_id = $2 AND m.status = 'active'
+         JOIN accounts a ON a.id = m.account_id
+         WHERE u.id = $1 AND u.email_verified_at IS NOT NULL",
+    )
+    .bind(user_id)
+    .bind(account_id)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        Ok(Some(row)) => row,
+        Ok(None) => return ApiError::unauthorized().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor login account lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    issue_session(&state, row, user_agent).await
+}
+
 fn encrypt_totp_secret(
     key: &[u8; 32],
     secret: &[u8],
