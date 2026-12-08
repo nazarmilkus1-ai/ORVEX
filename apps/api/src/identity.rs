@@ -69,7 +69,10 @@ pub fn routes() -> Router<IdentityState> {
 pub fn protected_routes() -> Router<IdentityState> {
     Router::new()
         .route("/api/v1/account/password", put(change_password))
-        .route("/api/v1/account/profile", get(get_profile).put(update_profile))
+        .route(
+            "/api/v1/account/profile",
+            get(get_profile).put(update_profile),
+        )
         .route("/api/v1/account/members", get(list_members))
         .route(
             "/api/v1/account/invitations",
@@ -1694,7 +1697,16 @@ async fn get_profile(
     let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
         return ApiError::unauthorized().into_response();
     };
-    match sqlx::query_as::<_, (Uuid, String, String, Option<chrono::DateTime<Utc>>, chrono::DateTime<Utc>)>(
+    match sqlx::query_as::<
+        _,
+        (
+            Uuid,
+            String,
+            String,
+            Option<chrono::DateTime<Utc>>,
+            chrono::DateTime<Utc>,
+        ),
+    >(
         "SELECT id, email, display_name, email_verified_at, created_at FROM users WHERE id = $1",
     )
     .bind(user_id)
@@ -1702,7 +1714,14 @@ async fn get_profile(
     .await
     {
         Ok(Some((user_id, email, display_name, email_verified_at, created_at))) => {
-            Json(ProfileView { user_id, email, display_name, email_verified_at, created_at }).into_response()
+            Json(ProfileView {
+                user_id,
+                email,
+                display_name,
+                email_verified_at,
+                created_at,
+            })
+            .into_response()
         }
         Ok(None) => ApiError::not_found().into_response(),
         Err(error) => {
@@ -1724,7 +1743,16 @@ async fn update_profile(
     let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
         return ApiError::unauthorized().into_response();
     };
-    match sqlx::query_as::<_, (Uuid, String, String, Option<chrono::DateTime<Utc>>, chrono::DateTime<Utc>)>(
+    match sqlx::query_as::<
+        _,
+        (
+            Uuid,
+            String,
+            String,
+            Option<chrono::DateTime<Utc>>,
+            chrono::DateTime<Utc>,
+        ),
+    >(
         "UPDATE users SET display_name = $2, updated_at = NOW() WHERE id = $1 \
          RETURNING id, email, display_name, email_verified_at, created_at",
     )
@@ -1763,9 +1791,21 @@ async fn list_members(
     .fetch_all(&state.pool)
     .await;
     match result {
-        Ok(rows) => Json(rows.into_iter().map(|(user_id, email, display_name, status, joined_at, roles)| {
-            MemberView { user_id, email, display_name, status, joined_at, roles }
-        }).collect::<Vec<_>>()).into_response(),
+        Ok(rows) => Json(
+            rows.into_iter()
+                .map(
+                    |(user_id, email, display_name, status, joined_at, roles)| MemberView {
+                        user_id,
+                        email,
+                        display_name,
+                        status,
+                        joined_at,
+                        roles,
+                    },
+                )
+                .collect::<Vec<_>>(),
+        )
+        .into_response(),
         Err(error) => {
             tracing::error!(error = %error, "account member listing failed");
             ApiError::service_unavailable().into_response()
@@ -1790,9 +1830,20 @@ async fn list_invitations(
     .fetch_all(&state.pool)
     .await;
     match result {
-        Ok(rows) => Json(rows.into_iter().map(|(id, email, role_name, created_at, expires_at)| {
-            InvitationView { id, email, role_name, created_at, expires_at }
-        }).collect::<Vec<_>>()).into_response(),
+        Ok(rows) => Json(
+            rows.into_iter()
+                .map(
+                    |(id, email, role_name, created_at, expires_at)| InvitationView {
+                        id,
+                        email,
+                        role_name,
+                        created_at,
+                        expires_at,
+                    },
+                )
+                .collect::<Vec<_>>(),
+        )
+        .into_response(),
         Err(error) => {
             tracing::error!(error = %error, "account invitation listing failed");
             ApiError::service_unavailable().into_response()
@@ -1867,7 +1918,13 @@ async fn create_invitation(
     .fetch_one(&mut *transaction)
     .await;
     match existing_member {
-        Ok(true) => return ApiError::conflict("already_a_member", "This user is already an active account member").into_response(),
+        Ok(true) => {
+            return ApiError::conflict(
+                "already_a_member",
+                "This user is already an active account member",
+            )
+            .into_response();
+        }
         Ok(false) => {}
         Err(error) => {
             tracing::error!(error = %error, "invitation membership check failed");
@@ -1925,7 +1982,12 @@ async fn create_invitation(
         tracing::error!(error = %error, "invitation transaction commit failed");
         return ApiError::service_unavailable().into_response();
     }
-    Json(InvitationCreatedResponse { id: invitation_id, email: email.to_owned(), expires_at }).into_response()
+    Json(InvitationCreatedResponse {
+        id: invitation_id,
+        email: email.to_owned(),
+        expires_at,
+    })
+    .into_response()
 }
 
 async fn revoke_invitation(
@@ -2032,7 +2094,11 @@ async fn accept_invitation(
     }.await;
     if let Err(error) = result {
         if is_unique_violation(&error) {
-            return ApiError::conflict("already_a_member", "This user is already a member of the account").into_response();
+            return ApiError::conflict(
+                "already_a_member",
+                "This user is already a member of the account",
+            )
+            .into_response();
         }
         tracing::error!(error = %error, "invitation acceptance persistence failed");
         return ApiError::service_unavailable().into_response();
