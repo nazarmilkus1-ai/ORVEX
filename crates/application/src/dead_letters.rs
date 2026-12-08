@@ -161,6 +161,11 @@ where
     }
 
     /// Lists metadata for dead-letter events belonging to a server in this account.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when input is invalid, the server is unavailable or
+    /// outside the account, authorization fails, or storage is unavailable.
     pub async fn list(
         &self,
         actor_id: Uuid,
@@ -188,6 +193,11 @@ where
     ///
     /// The repository must write the audit record in the same transaction as
     /// the requeue. A false result means the event is no longer replayable.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when input is invalid, the server is unavailable or
+    /// outside the account, authorization fails, or storage is unavailable.
     pub async fn replay(
         &self,
         actor_id: Uuid,
