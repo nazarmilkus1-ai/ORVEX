@@ -64,10 +64,17 @@ impl AppConfig {
         }
 
         let encoded_totp_key = required("ORVEX_TOTP_ENCRYPTION_KEY")?;
-        let decoded_totp_key = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded_totp_key)
-            .map_err(|_| ConfigError("ORVEX_TOTP_ENCRYPTION_KEY must be base64-encoded 32-byte key material".into()))?;
-        let totp_encryption_key: [u8; 32] = decoded_totp_key.try_into()
-            .map_err(|_| ConfigError("ORVEX_TOTP_ENCRYPTION_KEY must decode to exactly 32 bytes".into()))?;
+        let decoded_totp_key =
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded_totp_key)
+                .map_err(|_| {
+                    ConfigError(
+                        "ORVEX_TOTP_ENCRYPTION_KEY must be base64-encoded 32-byte key material"
+                            .into(),
+                    )
+                })?;
+        let totp_encryption_key: [u8; 32] = decoded_totp_key.try_into().map_err(|_| {
+            ConfigError("ORVEX_TOTP_ENCRYPTION_KEY must decode to exactly 32 bytes".into())
+        })?;
 
         let trusted_proxy_ips = parse_ip_list(
             &env::var("ORVEX_TRUSTED_PROXY_IPS").unwrap_or_default(),
