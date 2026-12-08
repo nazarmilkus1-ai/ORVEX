@@ -73,6 +73,18 @@ The API creates durable email events. The runnable SMTP worker is `apps/worker`.
 
 Do not expose tokens in logs or analytics. SMTP credentials belong only in deployment secrets.
 
+### Profile, team and invitations
+
+- `GET /api/v1/account/profile`: returns the authenticated user's ID, email, display name, email verification timestamp and account creation timestamp. Requires `account.read`.
+- `PUT /api/v1/account/profile`: updates the authenticated user's display name. Email changes are intentionally handled by a separate confirmation flow, not this endpoint.
+- `GET /api/v1/account/members`: lists members of the active account, their status, join date and assigned role names. Requires `users.read`.
+- `GET /api/v1/account/invitations`: lists unexpired pending invitations. Requires `users.manage`.
+- `POST /api/v1/account/invitations`: creates a seven-day, single-use invitation for an email address. An optional custom `role_id` sets the initial role. Requires `users.manage`.
+- `DELETE /api/v1/account/invitations/{invitation_id}`: revokes a pending invitation. Requires `users.manage`.
+- `POST /api/v1/invitations/accept`: an authenticated, email-verified user accepts an invitation using its token. The token is SHA-256 hashed in PostgreSQL, checked against the user's verified email, and consumed in the same transaction as membership creation. The invited role is assigned atomically.
+- Reissuing an invitation to the same address revokes its previous pending invitation. Invitations cannot grant the protected Owner role. A user already active in the account cannot be invited again.
+- Invitation email events use the durable outbox and SMTP worker. The email contains a link to `/auth/accept-invitation`. The recipient must sign in using the invited email before accepting.
+
 ### Account roles and permissions
 
 All protected endpoints require a bearer access token.
@@ -92,7 +104,7 @@ The authorization middleware verifies JWT signature, expiry, issuer and audience
 
 ### Current scope and remaining work
 
-Implemented: local email/password registration, email verification and resend requests, password reset request and confirmation, authenticated password change, login, access-token issuance, refresh rotation and revocation, account creation, account membership, Owner role, custom roles, permission catalog, role assignment, and live database-backed authorization.
+Implemented: local email/password registration, email verification and resend requests, password reset request and confirmation, authenticated password change, login, access-token issuance, refresh rotation and revocation, account creation, profile read/update, member directory, email invitations and acceptance, Owner role, custom roles, permission catalog, role assignment, and live database-backed authorization.
 
 Still required before calling Identity production-complete: configure and deploy the SMTP worker, account invitations and member management endpoints, active-session listing and revocation, login throttling and suspicious-login controls, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for security and role changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
 
