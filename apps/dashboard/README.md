@@ -10,7 +10,7 @@ React, TypeScript and Vite application for ORVEX account access.
 - `/auth/verify-email?token=...` — consumes a one-time email verification token
 - `/auth/forgot-password` — requests a password reset email
 - `/auth/reset-password?token=...` — consumes a one-time password reset token
-- `/dashboard` — account overview for the active in-memory session
+- `/dashboard` — account overview for the restored browser session
 
 ## Development
 
@@ -35,7 +35,7 @@ For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_
 ## Authentication and browser storage
 
 - Registration submits display name, account name, email and password to the API.
-- Login receives access and refresh tokens from the API.
+- Login receives an access token in JSON. The API sets the refresh token as an HttpOnly cookie.
 - If the email has multiple active account memberships, the API returns the account choices only after password verification. The user selects an account, then the Dashboard repeats login with that account ID. The API verifies the password again before issuing a session.
 - The access token remains in JavaScript memory only. It is not written to localStorage, sessionStorage or IndexedDB.
 - The refresh token is held in a host-only HttpOnly, Secure, SameSite=Lax cookie set by the API. JavaScript cannot read it.
