@@ -7,7 +7,7 @@ use axum::{
     extract::{Extension, Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{delete, get, post, put},
+    routing::{get, post, put},
 };
 use chrono::{Duration, Utc};
 use jsonwebtoken::{EncodingKey, Header, encode};
@@ -120,6 +120,7 @@ struct LoginRow {
     account_name: String,
 }
 
+#[allow(clippy::too_many_lines)]
 async fn register(
     State(state): State<IdentityState>,
     Json(input): Json<RegisterRequest>,
@@ -395,6 +396,7 @@ async fn login(State(state): State<IdentityState>, Json(input): Json<LoginReques
     issue_session(&state, row).await
 }
 
+#[allow(clippy::too_many_lines)]
 async fn refresh(
     State(state): State<IdentityState>,
     Json(input): Json<RefreshRequest>,
@@ -479,7 +481,7 @@ async fn refresh(
         )
         .bind(session_id)
         .bind(new_session_id)
-        .execute(&mut **(&mut transaction))
+        .execute(&mut *transaction)
         .await?;
         sqlx::query(
             "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at) \
