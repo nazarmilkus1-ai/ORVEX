@@ -125,6 +125,18 @@ struct RegisterResponse {
 }
 
 #[derive(Serialize)]
+struct AccountChoice {
+    id: Uuid,
+    name: String,
+}
+
+#[derive(Serialize)]
+struct AccountSelectionResponse {
+    status: &'static str,
+    accounts: Vec<AccountChoice>,
+}
+
+#[derive(Serialize)]
 struct TokenResponse {
     token_type: &'static str,
     access_token: String,
@@ -723,45 +735,31 @@ async fn login(State(state): State<IdentityState>, Json(input): Json<LoginReques
         return ApiError::unauthorized().into_response();
     }
 
-    let query = if let Some(account_id) = input.account_id {
-        sqlx::query_as::<_, LoginRow>(
-            "SELECT u.id AS user_id, u.password_hash, \
-             a.id AS account_id, a.name AS account_name \
-             FROM users u \
-             JOIN account_memberships m ON m.user_id = u.id AND m.status = 'active' \
-             JOIN accounts a ON a.id = m.account_id \
-             WHERE u.email_normalized = $1 AND u.email_verified_at IS NOT NULL \
-               AND a.id = $2 LIMIT 1",
-        )
-        .bind(&email)
-        .bind(account_id)
-        .fetch_optional(&state.pool)
-        .await
-    } else {
-        sqlx::query_as::<_, LoginRow>(
-            "SELECT u.id AS user_id, u.email, u.display_name, u.password_hash, \
-             a.id AS account_id, a.name AS account_name \
-             FROM users u \
-             JOIN account_memberships m ON m.user_id = u.id AND m.status = 'active' \
-             JOIN accounts a ON a.id = m.account_id \
-             WHERE u.email_normalized = $1 AND u.email_verified_at IS NOT NULL \
-             ORDER BY m.created_at ASC LIMIT 1",
-        )
-        .bind(&email)
-        .fetch_optional(&state.pool)
-        .await
-    };
+    let rows = sqlx::query_as::<_, LoginRow>(
+        "SELECT u.id AS user_id, u.password_hash, \
+         a.id AS account_id, a.name AS account_name \
+         FROM users u \
+         JOIN account_memberships m ON m.user_id = u.id AND m.status = 'active' \
+         JOIN accounts a ON a.id = m.account_id \
+         WHERE u.email_normalized = $1 AND u.email_verified_at IS NOT NULL \
+           AND ($2::uuid IS NULL OR a.id = $2) \
+         ORDER BY m.created_at ASC",
+    )
+    .bind(&email)
+    .bind(input.account_id)
+    .fetch_all(&state.pool)
+    .await;
 
-    let row = match query {
-        Ok(Some(row)) => row,
-        Ok(None) => return ApiError::unauthorized().into_response(),
+    let rows = match rows {
+        Ok(rows) if !rows.is_empty() => rows,
+        Ok(_) => return ApiError::unauthorized().into_response(),
         Err(error) => {
             tracing::error!(error = %error, "identity login lookup failed");
             return ApiError::service_unavailable().into_response();
         }
     };
 
-    let parsed_hash = match PasswordHash::new(&row.password_hash) {
+    let parsed_hash = match PasswordHash::new(&rows[0].password_hash) {
         Ok(hash) => hash,
         Err(error) => {
             tracing::error!(error = %error, "stored password hash is invalid");
@@ -775,7 +773,21 @@ async fn login(State(state): State<IdentityState>, Json(input): Json<LoginReques
         return ApiError::unauthorized().into_response();
     }
 
-    issue_session(&state, row).await
+    if input.account_id.is_none() && rows.len() > 1 {
+        return Json(AccountSelectionResponse {
+            status: "account_selection_required",
+            accounts: rows
+                .into_iter()
+                .map(|row| AccountChoice {
+                    id: row.account_id,
+                    name: row.account_name,
+                })
+                .collect(),
+        })
+        .into_response();
+    }
+
+    issue_session(&state, rows.into_iter().next().expect("non-empty rows")).await
 }
 
 #[allow(clippy::too_many_lines)]
