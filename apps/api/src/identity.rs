@@ -1675,13 +1675,13 @@ async fn enroll_two_factor(
             .fetch_optional(&state.pool)
             .await
         {
-        Ok(Some(hash)) => hash,
-        Ok(None) => return ApiError::unauthorized().into_response(),
-        Err(error) => {
-            tracing::error!(error = %error, "two-factor enrollment identity lookup failed");
-            return ApiError::service_unavailable().into_response();
-        }
-    };
+            Ok(Some(hash)) => hash,
+            Ok(None) => return ApiError::unauthorized().into_response(),
+            Err(error) => {
+                tracing::error!(error = %error, "two-factor enrollment identity lookup failed");
+                return ApiError::service_unavailable().into_response();
+            }
+        };
     let parsed = match PasswordHash::new(&password_hash) {
         Ok(parsed) => parsed,
         Err(error) => {
@@ -1689,10 +1689,7 @@ async fn enroll_two_factor(
             return ApiError::service_unavailable().into_response();
         }
     };
-    if Argon2::default()
-        .verify_password(input.password.as_bytes(), &parsed)
-        .is_err()
-    {
+    if Argon2::default().verify_password(input.password.as_bytes(), &parsed).is_err() {
         return ApiError::unauthorized().into_response();
     }
     let email = match sqlx::query_scalar::<_, String>("SELECT email FROM users WHERE id = $1")
@@ -1720,12 +1717,12 @@ async fn enroll_two_factor(
     };
     let (nonce, ciphertext) =
         match encrypt_totp_secret(&state.totp_encryption_key, totp.secret().as_bytes()) {
-        Ok(encrypted) => encrypted,
-        Err(error) => {
-            tracing::error!(error, "TOTP secret encryption failed");
-            return ApiError::service_unavailable().into_response();
-        }
-    };
+            Ok(encrypted) => encrypted,
+            Err(error) => {
+                tracing::error!(error, "TOTP secret encryption failed");
+                return ApiError::service_unavailable().into_response();
+            }
+        };
     let result = sqlx::query(
         "INSERT INTO user_totp_authenticators (user_id, secret_nonce, secret_ciphertext, enabled_at, last_accepted_step, expires_at)
          VALUES ($1, $2, $3, NULL, NULL, NOW() + INTERVAL '15 minutes')
@@ -2009,11 +2006,12 @@ async fn disable_two_factor(
                 return ApiError::service_unavailable().into_response();
             }
         };
-        if let Err(error) =
-            sqlx::query("UPDATE user_totp_recovery_codes SET used_at = NOW() WHERE id = $1")
-                .bind(recovery_id)
-                .execute(&mut *transaction)
-                .await
+        if let Err(error) = sqlx::query(
+            "UPDATE user_totp_recovery_codes SET used_at = NOW() WHERE id = $1",
+        )
+        .bind(recovery_id)
+        .execute(&mut *transaction)
+        .await
         {
             tracing::error!(error = %error, "TOTP recovery code consumption failed");
             return ApiError::service_unavailable().into_response();
