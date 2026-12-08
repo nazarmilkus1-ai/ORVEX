@@ -66,3 +66,10 @@ For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_
 
 
 The account audit section also displays security events: successful and failed sign-ins, session rotation and logout, password changes and recovery, and email verification. Access is controlled by the `audit.read` permission. Secret credentials are never rendered in audit details.
+
+
+## Active sessions
+
+- The account Dashboard displays the current session and other active sessions with creation time, last activity, expiry and browser User-Agent when available.
+- Users with `sessions.manage` can revoke another active session. The current session is ended through logout.
+- Session data is account-scoped and returned only for the authenticated user. User-Agent is informational and may be missing or changed by a client.
