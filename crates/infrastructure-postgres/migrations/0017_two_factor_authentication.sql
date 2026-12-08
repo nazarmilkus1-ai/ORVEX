@@ -5,6 +5,7 @@ CREATE TABLE user_totp_authenticators (
     enabled_at TIMESTAMPTZ,
     last_accepted_step BIGINT CHECK (last_accepted_step IS NULL OR last_accepted_step >= 0),
     expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '15 minutes'),
+    enrollment_attempts INTEGER NOT NULL DEFAULT 0 CHECK (enrollment_attempts >= 0 AND enrollment_attempts <= 5),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
