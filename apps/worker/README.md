@@ -47,6 +47,9 @@ If the consumer's effect is in a different system that cannot share a transactio
 
 ## Current implementation boundary
 
-The worker currently implements PostgreSQL claiming, lease renewal, retry scheduling, timeout handling, acknowledgement, and bounded inbox dead-lettering. The SMTP publisher delivers email verification, password reset, account invitation, and new-browser sign-in alerts. The worker claims only these configured email event types.
+The worker currently implements PostgreSQL claiming, lease renewal, retry scheduling, timeout handling, acknowledgement, and bounded inbox dead-lettering. The SMTP publisher delivers email verification, password reset, account invitation, new-browser sign-in alerts, and email-change confirmation/security alerts. The worker claims only these configured email event types.
 
 New-browser alerts are created transactionally with the login session and account audit event. The email advises the user to review active sessions if they do not recognize the sign-in. Delivery requires a configured SMTP provider and a running worker.
+
+
+Email changes use three event types: `identity.email_change_confirmation_requested` sends the one-time confirmation link to the new address, `identity.email_change_requested_alert` notifies the current address when a request is created, and `identity.email_changed_alert` notifies the previous address after confirmation. Tokens are never written to worker logs.

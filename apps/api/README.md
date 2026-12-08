@@ -37,6 +37,7 @@ SIGINT and SIGTERM trigger graceful HTTP shutdown and close the database pool.
 
 - `POST /api/v1/auth/register`: creates a user, an account, an active membership, and the account's protected Owner role. Passwords must contain at least 12 characters. Registration creates a 24-hour email-verification token and an `identity.email_verification_requested` event in the PostgreSQL outbox.
 - `POST /api/v1/auth/verify-email`: consumes a valid one-time verification token.
+- `POST /api/v1/auth/email-change/confirm`: consumes a valid one-time token to confirm a requested primary email change.
 - `POST /api/v1/auth/resend-verification`: requests a replacement confirmation email. Responses do not reveal whether the address exists.
 - `POST /api/v1/auth/password-reset/request`: requests a password reset email. Responses do not reveal whether the address exists.
 - `POST /api/v1/auth/password-reset/confirm`: consumes a one-time reset token and changes the password.
@@ -79,6 +80,7 @@ Do not expose tokens in logs or analytics. SMTP credentials belong only in deplo
 
 - `GET /api/v1/account/profile`: returns the authenticated user's ID, email, display name, email verification timestamp and account creation timestamp. Requires `account.read`.
 - `PUT /api/v1/account/profile`: updates the authenticated user's display name. Email changes are intentionally handled by a separate confirmation flow, not this endpoint.
+- `POST /api/v1/account/email-change/request`: requires the current password and a new email address. It sends a one-time confirmation link to the new address and a security notice to the current address. The existing email remains primary until confirmation.
 - `GET /api/v1/account/members`: lists members of the active account, their status, join date and assigned role names. Requires `users.read`.
 - `PUT /api/v1/account/members/{user_id}/status`: suspends or reactivates a member with a required reason. Requires `users.manage`. Suspension revokes refresh sessions for that account immediately. The protected Owner membership cannot be changed.
 - `DELETE /api/v1/account/members/{user_id}`: permanently removes a membership, with a required reason. Requires `users.manage`. Refresh sessions for that account are revoked. The protected Owner membership and the current actor cannot be removed.
@@ -91,6 +93,15 @@ Do not expose tokens in logs or analytics. SMTP credentials belong only in deplo
 - `POST /api/v1/invitations/accept`: an authenticated, email-verified user accepts an invitation using its token. The token is SHA-256 hashed in PostgreSQL, checked against the user's verified email, and consumed in the same transaction as membership creation. The invited role is assigned atomically.
 - Reissuing an invitation to the same address revokes its previous pending invitation. Invitations cannot grant the protected Owner role. A user already active in the account cannot be invited again.
 - Invitation email events use the durable outbox and SMTP worker. The email contains a link to `/auth/accept-invitation`. The recipient must sign in using the invited email before accepting.
+
+### Email address change
+
+- The request endpoint validates the new address, rechecks the current password, and applies the existing per-address email request throttle (60-second cooldown, at most five requests per day).
+- A 32-character random token is stored only as a SHA-256 hash. It expires after 30 minutes, is single-use, and previous pending requests for the user are invalidated.
+- The new address is not written to `users` until its token is confirmed. The current address remains active during the pending period.
+- Confirmation updates `email`, `email_normalized` and `email_verified_at` in one PostgreSQL transaction, consumes pending tokens, revokes all refresh sessions, records `auth.email_changed`, and sends a security alert to the previous address.
+- The request and completion are audited. Token values and passwords are never written to audit records.
+- The SMTP worker must be configured and running for confirmation and security emails to be delivered. The API returns an accepted response without exposing whether the new address is already registered.
 
 ### Account roles and permissions
 
@@ -133,7 +144,7 @@ Do not expose the HS256 secret to dashboard clients. Supply it only as a deploym
 
 ### Account security audit
 
-Security-relevant identity actions are written to the account audit stream in the same PostgreSQL transaction as the session or credential change where applicable. Events include successful and failed password logins, new-browser sign-ins, refresh-session rotation and revocation, password changes and resets, and email verification. Failed attempts are associated only with known users and their active account memberships. Audit records contain action identifiers and session IDs, never passwords, access tokens, refresh tokens, verification tokens, reset tokens, or password hashes. Read events through `GET /api/v1/account/audit/events` with the `audit.read` permission.
+Security-relevant identity actions are written to the account audit stream in the same PostgreSQL transaction as the session or credential change where applicable. Events include successful and failed password logins, new-browser sign-ins, refresh-session rotation and revocation, password changes and resets, email verification, and email-change requests and confirmations. Failed attempts are associated only with known users and their active account memberships. Audit records contain action identifiers and session IDs, never passwords, access tokens, refresh tokens, verification tokens, reset tokens, or password hashes. Read events through `GET /api/v1/account/audit/events` with the `audit.read` permission.
 
 
 

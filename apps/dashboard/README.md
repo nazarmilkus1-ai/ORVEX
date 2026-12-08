@@ -9,6 +9,7 @@ React, TypeScript and Vite application for ORVEX account access.
 - `/auth/login` — signs in with email/password or a configured external provider, including the second-factor challenge when TOTP is enabled
 - `/auth/oauth/callback` — exchanges a one-time social login ticket, handles account selection and completes any required TOTP challenge
 - `/auth/verify-email?token=...` — consumes a one-time email verification token
+- `/auth/confirm-email-change?token=...` — confirms a requested primary email change and ends existing refresh sessions
 - `/auth/forgot-password` — requests a password reset email
 - `/auth/reset-password?token=...` — consumes a one-time password reset token
 - `/dashboard` — profile, team, invitations and role overview for the restored browser session
@@ -37,6 +38,7 @@ For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_
 ## Account management
 
 - Edit the personal display name and view the verified email address.
+- Request a primary email change after re-entering the current password. The current address stays active until the new address is confirmed.
 - View account members, their active/suspended state and assigned roles when permitted.
 - Create and revoke seven-day email invitations. An invitation may assign a custom initial role or leave the member without a role.
 - Create custom roles. New roles start without permissions.
@@ -50,6 +52,13 @@ For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_
 - Both audit streams load 50 entries at a time and support stable cursor-based loading of older entries.
 - All member lifecycle operations are recorded in the account audit table.
 - Invitation acceptance requires a signed-in, email-verified account whose address matches the invitation.
+
+## Email address changes
+
+- The account profile section accepts a new email address and the current password.
+- ORVEX emails a one-time confirmation link to the new address and a security notice to the current address.
+- The new address becomes primary only after confirmation. Confirmation revokes all refresh sessions, so the user signs in again.
+- The confirmation link expires after 30 minutes and can be used once.
 
 ## Authentication and browser storage
 
