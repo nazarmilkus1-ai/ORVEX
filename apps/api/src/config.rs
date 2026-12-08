@@ -93,11 +93,6 @@ impl AppConfig {
             .into_iter()
             .flatten()
             .collect::<Vec<_>>();
-        if !social_providers.is_empty() && cors_allowed_origins.is_empty() {
-            return Err(ConfigError(
-                "ORVEX_CORS_ALLOWED_ORIGINS must be configured when social sign-in is enabled".into(),
-            ));
-        }
 
         let trusted_proxy_ips = parse_ip_list(
             &env::var("ORVEX_TRUSTED_PROXY_IPS").unwrap_or_default(),
@@ -111,6 +106,11 @@ impl AppConfig {
             .filter(|origin| !origin.is_empty())
             .map(str::to_owned)
             .collect::<Vec<_>>();
+        if !social_providers.is_empty() && cors_allowed_origins.is_empty() {
+            return Err(ConfigError(
+                "ORVEX_CORS_ALLOWED_ORIGINS must be configured when social sign-in is enabled".into(),
+            ));
+        }
         if cors_allowed_origins
             .iter()
             .any(|origin| !valid_origin(origin))
