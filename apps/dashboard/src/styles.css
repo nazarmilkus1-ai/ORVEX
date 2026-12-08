@@ -146,3 +146,13 @@ button, input { font: inherit; }
   .audit-row { flex-direction: column; }
   .audit-row time { text-align: left; }
 }
+
+
+.session-list { display: grid; gap: 8px; }
+.session-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(3, 12, 8, 0.22); }
+.session-info { display: grid; min-width: 0; gap: 5px; }
+.session-info strong { color: #dcebe2; font-size: 11px; font-weight: 650; }
+.session-info span, .session-info small { overflow-wrap: anywhere; color: var(--muted); font-size: 10px; line-height: 1.5; }
+@media (max-width: 560px) {
+  .session-row { flex-direction: column; }
+}
