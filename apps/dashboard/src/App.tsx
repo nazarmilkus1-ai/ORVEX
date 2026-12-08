@@ -48,6 +48,40 @@ async function refreshSession(): Promise<TokenResponse> {
   return navigator.locks.request("orvex-refresh-session", request);
 }
 
+async function protectedRequest<T>(
+  path: string,
+  session: SessionData,
+  method = "GET",
+  body?: Record<string, string | null>,
+): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method,
+    credentials: "include",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${session.access_token}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (response.ok) {
+    if (response.status === 204) return undefined as T;
+    return (await response.json()) as T;
+  }
+  let message = "Запит не виконано. Спробуй ще раз.";
+  try {
+    const payload: unknown = await response.json();
+    if (typeof payload === "object" && payload !== null && "error" in payload &&
+      typeof payload.error === "object" && payload.error !== null &&
+      "message" in payload.error && typeof payload.error.message === "string") {
+      message = payload.error.message;
+    }
+  } catch {
+    // Keep a generic error when the response is not JSON.
+  }
+  throw new Error(message);
+}
+
 function Brand() {
   return (
     <a className="brand" href="/" aria-label="ORVEX, головна">
@@ -346,10 +380,45 @@ function RegisterForm() {
   );
 }
 
+type ProfileData = {
+  user_id: string;
+  email: string;
+  display_name: string;
+  email_verified_at: string | null;
+  created_at: string;
+};
+type MemberData = {
+  user_id: string;
+  email: string;
+  display_name: string;
+  status: string;
+  joined_at: string;
+  roles: string[];
+};
+type RoleData = { id: string; name: string; is_owner: boolean; permissions: string[] };
+type InvitationData = {
+  id: string;
+  email: string;
+  role_name: string | null;
+  created_at: string;
+  expires_at: string;
+};
+
 function DashboardHome({ session, onLogout, onSessionUpdate }: { session: SessionData; onLogout: () => void; onSessionUpdate: (session: SessionData) => void }) {
-  const [identity, setIdentity] = useState<{ subject: string; account_id: string; permissions: string[] } | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [profile, setProfile] = useState<ProfileData | null>(null);
+  const [members, setMembers] = useState<MemberData[]>([]);
+  const [roles, setRoles] = useState<RoleData[]>([]);
+  const [invitations, setInvitations] = useState<InvitationData[]>([]);
+  const [displayName, setDisplayName] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("");
+  const [newRoleName, setNewRoleName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const canReadMembers = session.permissions.includes("users.read");
+  const canManageUsers = session.permissions.includes("users.manage");
+  const canReadRoles = session.permissions.includes("roles.read");
+  const canManageRoles = session.permissions.includes("roles.manage");
 
   useEffect(() => {
     let active = true;
@@ -357,43 +426,90 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     const timer = window.setTimeout(async () => {
       try {
         const rotated = await refreshSession();
-        if (active) {
-          onSessionUpdate({ ...rotated, expiresAt: Date.now() + rotated.expires_in * 1000 });
-        }
+        if (active) onSessionUpdate({ ...rotated, expiresAt: Date.now() + rotated.expires_in * 1000 });
       } catch {
         if (active) onLogout();
       }
     }, delay);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
+    return () => { active = false; window.clearTimeout(timer); };
   }, [session.expiresAt, onSessionUpdate]);
+
+  async function loadAccount() {
+    const results = await Promise.all([
+      protectedRequest<ProfileData>("/api/v1/account/profile", session),
+      canReadMembers ? protectedRequest<MemberData[]>("/api/v1/account/members", session) : Promise.resolve([]),
+      canReadRoles ? protectedRequest<RoleData[]>("/api/v1/account/roles", session) : Promise.resolve([]),
+      canManageUsers ? protectedRequest<InvitationData[]>("/api/v1/account/invitations", session) : Promise.resolve([]),
+    ]);
+    setProfile(results[0]);
+    setDisplayName(results[0].display_name);
+    setMembers(results[1]);
+    setRoles(results[2]);
+    setInvitations(results[3]);
+  }
 
   useEffect(() => {
     let active = true;
-    async function loadIdentity() {
-      try {
-        let current = session;
-        if (Date.now() >= current.expiresAt - 30_000) {
-          const rotated = await refreshSession();
-          current = { ...rotated, expiresAt: Date.now() + rotated.expires_in * 1000 };
-          onSessionUpdate(current);
-        }
-        const response = await fetch(`${API_BASE}/api/v1/me`, {
-          credentials: "include",
-          headers: { Accept: "application/json", Authorization: `Bearer ${current.access_token}` },
-        });
-        if (!response.ok) throw new Error("Сесію завершено. Увійди ще раз.");
-        const payload = await response.json();
-        if (active) setIdentity(payload);
-      } catch (error) {
-        if (active) setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося завантажити акаунт." });
-      }
-    }
-    void loadIdentity();
+    loadAccount().catch((error: unknown) => {
+      if (active) setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося завантажити дані акаунта." });
+    });
     return () => { active = false; };
-  }, [session]);
+  }, [session.access_token]);
+
+  async function runAction(action: () => Promise<void>, successMessage: string) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await action();
+      await loadAccount();
+      setNotice({ kind: "success", message: successMessage });
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Операцію не виконано." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runAction(async () => {
+      const updated = await protectedRequest<ProfileData>("/api/v1/account/profile", session, "PUT", { display_name: displayName });
+      setProfile(updated);
+    }, "Профіль оновлено.");
+  }
+
+  async function inviteMember(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runAction(async () => {
+      await protectedRequest("/api/v1/account/invitations", session, "POST", {
+        email: inviteEmail,
+        role_id: inviteRole || null,
+      });
+      setInviteEmail("");
+      setInviteRole("");
+    }, "Запрошення створено. Лист надійде після обробки поштовим worker.");
+  }
+
+  async function createRole(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runAction(async () => {
+      await protectedRequest("/api/v1/account/roles", session, "POST", { name: newRoleName });
+      setNewRoleName("");
+    }, "Роль створено. Вона не має дозволів за замовчуванням.");
+  }
+
+  async function assignRole(userId: string, roleId: string) {
+    if (!roleId) return;
+    await runAction(async () => {
+      await protectedRequest(`/api/v1/account/members/${userId}/roles/${roleId}`, session, "PUT");
+    }, "Роль призначено.");
+  }
+
+  async function revokeInvitation(invitationId: string) {
+    await runAction(async () => {
+      await protectedRequest(`/api/v1/account/invitations/${invitationId}`, session, "DELETE");
+    }, "Запрошення відкликано.");
+  }
 
   async function logout() {
     setBusy(true);
@@ -402,32 +518,120 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       await apiRequest("/logout");
       onLogout();
     } catch (error) {
-      setNotice({
-        kind: "error",
-        message: error instanceof Error ? error.message : "Не вдалося завершити сесію. Перевір підключення та повтори.",
-      });
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося завершити сесію. Перевір підключення та повтори." });
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <AuthCard title={session.account_name} subtitle="Твій акаунт ORVEX готовий до налаштування серверів.">
+    <AuthCard title={session.account_name} subtitle="Керування профілем і командою акаунта ORVEX.">
+      <NoticeView notice={notice} />
+      <section className="dashboard-section">
+        <h3>Особистий профіль</h3>
+        <form className="form-stack" onSubmit={saveProfile}>
+          <label>Ім'я<input value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={80} required /></label>
+          <label>Email<input value={profile?.email ?? ""} readOnly /></label>
+          <div className="field-hint">{profile?.email_verified_at ? "Email підтверджено" : "Email ще не підтверджено"}</div>
+          <button className="secondary-button" type="submit" disabled={busy || !profile}>Зберегти профіль</button>
+        </form>
+      </section>
+
+      {canReadMembers && <section className="dashboard-section">
+        <div className="section-heading"><h3>Команда</h3><span>{members.length} учасників</span></div>
+        <div className="member-list">
+          {members.map((member) => <article className="member-row" key={member.user_id}>
+            <div className="member-info">
+              <strong>{member.display_name}</strong>
+              <span>{member.email}</span>
+              <small>{member.roles.length ? member.roles.join(", ") : "Без ролі"} · {member.status}</small>
+            </div>
+            {canManageRoles && <select aria-label={`Призначити роль ${member.display_name}`} defaultValue="" onChange={(event) => void assignRole(member.user_id, event.target.value)} disabled={busy}>
+              <option value="">Призначити роль…</option>
+              {roles.filter((role) => !role.is_owner).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+            </select>}
+          </article>)}
+        </div>
+      </section>}
+
+      {canManageUsers && <section className="dashboard-section">
+        <h3>Запросити учасника</h3>
+        <form className="form-stack" onSubmit={inviteMember}>
+          <label>Email учасника<input type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} maxLength={254} required /></label>
+          <label>Початкова роль
+            <select value={inviteRole} onChange={(event) => setInviteRole(event.target.value)}>
+              <option value="">Без ролі</option>
+              {roles.filter((role) => !role.is_owner).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+            </select>
+          </label>
+          <button className="primary-button" type="submit" disabled={busy}>Надіслати запрошення</button>
+        </form>
+        {invitations.length > 0 && <div className="invitation-list">
+          <h4>Очікують прийняття</h4>
+          {invitations.map((invitation) => <div className="invitation-row" key={invitation.id}>
+            <div><strong>{invitation.email}</strong><span>{invitation.role_name ?? "Без ролі"} · до {new Date(invitation.expires_at).toLocaleDateString()}</span></div>
+            <button type="button" className="text-button" onClick={() => void revokeInvitation(invitation.id)} disabled={busy}>Відкликати</button>
+          </div>)}
+        </div>}
+      </section>}
+
+      {canReadRoles && <section className="dashboard-section">
+        <h3>Ролі акаунта</h3>
+        <div className="role-list">
+          {roles.map((role) => <div className="role-row" key={role.id}>
+            <strong>{role.name}{role.is_owner ? " · системна" : ""}</strong>
+            <span>{role.permissions.length} дозволів</span>
+          </div>)}
+        </div>
+        {canManageRoles && <form className="form-stack role-create" onSubmit={createRole}>
+          <label>Нова роль<input value={newRoleName} onChange={(event) => setNewRoleName(event.target.value)} maxLength={64} required /></label>
+          <button className="secondary-button" type="submit" disabled={busy}>Створити роль</button>
+        </form>}
+      </section>}
+
       <div className="account-summary">
         <div><span>ACCOUNT ID</span><strong>{session.account_id}</strong></div>
         <div><span>USER ID</span><strong>{session.user_id}</strong></div>
-        <div><span>Дозволи</span><strong>{identity?.permissions?.length ?? session.permissions.length}</strong></div>
+        <div><span>Дозволи</span><strong>{session.permissions.length}</strong></div>
       </div>
-      <NoticeView notice={notice} />
-      <div className="notice notice-info">Refresh-сесія зберігається в HttpOnly cookie на 30 днів. Access-токен оновлюється автоматично та не записується в браузерне сховище.</div>
-      <button className="secondary-button" type="button" onClick={() => void logout()} disabled={busy}>{busy ? "Вихід…" : "Вийти з акаунта"}</button>
+      <div className="notice notice-info">Refresh-сесія зберігається в HttpOnly cookie на 30 днів. Access-токен оновлюється автоматично.</div>
+      <button className="secondary-button" type="button" onClick={() => void logout()} disabled={busy}>{busy ? "Обробка…" : "Вийти з акаунта"}</button>
     </AuthCard>
   );
 }
 
+function AcceptInvitation({ session }: { session: SessionData }) {
+  const [notice, setNotice] = useState<Notice | null>({ kind: "info", message: "Перевіряємо запрошення…" });
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get("token") ?? "";
+    let active = true;
+    if (!token) {
+      setNotice({ kind: "error", message: "У посиланні немає токена запрошення." });
+      return;
+    }
+    protectedRequest<{ status: string; account_id: string }>(
+      "/api/v1/invitations/accept", session, "POST", { token },
+    ).then((result) => {
+      if (active) {
+        setDone(true);
+        setNotice({ kind: "success", message: `Запрошення прийнято. ID нового акаунта: ${result.account_id}. Вийди та увійди знову, щоб вибрати його.` });
+      }
+    }).catch((error: unknown) => {
+      if (active) setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося прийняти запрошення." });
+    });
+    return () => { active = false; };
+  }, [session.access_token]);
+  return <AuthCard title="Запрошення до акаунта" subtitle="Приєднання до команди ORVEX">
+    <NoticeView notice={notice} />
+    {done && <a className="primary-link" href="/dashboard">Відкрити Dashboard <span>→</span></a>}
+    {!done && <a className="text-link" href="/dashboard">Повернутися до Dashboard</a>}
+  </AuthCard>;
+}
+
 export default function App() {
   const path = window.location.pathname.replace(/\/$/, "") || "/";
-  const shouldRestoreSession = path === "/" || path === "/dashboard" || path === "/auth/login";
+  const shouldRestoreSession = path === "/" || path === "/dashboard" || path === "/auth/login" || path === "/auth/accept-invitation";
   const [session, setSession] = useState<SessionData | null>(null);
   const [restoring, setRestoring] = useState(shouldRestoreSession);
 
@@ -464,6 +668,9 @@ export default function App() {
       break;
     case "/auth/register":
       page = <RegisterForm />;
+      break;
+    case "/auth/accept-invitation":
+      page = session ? <AcceptInvitation session={session} /> : <LoginForm onLogin={setSession} />;
       break;
     case "/dashboard":
       page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <LoginForm onLogin={setSession} />;
