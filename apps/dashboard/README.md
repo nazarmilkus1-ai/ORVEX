@@ -1,14 +1,16 @@
 # ORVEX Dashboard
 
-Initial React + TypeScript dashboard shell for account verification and password recovery.
+React, TypeScript and Vite application for ORVEX account access.
 
 ## Routes
 
 - `/` — entry page
+- `/auth/register` — creates an ORVEX user and account
+- `/auth/login` — signs in and opens the account dashboard
 - `/auth/verify-email?token=...` — consumes a one-time email verification token
 - `/auth/forgot-password` — requests a password reset email
 - `/auth/reset-password?token=...` — consumes a one-time password reset token
-- `/auth/login` and `/auth/register` — temporary route placeholders until the full session flow is connected
+- `/dashboard` — account overview for the active in-memory session
 
 ## Development
 
@@ -17,12 +19,25 @@ npm install
 npm run dev
 ```
 
-## Production build
+## Build
 
 ```bash
+npm run typecheck
 npm run build
 ```
 
-Set `VITE_ORVEX_API_BASE_URL` when the API is hosted on a different origin. When omitted, the dashboard calls the API on the same origin under `/api/v1`.
+## API connection
 
-The dashboard does not persist access or refresh tokens in browser local storage. Session handling will be implemented with the dedicated authentication flow.
+Set `VITE_ORVEX_API_BASE_URL` to the API origin, without a trailing slash. When omitted, the Dashboard calls the API on the same origin under `/api/v1`.
+
+For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_CORS_ALLOWED_ORIGINS` allowlist.
+
+## Authentication and browser storage
+
+- Registration submits display name, account name, email and password to the API.
+- Login receives access and refresh tokens from the API.
+- Access and refresh tokens remain in JavaScript memory only. They are not written to localStorage, sessionStorage, cookies or IndexedDB.
+- The refresh token rotates when the access token is close to expiry while the Dashboard is open.
+- Reloading the page ends the in-memory browser session. The user signs in again.
+- Logout revokes the refresh token through the API.
+- A persistent production browser session requires a same-origin backend-for-frontend (BFF) or API cookie-session implementation using HttpOnly, Secure and SameSite cookies. This Dashboard does not persist bearer tokens in browser storage.
