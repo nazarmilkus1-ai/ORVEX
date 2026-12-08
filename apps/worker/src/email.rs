@@ -83,6 +83,19 @@ impl EventPublisher for SmtpEmailPublisher {
                     ),
                 )
             }
+            "identity.new_browser_login_detected" => {
+                let account_name = payload
+                    .get("account_name")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| PublishError::new("new-browser event is missing account name"))?;
+                (
+                    "New sign-in to your ORVEX account",
+                    format!(
+                        "A sign-in to your ORVEX account was detected from a browser signature not seen in previous sessions.\n\nAccount: {account_name}\n\nIf this was you, no action is required. If you do not recognize this sign-in, open ORVEX, review active sessions, revoke sessions you do not recognize, and change your password.\n\nOpen ORVEX: {}",
+                        self.public_base_url
+                    ),
+                )
+            }
             "identity.account_invitation_requested" => {
                 let token = payload
                     .get("invitation_token")
