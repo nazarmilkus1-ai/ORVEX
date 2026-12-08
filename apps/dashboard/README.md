@@ -44,6 +44,8 @@ For a separately hosted API, add the exact Dashboard origin to the API's `ORVEX_
 - Suspend and reactivate members with a required reason. Suspension revokes refresh sessions scoped to the account.
 - Remove a member from the current account with a confirmation and required reason. Their global ORVEX user and other account memberships are unaffected.
 - Owner and the current user are protected from member lifecycle actions. The API enforces these rules regardless of Dashboard visibility.
+- View the account-scoped member lifecycle audit history when granted `audit.read`, including actor, target, required reason and timestamp.
+- Audit history loads 50 entries at a time and supports stable cursor-based loading of older entries.
 - All member lifecycle operations are recorded in the account audit table.
 - Invitation acceptance requires a signed-in, email-verified account whose address matches the invitation.
 
