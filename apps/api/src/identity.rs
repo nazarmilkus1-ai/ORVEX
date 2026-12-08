@@ -626,12 +626,11 @@ async fn change_password(
             return ApiError::service_unavailable().into_response();
         }
     };
-    let stored_hash = sqlx::query_scalar::<_, String>(
-        "SELECT password_hash FROM users WHERE id = $1 FOR UPDATE",
-    )
-    .bind(user_id)
-    .fetch_optional(&mut *transaction)
-    .await;
+    let stored_hash =
+        sqlx::query_scalar::<_, String>("SELECT password_hash FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_optional(&mut *transaction)
+            .await;
     let stored_hash = match stored_hash {
         Ok(Some(hash)) => hash,
         Ok(None) => return ApiError::unauthorized().into_response(),
