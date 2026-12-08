@@ -39,9 +39,9 @@ SIGINT and SIGTERM trigger graceful HTTP shutdown and close the database pool.
 - `POST /api/v1/auth/resend-verification`: requests a replacement confirmation email. Responses do not reveal whether the address exists.
 - `POST /api/v1/auth/password-reset/request`: requests a password reset email. Responses do not reveal whether the address exists.
 - `POST /api/v1/auth/password-reset/confirm`: consumes a one-time reset token and changes the password.
-- `POST /api/v1/auth/login`: accepts a verified email and password. An optional `account_id` selects the active account when the user belongs to more than one.
-- `POST /api/v1/auth/refresh`: rotates a refresh token. The previous token is revoked in the same transaction.
-- `POST /api/v1/auth/logout`: revokes the supplied refresh token.
+- `POST /api/v1/auth/login`: accepts a verified email and password. If the user has multiple active account memberships, it returns the account choices after password verification. The client repeats login with the selected `account_id`. An exact allowed `Origin` header is required.
+- `POST /api/v1/auth/refresh`: reads the HttpOnly refresh cookie, rotates it in the same transaction, and returns a new access token. The previous token is revoked.
+- `POST /api/v1/auth/logout`: revokes the refresh session from the HttpOnly cookie and clears the cookie. An exact allowed `Origin` header is required.
 
 Registration request:
 
@@ -63,7 +63,7 @@ Login request:
 }
 ```
 
-Access tokens are HS256 JWTs valid for 15 minutes. Refresh tokens are random opaque values valid for 30 days. Only SHA-256 hashes of refresh, email-verification, and password-reset tokens are stored in PostgreSQL. Passwords are hashed with Argon2id through the Argon2 crate defaults. The API never returns password hashes or stored token hashes.
+Access tokens are HS256 JWTs valid for 15 minutes and returned in JSON. Refresh tokens are random opaque values valid for 30 days and are sent only as an HttpOnly cookie. The API never returns refresh tokens in JSON. Only SHA-256 hashes of refresh, email-verification, and password-reset tokens are stored in PostgreSQL. Passwords are hashed with Argon2id through the Argon2 crate defaults. The API never returns password hashes or stored token hashes.
 
 Email requests are written to the PostgreSQL outbox in the same transaction as their one-time tokens. Event types are `identity.email_verification_requested` and `identity.password_reset_requested`. The event payload contains the recipient address and one-time token for the mail worker. The API applies a per-address cooldown of 60 seconds and a maximum of five requests per action per day. The response is generic to prevent account enumeration.
 
