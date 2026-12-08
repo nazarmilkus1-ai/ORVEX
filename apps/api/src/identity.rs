@@ -1783,15 +1783,15 @@ async fn confirm_two_factor_enrollment(
             return ApiError::service_unavailable().into_response();
         }
     };
-    let row = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, Option<chrono::DateTime<Utc>>)>(
-        "SELECT secret_nonce, secret_ciphertext, enabled_at
+    let row = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, Option<chrono::DateTime<Utc>>, i32)>(
+        "SELECT secret_nonce, secret_ciphertext, enabled_at, enrollment_attempts
          FROM user_totp_authenticators
          WHERE user_id = $1 AND expires_at > NOW() FOR UPDATE",
     )
     .bind(user_id)
     .fetch_optional(&mut *transaction)
     .await;
-    let (nonce, ciphertext, enabled_at) = match row {
+    let (nonce, ciphertext, enabled_at, enrollment_attempts) = match row {
         Ok(Some(row)) => row,
         Ok(None) => {
             return ApiError::conflict(
@@ -1805,6 +1805,13 @@ async fn confirm_two_factor_enrollment(
             return ApiError::service_unavailable().into_response();
         }
     };
+    if enrollment_attempts >= 5 {
+        return ApiError::conflict(
+            "two_factor_enrollment_attempts_exhausted",
+            "Restart two-factor setup to try again",
+        )
+        .into_response();
+    }
     if enabled_at.is_some() {
         return ApiError::conflict(
             "two_factor_already_enabled",
@@ -1827,6 +1834,25 @@ async fn confirm_two_factor_enrollment(
         }
     };
     let Some(step) = totp.check_current(&input.code) else {
+        if let Err(error) = sqlx::query(
+            "UPDATE user_totp_authenticators
+             SET enrollment_attempts = enrollment_attempts + 1,
+                 expires_at = CASE WHEN enrollment_attempts + 1 >= 5
+                                   THEN NOW() ELSE expires_at END,
+                 updated_at = NOW()
+             WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await
+        {
+            tracing::error!(error = %error, "TOTP enrollment failure counter update failed");
+            return ApiError::service_unavailable().into_response();
+        }
+        if let Err(error) = transaction.commit().await {
+            tracing::error!(error = %error, "TOTP enrollment failed-attempt commit failed");
+            return ApiError::service_unavailable().into_response();
+        }
         return ApiError::unauthorized().into_response();
     };
     let recovery_codes = generate_recovery_codes();
@@ -2098,6 +2124,22 @@ async fn verify_two_factor_login(
             return ApiError::service_unavailable().into_response();
         }
     };
+    match login_is_blocked(&state.pool, &user_email).await {
+        Ok(true) => return ApiError::unauthorized().into_response(),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor email throttle lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+    match source_login_is_blocked(&state.pool, &state.rate_limit_key, client_ip).await {
+        Ok(true) => return ApiError::unauthorized().into_response(),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::error!(error = %error, "two-factor source throttle lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
     let authenticator = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, Option<i64>)>(
         "SELECT secret_nonce, secret_ciphertext, last_accepted_step
          FROM user_totp_authenticators WHERE user_id = $1 AND enabled_at IS NOT NULL
