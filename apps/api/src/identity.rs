@@ -1466,7 +1466,8 @@ fn hash_password(password: &str) -> Result<String, argon2::password_hash::Error>
 }
 
 fn source_ip_hash(secret: &[u8], ip: IpAddr) -> Vec<u8> {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(secret).expect("HMAC accepts keys of any length");
+    let mut mac =
+        <Hmac<Sha256> as Mac>::new_from_slice(secret).expect("HMAC accepts keys of any length");
     mac.update(b"orvex-login-source-v1:");
     mac.update(ip.to_string().as_bytes());
     mac.finalize().into_bytes().to_vec()
