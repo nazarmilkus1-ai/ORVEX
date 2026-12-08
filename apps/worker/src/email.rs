@@ -2,8 +2,7 @@
 
 use async_trait::async_trait;
 use lettre::{
-    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
-    message::Mailbox,
+    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::Mailbox,
     transport::smtp::authentication::Credentials,
 };
 use orvex_infrastructure_postgres::OutboxMessage;
@@ -111,14 +110,16 @@ mod tests {
 
     #[test]
     fn publisher_requires_https_public_base_url() {
-        assert!(SmtpEmailPublisher::new(
-            "smtp.example.com",
-            587,
-            "user",
-            "secret",
-            "ORVEX <no-reply@example.com>",
-            "http://example.com",
-        )
-        .is_err());
+        assert!(
+            SmtpEmailPublisher::new(
+                "smtp.example.com",
+                587,
+                "user",
+                "secret",
+                "ORVEX <no-reply@example.com>",
+                "http://example.com",
+            )
+            .is_err()
+        );
     }
 }
