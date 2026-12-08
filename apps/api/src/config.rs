@@ -1,4 +1,4 @@
-use std::{env, error::Error, fmt, net::SocketAddr, time::Duration};
+use std::{env, error::Error, fmt, net::{IpAddr, SocketAddr}, time::Duration};
 
 #[derive(Clone, Debug)]
 pub struct AppConfig {
@@ -34,9 +34,13 @@ impl AppConfig {
 
         let host = env::var("ORVEX_BIND").unwrap_or_else(|_| "0.0.0.0".into());
         let port = parse_env("ORVEX_PORT", 8080_u16)?;
-        let bind_address = format!("{host}:{port}").parse().map_err(|_| {
-            ConfigError("ORVEX_BIND and ORVEX_PORT must form a valid socket address".into())
-        })?;
+        let ip: IpAddr = host
+            .parse()
+            .map_err(|_| ConfigError("ORVEX_BIND must be a valid IP address".into()))?;
+        if port == 0 {
+            return Err(ConfigError("ORVEX_PORT must be greater than zero".into()));
+        }
+        let bind_address = SocketAddr::new(ip, port);
         let max_db_connections = parse_env("ORVEX_DB_MAX_CONNECTIONS", 10_u32)?;
         if max_db_connections == 0 {
             return Err(ConfigError(
