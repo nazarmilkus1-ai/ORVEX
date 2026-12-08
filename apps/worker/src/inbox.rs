@@ -230,7 +230,13 @@ impl InboxDispatcher {
         report: &mut InboxBatchReport,
     ) -> Result<(), InboxWorkerError> {
         let token = message.lock_token.ok_or(InboxWorkerError::InvalidLease)?;
-        let diagnostic: String = diagnostic.chars().take(2000).collect();
+        let diagnostic_end = diagnostic
+            .char_indices()
+            .map(|(index, _)| index)
+            .take_while(|index| *index <= 2_000)
+            .last()
+            .unwrap_or(0);
+        let diagnostic = &diagnostic[..diagnostic_end];
         if message.attempts >= self.max_attempts {
             if self
                 .repository
@@ -298,6 +304,4 @@ pub enum InboxWorkerError {
     Repository(orvex_infrastructure_postgres::inbox::InboxError),
     /// A claimed inbox record did not contain its lease token.
     InvalidLease,
-    /// A persisted event could not be converted into a validated application event.
-    InvalidEvent,
 }
