@@ -10,7 +10,7 @@ use axum::{
         header::{COOKIE, ORIGIN, SET_COOKIE},
     },
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use chrono::{Duration, Utc};
 use jsonwebtoken::{EncodingKey, Header, encode};
@@ -69,6 +69,17 @@ pub fn routes() -> Router<IdentityState> {
 pub fn protected_routes() -> Router<IdentityState> {
     Router::new()
         .route("/api/v1/account/password", put(change_password))
+        .route("/api/v1/account/profile", get(get_profile).put(update_profile))
+        .route("/api/v1/account/members", get(list_members))
+        .route(
+            "/api/v1/account/invitations",
+            get(list_invitations).post(create_invitation),
+        )
+        .route(
+            "/api/v1/account/invitations/{invitation_id}",
+            delete(revoke_invitation),
+        )
+        .route("/api/v1/invitations/accept", post(accept_invitation))
         .route("/api/v1/account/roles", get(list_roles).post(create_role))
         .route("/api/v1/account/permissions", get(list_permissions))
         .route(
@@ -1589,6 +1600,60 @@ mod tests {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateProfileRequest {
+    display_name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateInvitationRequest {
+    email: String,
+    role_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AcceptInvitationRequest {
+    token: String,
+}
+
+#[derive(Serialize)]
+struct ProfileView {
+    user_id: Uuid,
+    email: String,
+    display_name: String,
+    email_verified_at: Option<chrono::DateTime<Utc>>,
+    created_at: chrono::DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+struct MemberView {
+    user_id: Uuid,
+    email: String,
+    display_name: String,
+    status: String,
+    joined_at: chrono::DateTime<Utc>,
+    roles: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct InvitationView {
+    id: Uuid,
+    email: String,
+    role_name: Option<String>,
+    created_at: chrono::DateTime<Utc>,
+    expires_at: chrono::DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+struct InvitationCreatedResponse {
+    id: Uuid,
+    email: String,
+    expires_at: chrono::DateTime<Utc>,
+}
+
 #[derive(Serialize)]
 struct RoleView {
     id: Uuid,
@@ -1617,6 +1682,366 @@ struct RolePermissionsRequest {
 
 fn has_permission(claims: &AuthClaims, permission: &str) -> bool {
     claims.has_permission(permission)
+}
+
+async fn get_profile(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+) -> Response {
+    if !has_permission(&claims, "account.read") {
+        return ApiError::forbidden().into_response();
+    }
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    match sqlx::query_as::<_, (Uuid, String, String, Option<chrono::DateTime<Utc>>, chrono::DateTime<Utc>)>(
+        "SELECT id, email, display_name, email_verified_at, created_at FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        Ok(Some((user_id, email, display_name, email_verified_at, created_at))) => {
+            Json(ProfileView { user_id, email, display_name, email_verified_at, created_at }).into_response()
+        }
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "profile lookup failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn update_profile(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Json(input): Json<UpdateProfileRequest>,
+) -> Response {
+    let display_name = input.display_name.trim();
+    if display_name.is_empty() || display_name.chars().count() > 80 {
+        return ApiError::invalid_input().into_response();
+    }
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    match sqlx::query_as::<_, (Uuid, String, String, Option<chrono::DateTime<Utc>>, chrono::DateTime<Utc>)>(
+        "UPDATE users SET display_name = $2, updated_at = NOW() WHERE id = $1 \
+         RETURNING id, email, display_name, email_verified_at, created_at",
+    )
+    .bind(user_id)
+    .bind(display_name)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        Ok(Some((user_id, email, display_name, email_verified_at, created_at))) => {
+            Json(ProfileView { user_id, email, display_name, email_verified_at, created_at }).into_response()
+        }
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "profile update failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn list_members(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+) -> Response {
+    if !has_permission(&claims, "users.read") {
+        return ApiError::forbidden().into_response();
+    }
+    let result = sqlx::query_as::<_, (Uuid, String, String, String, chrono::DateTime<Utc>, Vec<String>)>(
+        "SELECT u.id, u.email, u.display_name, m.status, m.created_at, \
+         COALESCE(array_agg(r.name ORDER BY lower(r.name)) FILTER (WHERE r.id IS NOT NULL), ARRAY[]::text[]) \
+         FROM account_memberships m JOIN users u ON u.id = m.user_id \
+         LEFT JOIN membership_roles mr ON mr.membership_id = m.id \
+         LEFT JOIN roles r ON r.id = mr.role_id AND r.account_id = m.account_id \
+         WHERE m.account_id = $1 GROUP BY u.id, m.id ORDER BY m.created_at",
+    )
+    .bind(claims.account_id)
+    .fetch_all(&state.pool)
+    .await;
+    match result {
+        Ok(rows) => Json(rows.into_iter().map(|(user_id, email, display_name, status, joined_at, roles)| {
+            MemberView { user_id, email, display_name, status, joined_at, roles }
+        }).collect::<Vec<_>>()).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "account member listing failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn list_invitations(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+) -> Response {
+    if !has_permission(&claims, "users.manage") {
+        return ApiError::forbidden().into_response();
+    }
+    let result = sqlx::query_as::<_, (Uuid, String, Option<String>, chrono::DateTime<Utc>, chrono::DateTime<Utc>)>(
+        "SELECT i.id, i.email, r.name, i.created_at, i.expires_at \
+         FROM account_invitations i LEFT JOIN roles r ON r.id = i.role_id AND r.account_id = i.account_id \
+         WHERE i.account_id = $1 AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > NOW() \
+         ORDER BY i.created_at DESC",
+    )
+    .bind(claims.account_id)
+    .fetch_all(&state.pool)
+    .await;
+    match result {
+        Ok(rows) => Json(rows.into_iter().map(|(id, email, role_name, created_at, expires_at)| {
+            InvitationView { id, email, role_name, created_at, expires_at }
+        }).collect::<Vec<_>>()).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "account invitation listing failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+async fn create_invitation(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Json(input): Json<CreateInvitationRequest>,
+) -> Response {
+    if !has_permission(&claims, "users.manage") {
+        return ApiError::forbidden().into_response();
+    }
+    let email = input.email.trim();
+    let email_normalized = email.to_lowercase();
+    if !valid_email(&email_normalized) {
+        return ApiError::invalid_input().into_response();
+    }
+    let Ok(inviter_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "invitation transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let account = sqlx::query_as::<_, (String, String)>(
+        "SELECT a.name, u.display_name FROM accounts a JOIN users u ON u.id = $2 WHERE a.id = $1",
+    )
+    .bind(claims.account_id)
+    .bind(inviter_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+    let (account_name, inviter_name) = match account {
+        Ok(Some(row)) => row,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "invitation account lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if let Some(role_id) = input.role_id {
+        let role_exists = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM roles WHERE id = $1 AND account_id = $2 AND is_owner = FALSE)",
+        )
+        .bind(role_id)
+        .bind(claims.account_id)
+        .fetch_one(&mut *transaction)
+        .await;
+        match role_exists {
+            Ok(true) => {}
+            Ok(false) => return ApiError::invalid_input().into_response(),
+            Err(error) => {
+                tracing::error!(error = %error, "invitation role validation failed");
+                return ApiError::service_unavailable().into_response();
+            }
+        }
+    }
+
+    let existing_member = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM account_memberships m JOIN users u ON u.id = m.user_id \
+         WHERE m.account_id = $1 AND u.email_normalized = $2 AND m.status = 'active')",
+    )
+    .bind(claims.account_id)
+    .bind(&email_normalized)
+    .fetch_one(&mut *transaction)
+    .await;
+    match existing_member {
+        Ok(true) => return ApiError::conflict("already_a_member", "This user is already an active account member").into_response(),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::error!(error = %error, "invitation membership check failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let token = Uuid::new_v4().simple().to_string();
+    let invitation_id = Uuid::new_v4();
+    let expires_at = Utc::now() + Duration::days(7);
+    let result = async {
+        sqlx::query(
+            "UPDATE account_invitations SET revoked_at = NOW() \
+             WHERE account_id = $1 AND email_normalized = $2 AND accepted_at IS NULL AND revoked_at IS NULL",
+        )
+        .bind(claims.account_id)
+        .bind(&email_normalized)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO account_invitations (id, account_id, email, email_normalized, invited_by_user_id, role_id, token_hash, expires_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(invitation_id)
+        .bind(claims.account_id)
+        .bind(email)
+        .bind(&email_normalized)
+        .bind(inviter_id)
+        .bind(input.role_id)
+        .bind(hash_token(&token))
+        .bind(expires_at)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO outbox_events (id, aggregate_id, event_type, payload) \
+             VALUES ($1, $2, 'identity.account_invitation_requested', $3)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(claims.account_id)
+        .bind(sqlx::types::Json(serde_json::json!({
+            "email": email,
+            "invitation_token": token,
+            "account_name": account_name,
+            "inviter_name": inviter_name,
+        })))
+        .execute(&mut *transaction)
+        .await?;
+        Ok::<(), sqlx::Error>(())
+    }.await;
+    if let Err(error) = result {
+        tracing::error!(error = %error, "invitation persistence failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "invitation transaction commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    Json(InvitationCreatedResponse { id: invitation_id, email: email.to_owned(), expires_at }).into_response()
+}
+
+async fn revoke_invitation(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Path(invitation_id): Path<Uuid>,
+) -> Response {
+    if !has_permission(&claims, "users.manage") {
+        return ApiError::forbidden().into_response();
+    }
+    match sqlx::query(
+        "UPDATE account_invitations SET revoked_at = NOW() \
+         WHERE id = $1 AND account_id = $2 AND accepted_at IS NULL AND revoked_at IS NULL",
+    )
+    .bind(invitation_id)
+    .bind(claims.account_id)
+    .execute(&state.pool)
+    .await
+    {
+        Ok(result) if result.rows_affected() == 1 => StatusCode::NO_CONTENT.into_response(),
+        Ok(_) => ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "invitation revocation failed");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn accept_invitation(
+    State(state): State<IdentityState>,
+    Extension(claims): Extension<AuthClaims>,
+    Json(input): Json<AcceptInvitationRequest>,
+) -> Response {
+    if !valid_one_time_token(&input.token) {
+        return ApiError::invalid_input().into_response();
+    }
+    let Ok(user_id) = Uuid::parse_str(&claims.sub) else {
+        return ApiError::unauthorized().into_response();
+    };
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "invitation acceptance transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let invitation = sqlx::query_as::<_, (Uuid, String, Option<Uuid>)>(
+        "SELECT account_id, email_normalized, role_id FROM account_invitations \
+         WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > NOW() FOR UPDATE",
+    )
+    .bind(hash_token(&input.token))
+    .fetch_optional(&mut *transaction)
+    .await;
+    let (account_id, invited_email, role_id) = match invitation {
+        Ok(Some(row)) => row,
+        Ok(None) => return ApiError::invalid_or_expired_token().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "invitation token lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    let user = sqlx::query_as::<_, (String, Option<chrono::DateTime<Utc>>)>(
+        "SELECT email_normalized, email_verified_at FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+    let (user_email, verified_at) = match user {
+        Ok(Some(row)) => row,
+        Ok(None) => return ApiError::unauthorized().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "invitation accepting user lookup failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+    if user_email != invited_email || verified_at.is_none() {
+        return ApiError::forbidden().into_response();
+    }
+    let membership_id = Uuid::new_v4();
+    let result = async {
+        sqlx::query(
+            "INSERT INTO account_memberships (id, account_id, user_id) VALUES ($1, $2, $3)",
+        )
+        .bind(membership_id)
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        if let Some(role_id) = role_id {
+            sqlx::query(
+                "INSERT INTO membership_roles (account_id, membership_id, role_id) VALUES ($1, $2, $3)",
+            )
+            .bind(account_id)
+            .bind(membership_id)
+            .bind(role_id)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        sqlx::query("UPDATE account_invitations SET accepted_at = NOW() WHERE token_hash = $1")
+            .bind(hash_token(&input.token))
+            .execute(&mut *transaction)
+            .await?;
+        Ok::<(), sqlx::Error>(())
+    }.await;
+    if let Err(error) = result {
+        if is_unique_violation(&error) {
+            return ApiError::conflict("already_a_member", "This user is already a member of the account").into_response();
+        }
+        tracing::error!(error = %error, "invitation acceptance persistence failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, "invitation acceptance commit failed");
+        return ApiError::service_unavailable().into_response();
+    }
+    Json(serde_json::json!({ "status": "accepted", "account_id": account_id })).into_response()
 }
 
 async fn list_roles(
