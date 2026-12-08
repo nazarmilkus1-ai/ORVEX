@@ -78,7 +78,10 @@ mod tests {
 
     #[test]
     fn errors_use_expected_http_statuses() {
-        assert_eq!(ApiError::not_found().into_response().status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            ApiError::not_found().into_response().status(),
+            StatusCode::NOT_FOUND
+        );
         assert_eq!(
             ApiError::service_unavailable().into_response().status(),
             StatusCode::SERVICE_UNAVAILABLE
