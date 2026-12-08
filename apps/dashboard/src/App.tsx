@@ -267,10 +267,17 @@ type TokenResponse = {
 
 type SessionData = TokenResponse & { expiresAt: number };
 type AccountChoice = { id: string; name: string };
-type LoginResult = TokenResponse | { status: "account_selection_required"; accounts: AccountChoice[] };
+type LoginResult =
+  | TokenResponse
+  | { status: "account_selection_required"; accounts: AccountChoice[] }
+  | { status: "two_factor_required"; challenge_token: string; expires_in: number };
 
 function isAccountSelection(result: LoginResult): result is { status: "account_selection_required"; accounts: AccountChoice[] } {
   return "status" in result && result.status === "account_selection_required";
+}
+
+function isTwoFactorRequired(result: LoginResult): result is { status: "two_factor_required"; challenge_token: string; expires_in: number } {
+  return "status" in result && result.status === "two_factor_required";
 }
 
 function LoginForm({ onLogin }: { onLogin: (session: SessionData) => void }) {
@@ -280,6 +287,8 @@ function LoginForm({ onLogin }: { onLogin: (session: SessionData) => void }) {
   const [accountId, setAccountId] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [challengeToken, setChallengeToken] = useState("");
+  const [twoFactorCode, setTwoFactorCode] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -297,6 +306,12 @@ function LoginForm({ onLogin }: { onLogin: (session: SessionData) => void }) {
         setNotice({ kind: "info", message: "Для цього email знайдено кілька акаунтів. Обери потрібний." });
         return;
       }
+      if (isTwoFactorRequired(result)) {
+        setChallengeToken(result.challenge_token);
+        setPassword("");
+        setNotice({ kind: "info", message: "Введи одноразовий код із застосунку-аутентифікатора або резервний код." });
+        return;
+      }
       onLogin({ ...result, expiresAt: Date.now() + result.expires_in * 1000 });
     } catch (error) {
       setAccounts([]);
@@ -307,23 +322,49 @@ function LoginForm({ onLogin }: { onLogin: (session: SessionData) => void }) {
     }
   }
 
+  async function verifyTwoFactor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await apiRequest<TokenResponse>("/2fa/verify", {
+        challenge_token: challengeToken,
+        code: twoFactorCode.trim(),
+      });
+      onLogin({ ...result, expiresAt: Date.now() + result.expires_in * 1000 });
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Код не прийнято. Перевір його та спробуй ще раз." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <AuthCard title="Вхід" subtitle="Увійди до свого акаунта ORVEX">
-      <form className="form-stack" onSubmit={submit}>
-        <label>Email<input type="email" value={email} onChange={(event) => { setEmail(event.target.value); setAccounts([]); setAccountId(""); }} autoComplete="username" maxLength={254} required /></label>
-        <label>Пароль<input type="password" value={password} onChange={(event) => { setPassword(event.target.value); setAccounts([]); setAccountId(""); }} autoComplete="current-password" required /></label>
-        {accounts.length > 0 && (
-          <label>Акаунт
-            <select value={accountId} onChange={(event) => setAccountId(event.target.value)} required>
-              {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-            </select>
-          </label>
-        )}
-        <NoticeView notice={notice} />
-        <button className="primary-button" type="submit" disabled={busy || (accounts.length > 0 && !accountId)}>{busy ? "Входимо…" : accounts.length > 0 ? "Продовжити" : "Увійти"}</button>
-      </form>
-      <a className="text-link" href="/auth/forgot-password">Забув пароль?</a>
-      <div className="auth-switch">Ще немає акаунта? <a href="/auth/register">Зареєструватися</a></div>
+    <AuthCard title={challengeToken ? "Підтвердження входу" : "Вхід"} subtitle={challengeToken ? "Захист акаунта ORVEX, другий фактор" : "Увійди до свого акаунта ORVEX"}>
+      {challengeToken ? (
+        <form className="form-stack" onSubmit={verifyTwoFactor}>
+          <label>Код підтвердження<input value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value)} autoComplete="one-time-code" inputMode="numeric" maxLength={64} required /></label>
+          <NoticeView notice={notice} />
+          <button className="primary-button" type="submit" disabled={busy || !twoFactorCode.trim()}>{busy ? "Перевіряємо…" : "Підтвердити вхід"}</button>
+          <button className="text-button" type="button" onClick={() => { setChallengeToken(""); setTwoFactorCode(""); setNotice(null); }}>Повернутися до входу</button>
+        </form>
+      ) : (
+        <form className="form-stack" onSubmit={submit}>
+          <label>Email<input type="email" value={email} onChange={(event) => { setEmail(event.target.value); setAccounts([]); setAccountId(""); }} autoComplete="username" maxLength={254} required /></label>
+          <label>Пароль<input type="password" value={password} onChange={(event) => { setPassword(event.target.value); setAccounts([]); setAccountId(""); }} autoComplete="current-password" required /></label>
+          {accounts.length > 0 && (
+            <label>Акаунт
+              <select value={accountId} onChange={(event) => setAccountId(event.target.value)} required>
+                {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </select>
+            </label>
+          )}
+          <NoticeView notice={notice} />
+          <button className="primary-button" type="submit" disabled={busy || (accounts.length > 0 && !accountId)}>{busy ? "Входимо…" : accounts.length > 0 ? "Продовжити" : "Увійти"}</button>
+        </form>
+      )}
+      {!challengeToken && <a className="text-link" href="/auth/forgot-password">Забув пароль?</a>}
+      {!challengeToken && <div className="auth-switch">Ще немає акаунта? <a href="/auth/register">Зареєструватися</a></div>}
     </AuthCard>
   );
 }
