@@ -3731,6 +3731,7 @@ mod tests {
             vec!["https://dashboard.example.com".to_owned()],
             Vec::new(),
             [7_u8; 32],
+            Vec::new(),
         );
         let mut origin_headers = HeaderMap::new();
         origin_headers.insert(
@@ -3963,6 +3964,7 @@ mod tests {
             vec!["https://dashboard.example.com".to_owned()],
             Vec::new(),
             [7_u8; 32],
+            Vec::new(),
         );
         let response = confirm_password_reset(
             State(state.clone()),
