@@ -52,7 +52,7 @@ async function protectedRequest<T>(
   path: string,
   session: SessionData,
   method = "GET",
-  body?: Record<string, string | null>,
+  body?: Record<string, unknown>,
 ): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     method,
@@ -396,6 +396,7 @@ type MemberData = {
   roles: string[];
 };
 type RoleData = { id: string; name: string; is_owner: boolean; permissions: string[] };
+type PermissionData = { key: string; description: string };
 type InvitationData = {
   id: string;
   email: string;
@@ -408,6 +409,9 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [members, setMembers] = useState<MemberData[]>([]);
   const [roles, setRoles] = useState<RoleData[]>([]);
+  const [permissionCatalog, setPermissionCatalog] = useState<PermissionData[]>([]);
+  const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
+  const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
   const [invitations, setInvitations] = useState<InvitationData[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
@@ -440,12 +444,14 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       canReadMembers ? protectedRequest<MemberData[]>("/api/v1/account/members", session) : Promise.resolve([]),
       canReadRoles ? protectedRequest<RoleData[]>("/api/v1/account/roles", session) : Promise.resolve([]),
       canManageUsers ? protectedRequest<InvitationData[]>("/api/v1/account/invitations", session) : Promise.resolve([]),
+      canReadRoles ? protectedRequest<PermissionData[]>("/api/v1/account/permissions", session) : Promise.resolve([]),
     ]);
     setProfile(results[0]);
     setDisplayName(results[0].display_name);
     setMembers(results[1]);
     setRoles(results[2]);
     setInvitations(results[3]);
+    setPermissionCatalog(results[4]);
   }
 
   useEffect(() => {
@@ -496,6 +502,25 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       await protectedRequest("/api/v1/account/roles", session, "POST", { name: newRoleName });
       setNewRoleName("");
     }, "Роль створено. Вона не має дозволів за замовчуванням.");
+  }
+
+  function editRolePermissions(role: RoleData) {
+    setEditingRoleId(role.id);
+    setSelectedPermissions(role.permissions);
+  }
+
+  async function saveRolePermissions(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingRoleId) return;
+    await runAction(async () => {
+      await protectedRequest(
+        `/api/v1/account/roles/${editingRoleId}/permissions`,
+        session,
+        "PUT",
+        { permissions: selectedPermissions },
+      );
+      setEditingRoleId(null);
+    }, "Дозволи ролі оновлено.");
   }
 
   async function assignRole(userId: string, roleId: string) {
@@ -578,9 +603,30 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       {canReadRoles && <section className="dashboard-section">
         <h3>Ролі акаунта</h3>
         <div className="role-list">
-          {roles.map((role) => <div className="role-row" key={role.id}>
-            <strong>{role.name}{role.is_owner ? " · системна" : ""}</strong>
-            <span>{role.permissions.length} дозволів</span>
+          {roles.map((role) => <div className="role-card" key={role.id}>
+            <div className="role-row">
+              <strong>{role.name}{role.is_owner ? " · системна" : ""}</strong>
+              <span>{role.permissions.length} дозволів</span>
+              {canManageRoles && !role.is_owner && <button type="button" className="text-button" onClick={() => editRolePermissions(role)}>Налаштувати</button>}
+            </div>
+            {editingRoleId === role.id && <form className="permission-editor" onSubmit={saveRolePermissions}>
+              {permissionCatalog.map((permission) => <label key={permission.key}>
+                <input
+                  type="checkbox"
+                  checked={selectedPermissions.includes(permission.key)}
+                  onChange={(event) => setSelectedPermissions((current) =>
+                    event.target.checked
+                      ? [...current, permission.key]
+                      : current.filter((key) => key !== permission.key)
+                  )}
+                />
+                <span><strong>{permission.description}</strong><small>{permission.key}</small></span>
+              </label>)}
+              <div className="permission-actions">
+                <button className="primary-button" type="submit" disabled={busy}>Зберегти дозволи</button>
+                <button className="text-button" type="button" onClick={() => setEditingRoleId(null)}>Скасувати</button>
+              </div>
+            </form>}
           </div>)}
         </div>
         {canManageRoles && <form className="form-stack role-create" onSubmit={createRole}>
