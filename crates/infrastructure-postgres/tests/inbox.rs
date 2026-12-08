@@ -301,3 +301,121 @@ async fn dead_lettered_event_is_terminal_and_not_claimable(pool: PgPool) {
         Vec::new()
     );
 }
+
+
+#[sqlx::test(migrations = "./migrations")]
+async fn dead_letter_can_be_inspected_and_replayed_with_atomic_audit(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool.clone());
+    let event_id = Uuid::new_v4();
+    let aggregate_id = Uuid::new_v4();
+    let actor_id = Uuid::new_v4();
+
+    repository
+        .accept(
+            "audit",
+            event_id,
+            aggregate_id,
+            "server.started",
+            serde_json::json!({"name": "replay-test"}),
+        )
+        .await
+        .expect("event accepted");
+
+    let claimed = repository
+        .claim("audit", "worker-a", 1, 30)
+        .await
+        .expect("worker claims event");
+    let token = claimed[0].lock_token.expect("claim has fencing token");
+    assert!(
+        repository
+            .dead_letter("audit", event_id, token, "temporary downstream failure")
+            .await
+            .expect("event dead-lettered")
+    );
+
+    let listed = repository
+        .list_dead_letters("audit", 10, None)
+        .await
+        .expect("dead letters listed");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].event_id, event_id);
+    assert_eq!(listed[0].aggregate_id, aggregate_id);
+    assert_eq!(listed[0].attempts, 1);
+    assert_eq!(
+        listed[0].last_error.as_deref(),
+        Some("temporary downstream failure")
+    );
+
+    assert!(
+        repository
+            .replay_dead_letter("audit", event_id, actor_id, "Reviewed and approved")
+            .await
+            .expect("dead letter replayed")
+    );
+    assert!(
+        !repository
+            .replay_dead_letter("audit", event_id, actor_id, "Duplicate replay")
+            .await
+            .expect("second replay is a no-op")
+    );
+
+    let pending = repository
+        .claim("audit", "worker-b", 1, 30)
+        .await
+        .expect("replayed event is claimable");
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].event_id, event_id);
+    assert_eq!(pending[0].attempts, 1);
+
+    let audit = sqlx::query_as::<_, (Uuid, String, i32)>(
+        "SELECT actor_id, reason, previous_attempts
+         FROM inbox_dead_letter_replays
+         WHERE consumer_name = $1 AND event_id = $2",
+    )
+    .bind("audit")
+    .bind(event_id)
+    .fetch_one(&pool)
+    .await
+    .expect("replay audit is committed");
+    assert_eq!(audit.0, actor_id);
+    assert_eq!(audit.1, "Reviewed and approved");
+    assert_eq!(audit.2, 1);
+
+    assert!(
+        repository
+            .list_dead_letters("audit", 10, None)
+            .await
+            .expect("replayed event is no longer dead-lettered")
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn replay_rejects_invalid_reason_and_non_dead_letter_event(pool: PgPool) {
+    let repository = PostgresInboxRepository::new(pool);
+    let event_id = Uuid::new_v4();
+
+    repository
+        .accept(
+            "audit",
+            event_id,
+            Uuid::new_v4(),
+            "server.started",
+            serde_json::json!({"name": "not-dead-lettered"}),
+        )
+        .await
+        .expect("event accepted");
+
+    assert!(matches!(
+        repository
+            .replay_dead_letter("audit", event_id, Uuid::new_v4(), " ")
+            .await,
+        Err(InboxError::InvalidInput)
+    ));
+    assert!(
+        !repository
+            .replay_dead_letter("audit", event_id, Uuid::new_v4(), "manual review")
+            .await
+            .expect("non-dead-letter event is not replayable")
+    );
+}
