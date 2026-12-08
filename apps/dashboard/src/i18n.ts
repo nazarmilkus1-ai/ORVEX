@@ -208,6 +208,30 @@ const translations: Record<string, Record<Locale, string>> = {
 
 };
 
+
+const apiErrorTranslations: Record<string, Record<Locale, string>> = {
+  invalid_input: { uk: "Перевір введені дані та спробуй ще раз.", en: "Check the submitted information and try again.", ru: "Проверь введённые данные и попробуй ещё раз." },
+  invalid_or_expired_token: { uk: "Посилання або токен недійсні, прострочені чи вже використані.", en: "The link or token is invalid, expired, or already used.", ru: "Ссылка или токен недействительны, просрочены или уже использованы." },
+  unauthorized: { uk: "Потрібно увійти до акаунта або повторно пройти автентифікацію.", en: "Sign in or authenticate again to continue.", ru: "Войди в аккаунт или пройди аутентификацию повторно." },
+  forbidden: { uk: "У тебе немає дозволу на цю дію.", en: "You do not have permission to perform this action.", ru: "У тебя нет разрешения на это действие." },
+  not_found: { uk: "Запитаний ресурс не знайдено.", en: "The requested resource was not found.", ru: "Запрошенный ресурс не найден." },
+  service_unavailable: { uk: "Сервіс тимчасово недоступний. Спробуй пізніше.", en: "The service is temporarily unavailable. Try again later.", ru: "Сервис временно недоступен. Попробуй позже." },
+  email_already_registered: { uk: "Ця email-адреса вже зареєстрована.", en: "This email address is already registered.", ru: "Этот email уже зарегистрирован." },
+  two_factor_already_enabled: { uk: "Двофакторну автентифікацію вже ввімкнено.", en: "Two-factor authentication is already enabled.", ru: "Двухфакторная аутентификация уже включена." },
+  two_factor_enrollment_missing: { uk: "Налаштування 2FA відсутнє або прострочене. Почни налаштування знову.", en: "The 2FA enrollment is missing or expired. Start setup again.", ru: "Настройка 2FA отсутствует или истекла. Начни настройку заново." },
+  two_factor_enrollment_attempts_exhausted: { uk: "Вичерпано спроби підтвердження 2FA. Почни налаштування знову.", en: "The 2FA confirmation attempts are exhausted. Start setup again.", ru: "Попытки подтверждения 2FA исчерпаны. Начни настройку заново." },
+  two_factor_state_changed: { uk: "Стан 2FA змінився. Онови сторінку та повтори дію.", en: "The 2FA state changed. Refresh the page and try again.", ru: "Состояние 2FA изменилось. Обнови страницу и повтори действие." },
+  two_factor_not_enabled: { uk: "Двофакторну автентифікацію не ввімкнено.", en: "Two-factor authentication is not enabled.", ru: "Двухфакторная аутентификация не включена." },
+  already_a_member: { uk: "Цей користувач уже є учасником акаунта.", en: "This user is already a member of the account.", ru: "Этот пользователь уже состоит в аккаунте." },
+  role_name_taken: { uk: "Роль із такою назвою вже існує.", en: "A role with this name already exists.", ru: "Роль с таким названием уже существует." },
+  current_session: { uk: "Поточну сесію заверши через кнопку виходу.", en: "Use the sign-out action to end the current session.", ru: "Заверши текущий сеанс через кнопку выхода." }
+};
+
+export function localizeApiError(code: string | undefined, fallback: string): string {
+  if (!code) return fallback;
+  return apiErrorTranslations[code]?.[activeLocale] ?? fallback;
+}
+
 let activeLocale: Locale = "uk";
 let observer: MutationObserver | null = null;
 

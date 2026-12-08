@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { setDocumentLocale } from "./i18n";
+import { localizeApiError, setDocumentLocale } from "./i18n";
 
 const API_BASE = (import.meta.env.VITE_ORVEX_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -23,7 +23,8 @@ async function apiRequest<T = void>(path: string, body?: Record<string, string>,
     return (contentType.includes("application/json") ? await response.json() : undefined) as T;
   }
 
-  let message = "Запит не виконано. Спробуй ще раз.";
+  let message = "Запит не виконано. Спробуй ще раз.";\n  let errorCode: string | undefined;
+  let errorCode: string | undefined;
   try {
     const payload: unknown = await response.json();
     if (
@@ -36,11 +37,12 @@ async function apiRequest<T = void>(path: string, body?: Record<string, string>,
       typeof payload.error.message === "string"
     ) {
       message = payload.error.message;
+      errorCode = "code" in payload.error && typeof payload.error.code === "string" ? payload.error.code : undefined;
     }
   } catch {
     // Keep the generic message when the API response is not JSON.
   }
-  throw new Error(message);
+  throw new Error(localizeApiError(errorCode, message));
 }
 
 
@@ -89,11 +91,12 @@ async function protectedRequest<T>(
       typeof payload.error === "object" && payload.error !== null &&
       "message" in payload.error && typeof payload.error.message === "string") {
       message = payload.error.message;
+      errorCode = "code" in payload.error && typeof payload.error.code === "string" ? payload.error.code : undefined;
     }
   } catch {
     // Keep a generic error when the response is not JSON.
   }
-  throw new Error(message);
+  throw new Error(localizeApiError(errorCode, message));
 }
 
 function Brand() {

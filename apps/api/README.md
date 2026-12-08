@@ -192,3 +192,10 @@ Security-relevant identity actions are written to the account audit stream in th
 - Theme selection is applied by the Dashboard. System mode follows the operating system color preference.
 - Locale preference is stored and applied to the document language metadata. Full translation of all Dashboard screens is a separate localization stage.
 - Migration `0020_profile_preferences.sql` adds constrained defaults and prevents unsupported preference values.
+
+
+### Stable API error codes and Dashboard localization
+
+All API errors use the JSON envelope `{ "error": { "code": "...", "message": "..." } }`. The `code` field is the stable machine-readable contract. Clients must branch on this code, not parse the human-readable message. The API message remains a safe English fallback for clients that do not ship translations. The Dashboard maps known codes to Ukrainian, English or Russian text using its local catalog. Unknown codes retain the API fallback message.
+
+Current stable codes include `invalid_input`, `invalid_or_expired_token`, `unauthorized`, `forbidden`, `not_found`, `service_unavailable`, and the documented identity conflict codes. HTTP status remains authoritative for transport-level handling. Do not place secrets, credentials, tokens or personal data in error messages.

@@ -651,9 +651,9 @@ async fn request_email_change(
     let user = sqlx::query_as::<_, (String, String)>(
         "SELECT email, password_hash FROM users WHERE id = $1 FOR UPDATE",
     )
-        .bind(user_id)
-        .fetch_optional(&mut *transaction)
-        .await;
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await;
     let (current_email, password_hash) = match user {
         Ok(Some(row)) => row,
         Ok(None) => return ApiError::not_found().into_response(),
@@ -797,9 +797,9 @@ async fn confirm_email_change(
         }
     };
     let user = sqlx::query_as::<_, (String,)>("SELECT email FROM users WHERE id = $1 FOR UPDATE")
-    .bind(user_id)
-    .fetch_optional(&mut *transaction)
-    .await;
+        .bind(user_id)
+        .fetch_optional(&mut *transaction)
+        .await;
     let (old_email,) = match user {
         Ok(Some(row)) => row,
         Ok(None) => return ApiError::invalid_or_expired_token().into_response(),
