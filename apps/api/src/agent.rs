@@ -130,7 +130,13 @@ fn new_secret() -> String {
     let mut rng = OsRng;
     rng.try_fill_bytes(&mut bytes)
         .expect("operating system cryptographic random number generator unavailable");
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(64);
+    for byte in bytes {
+        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+        encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    encoded
 }
 
 fn hash_secret(secret: &str) -> Vec<u8> {
