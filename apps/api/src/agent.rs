@@ -746,6 +746,91 @@ async fn mark_agent_seen(
     Ok(result.rows_affected() == 1)
 }
 
+async fn save_agent_hello(
+    state: &AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+    hello: &AgentHello,
+) -> Result<bool, sqlx::Error> {
+    let mut transaction = state.pool.begin().await?;
+    let updated = sqlx::query(
+        "UPDATE servers SET connection_state = 'online', last_seen_at = NOW(),
+             agent_version = $3, paper_version = $4, minecraft_version = $5,
+             java_version = $6, protocol_version = $7
+         WHERE id = $1 AND agent_connection_id = $2
+           AND EXISTS (
+               SELECT 1 FROM server_agent_credentials
+               WHERE server_id = $1 AND revoked_at IS NULL
+           )",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .bind(&hello.plugin_version)
+    .bind(&hello.paper_version)
+    .bind(&hello.minecraft_version)
+    .bind(&hello.java_version)
+    .bind(i32::from(PROTOCOL_VERSION))
+    .execute(&mut *transaction)
+    .await?;
+
+    if updated.rows_affected() != 1 {
+        return Ok(false);
+    }
+
+    sqlx::query(
+        "INSERT INTO server_agent_state (server_id, capabilities)
+         VALUES ($1, $2)
+         ON CONFLICT (server_id) DO UPDATE
+         SET capabilities = EXCLUDED.capabilities, updated_at = NOW()",
+    )
+    .bind(server_id)
+    .bind(SqlJson(json!(hello.capabilities)))
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(true)
+}
+
+async fn save_agent_status(
+    state: &AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+    status: &ServerStatus,
+) -> Result<bool, sqlx::Error> {
+    let mut transaction = state.pool.begin().await?;
+    let updated = sqlx::query(
+        "UPDATE servers SET connection_state = 'online', last_seen_at = NOW()
+         WHERE id = $1 AND agent_connection_id = $2
+           AND EXISTS (
+               SELECT 1 FROM server_agent_credentials
+               WHERE server_id = $1 AND revoked_at IS NULL
+           )",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    if updated.rows_affected() != 1 {
+        return Ok(false);
+    }
+
+    sqlx::query(
+        "INSERT INTO server_agent_state (server_id, current_status)
+         VALUES ($1, $2)
+         ON CONFLICT (server_id) DO UPDATE
+         SET current_status = EXCLUDED.current_status, updated_at = NOW()",
+    )
+    .bind(server_id)
+    .bind(SqlJson(json!(status)))
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(true)
+}
+
 async fn send_agent_message(
     socket: &mut WebSocket,
     message_type: &str,
@@ -819,41 +904,13 @@ async fn agent_socket(
                         Ok(hello) if valid_hello(&hello) => hello,
                         _ => break,
                     };
-                    let updated = sqlx::query(
-                        "UPDATE servers SET connection_state = 'online', last_seen_at = NOW(),
-                             agent_version = $3, paper_version = $4, minecraft_version = $5,
-                             java_version = $6, protocol_version = $7
-                         WHERE id = $1 AND agent_connection_id = $2
-                           AND EXISTS (
-                               SELECT 1 FROM server_agent_credentials
-                               WHERE server_id = $1 AND revoked_at IS NULL
-                           )",
-                    )
-                    .bind(server_id)
-                    .bind(connection_id)
-                    .bind(&hello.plugin_version)
-                    .bind(&hello.paper_version)
-                    .bind(&hello.minecraft_version)
-                    .bind(&hello.java_version)
-                    .bind(i32::from(PROTOCOL_VERSION))
-                    .execute(&state.pool)
-                    .await;
-                    if !matches!(updated, Ok(result) if result.rows_affected() == 1) {
-                        break;
-                    }
-                    if let Err(error) = sqlx::query(
-                        "INSERT INTO server_agent_state (server_id, capabilities)
-                         VALUES ($1, $2)
-                         ON CONFLICT (server_id) DO UPDATE
-                         SET capabilities = EXCLUDED.capabilities, updated_at = NOW()",
-                    )
-                    .bind(server_id)
-                    .bind(SqlJson(json!(hello.capabilities)))
-                    .execute(&state.pool)
-                    .await
-                    {
-                        tracing::error!(error = %error, server_id = %server_id, "agent capabilities could not be saved");
-                        break;
+                    match save_agent_hello(&state, server_id, connection_id, &hello).await {
+                        Ok(true) => {}
+                        Ok(false) => break,
+                        Err(error) => {
+                            tracing::error!(error = %error, server_id = %server_id, "agent handshake metadata could not be saved");
+                            break;
+                        }
                     }
                     hello_received = true;
                     if send_agent_message(
@@ -899,27 +956,13 @@ async fn agent_socket(
                             Ok(status) if valid_status(&status) => status,
                             _ => break,
                         };
-                        match mark_agent_seen(&state, server_id, connection_id).await {
+                        match save_agent_status(&state, server_id, connection_id, &status).await {
                             Ok(true) => {}
                             Ok(false) => break,
                             Err(error) => {
-                                tracing::error!(error = %error, server_id = %server_id, "agent status heartbeat failed");
+                                tracing::error!(error = %error, server_id = %server_id, "agent status could not be saved");
                                 break;
                             }
-                        }
-                        if let Err(error) = sqlx::query(
-                            "INSERT INTO server_agent_state (server_id, current_status)
-                             VALUES ($1, $2)
-                             ON CONFLICT (server_id) DO UPDATE
-                             SET current_status = EXCLUDED.current_status, updated_at = NOW()",
-                        )
-                        .bind(server_id)
-                        .bind(SqlJson(json!(status)))
-                        .execute(&state.pool)
-                        .await
-                        {
-                            tracing::error!(error = %error, server_id = %server_id, "agent status could not be saved");
-                            break;
                         }
                         if send_agent_message(
                             &mut socket,
