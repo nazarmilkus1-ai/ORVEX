@@ -233,6 +233,38 @@ if [[ "$command_completed" != true ]]; then
   exit 1
 fi
 
+# Simulate a lost command.result frame after successful execution. The API must
+# redeliver the same command ID; the plugin journal must return the stored result
+# without dispatching the Minecraft command a second time.
+"${COMPOSE[@]}" exec -T postgres psql -U orvex -d orvex -v ON_ERROR_STOP=1 \
+  -c "UPDATE server_commands
+      SET status = 'running', result_message = NULL, completed_at = NULL,
+          last_delivery_at = NOW() - INTERVAL '20 seconds'
+      WHERE id = '$command_id' AND status = 'succeeded';" >/dev/null
+
+redelivery_reconciled=false
+for attempt in $(seq 1 30); do
+  command_state="$(${COMPOSE[@]} exec -T postgres psql -U orvex -d orvex -At \
+    -c "SELECT status || ':' || delivery_attempts FROM server_commands WHERE id = '$command_id';")"
+  if [[ "$command_state" == "succeeded:2" || "$command_state" =~ ^succeeded:[3-9][0-9]*$ ]]; then
+    redelivery_reconciled=true
+    break
+  fi
+  sleep 2
+done
+if [[ "$redelivery_reconciled" != true ]]; then
+  echo "The API did not reconcile the redelivered command using the plugin journal." >&2
+  tail -n 120 "$TMP_DIR/paper.log" >&2 || true
+  exit 1
+fi
+
+execution_count="$(grep -F -o 'ORVEX staging command test' "$TMP_DIR/paper.log" | wc -l | tr -d ' ')"
+if [[ "$execution_count" != "1" ]]; then
+  echo "Expected the redelivered command to execute exactly once, observed $execution_count occurrences." >&2
+  tail -n 120 "$TMP_DIR/paper.log" >&2 || true
+  exit 1
+fi
+
 status="$(request_status "$TMP_DIR/response.json" \
   "$BASE_URL/api/v1/servers/$server_id/commands/$command_id" \
   --header "Authorization: Bearer $access_token")"
