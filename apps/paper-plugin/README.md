@@ -25,9 +25,10 @@ The plugin makes outbound HTTPS and WebSocket connections. No inbound server por
 ## Protocol v1 messages
 
 - Plugin → API: `hello`, `heartbeat`, `server.status`
-- API → Plugin: `welcome`, `heartbeat.ack`, `server.status.ack`
+- API → Plugin: `welcome`, `heartbeat.ack`, `server.status.ack`, `command.execute`
+- Plugin → API: `command.ack`, `command.result`
 
-Heartbeat and status snapshots are sent every 15 seconds. The plugin reports online players, max players, JVM memory and process uptime. TPS/MSPT and remote commands are not included in this first plugin slice.
+Heartbeat and status snapshots are sent every 15 seconds. The plugin reports online players, max players, JVM memory and process uptime. TPS/MSPT are included in status snapshots. Remote Minecraft commands are dispatched through Bukkit on the server main thread. The plugin reports whether Paper accepted the command for dispatch. This is not a host shell and does not start operating-system processes.
 
 The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. The plugin loads Gson through Paper plugin libraries and attempts to restrict the config file to owner read/write on POSIX filesystems. Keep the entire server directory private and back it up securely.
 
