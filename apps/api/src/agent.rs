@@ -658,6 +658,14 @@ struct AgentEnvelope {
     payload: Value,
 }
 
+fn parse_agent_envelope(text: &str) -> Option<AgentEnvelope> {
+    if text.len() > MAX_AGENT_MESSAGE_BYTES {
+        return None;
+    }
+    let envelope = serde_json::from_str::<AgentEnvelope>(text).ok()?;
+    (envelope.protocol_version == PROTOCOL_VERSION).then_some(envelope)
+}
+
 #[derive(Serialize)]
 struct AgentOutbound<'a> {
     protocol_version: u16,
@@ -799,9 +807,8 @@ async fn agent_socket(
                 if text.len() > MAX_AGENT_MESSAGE_BYTES {
                     break;
                 }
-                let envelope = match serde_json::from_str::<AgentEnvelope>(&text) {
-                    Ok(envelope) if envelope.protocol_version == PROTOCOL_VERSION => envelope,
-                    _ => break,
+                let Some(envelope) = parse_agent_envelope(&text) else {
+                    break;
                 };
 
                 if !hello_received {
@@ -1007,5 +1014,109 @@ mod tests {
     fn agent_protocol_is_versioned() {
         assert_eq!(PROTOCOL_VERSION, 1);
         assert_eq!(PAIRING_TOKEN_TTL_MINUTES, 10);
+        assert_eq!(MAX_AGENT_MESSAGE_BYTES, 64 * 1024);
+    }
+
+    #[test]
+    fn agent_envelope_accepts_valid_protocol_v1_messages() {
+        let message_id = Uuid::new_v4();
+        let raw = json!({
+            "protocol_version": 1,
+            "message_id": message_id,
+            "message_type": "hello",
+            "payload": {
+                "plugin_version": "0.1.0",
+                "paper_version": "Paper-1.21.4",
+                "minecraft_version": "1.21.4",
+                "java_version": "21",
+                "capabilities": ["heartbeat", "server.status"]
+            }
+        });
+        let parsed = parse_agent_envelope(&raw.to_string()).expect("valid envelope");
+        assert_eq!(parsed.protocol_version, PROTOCOL_VERSION);
+        assert_eq!(parsed.message_id, message_id);
+        assert_eq!(parsed.message_type, "hello");
+    }
+
+    #[test]
+    fn agent_envelope_rejects_malformed_wrong_version_and_oversized_messages() {
+        assert!(parse_agent_envelope("not-json").is_none());
+        assert!(parse_agent_envelope(
+            &json!({
+                "protocol_version": 2,
+                "message_id": Uuid::new_v4(),
+                "message_type": "hello",
+                "payload": {}
+            })
+            .to_string()
+        )
+        .is_none());
+        assert!(parse_agent_envelope(&"x".repeat(MAX_AGENT_MESSAGE_BYTES + 1)).is_none());
+    }
+
+    #[test]
+    fn hello_validation_enforces_required_metadata_and_capability_limits() {
+        let valid = AgentHello {
+            plugin_version: "0.1.0".to_owned(),
+            paper_version: "Paper-1.21.4".to_owned(),
+            minecraft_version: "1.21.4".to_owned(),
+            java_version: "21".to_owned(),
+            capabilities: vec!["heartbeat".to_owned(), "server.status".to_owned()],
+        };
+        assert!(valid_hello(&valid));
+
+        let missing_version = AgentHello {
+            plugin_version: " ".to_owned(),
+            ..valid
+        };
+        assert!(!valid_hello(&missing_version));
+
+        let too_many_capabilities = AgentHello {
+            capabilities: (0..=32).map(|index| format!("cap-{index}")).collect(),
+            ..missing_version
+        };
+        assert!(!valid_hello(&too_many_capabilities));
+    }
+
+    #[test]
+    fn status_validation_checks_tps_mspt_memory_and_player_bounds() {
+        let valid = ServerStatus {
+            online_players: 20,
+            max_players: 20,
+            tps: Some(20.0),
+            mspt: Some(50.0),
+            memory_used_bytes: Some(200),
+            memory_max_bytes: Some(200),
+            uptime_seconds: Some(60),
+        };
+        assert!(valid_status(&valid));
+
+        assert!(!valid_status(&ServerStatus { tps: Some(20.1), ..valid }));
+        assert!(!valid_status(&ServerStatus { mspt: Some(-0.1), ..valid }));
+        assert!(!valid_status(&ServerStatus {
+            memory_used_bytes: Some(201),
+            ..valid
+        }));
+        assert!(!valid_status(&ServerStatus {
+            online_players: 21,
+            ..valid
+        }));
+    }
+
+    #[test]
+    fn outbound_protocol_messages_include_version_and_correlation() {
+        let correlation_id = Uuid::new_v4();
+        let message = AgentOutbound {
+            protocol_version: PROTOCOL_VERSION,
+            message_id: Uuid::new_v4(),
+            message_type: "heartbeat.ack",
+            correlation_id: Some(correlation_id),
+            payload: json!({}),
+        };
+        let value = serde_json::to_value(message).expect("serializable message");
+        assert_eq!(value["protocol_version"], PROTOCOL_VERSION);
+        assert_eq!(value["message_type"], "heartbeat.ack");
+        assert_eq!(value["correlation_id"], correlation_id.to_string());
+        assert!(value["message_id"].as_str().is_some());
     }
 }
