@@ -15,6 +15,14 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.channels.FileChannel;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.nio.file.attribute.PosixFilePermission;
 import java.time.Duration;
 import java.util.EnumSet;
@@ -30,6 +38,8 @@ public final class OrvexPlugin extends JavaPlugin {
 
     private final Gson gson = new Gson();
     private final AtomicBoolean connecting = new AtomicBoolean(false);
+    private final Map<String, CommandRecord> commandJournal = new LinkedHashMap<>();
+    private Path commandJournalPath;
 
     private HttpClient httpClient;
     private String apiBase;
@@ -50,6 +60,10 @@ public final class OrvexPlugin extends JavaPlugin {
         credential = getConfig().getString("credential", "").trim();
         String pairingToken = getConfig().getString("pairing-token", "").trim();
         restrictConfigFile();
+        commandJournalPath = getDataFolder().toPath().resolve("command-journal.json");
+        if (!loadCommandJournal()) {
+            getLogger().severe("Command journal could not be loaded safely. Remote command execution is disabled.");
+        }
 
         if (!validApiBase(apiBase)) {
             getLogger().severe("Set api-url to an HTTPS ORVEX API URL (HTTP is allowed only for localhost development).");
@@ -246,6 +260,10 @@ public final class OrvexPlugin extends JavaPlugin {
             }
 
             if ("command.execute".equals(messageType)) {
+                if (commandJournalPath == null || commandJournalPath.toFile().exists() && commandJournal.isEmpty() && !journalLoaded) {
+                    rejectProtocolMessage(webSocket, "command journal unavailable");
+                    return;
+                }
                 executeServerCommand(webSocket, payload);
                 return;
             }
@@ -256,6 +274,86 @@ public final class OrvexPlugin extends JavaPlugin {
             }
         } catch (RuntimeException exception) {
             rejectProtocolMessage(webSocket, "malformed server message");
+        }
+    }
+
+    private volatile boolean journalLoaded;
+
+    private boolean loadCommandJournal() {
+        try {
+            Files.createDirectories(commandJournalPath.getParent());
+            if (Files.exists(commandJournalPath)) {
+                JsonArray entries = JsonParser.parseString(Files.readString(commandJournalPath)).getAsJsonArray();
+                synchronized (commandJournal) {
+                    for (var element : entries) {
+                        JsonObject item = element.getAsJsonObject();
+                        String id = item.get("command_id").getAsString();
+                        UUID.fromString(id);
+                        commandJournal.put(id, new CommandRecord(
+                                item.get("state").getAsString(),
+                                item.has("success") && !item.get("success").isJsonNull() ? item.get("success").getAsBoolean() : null,
+                                item.has("message") && !item.get("message").isJsonNull() ? item.get("message").getAsString() : null,
+                                item.get("updated_at").getAsLong()));
+                    }
+                }
+            }
+            // A command marked started before a process crash is never replayed.
+            synchronized (commandJournal) {
+                for (Map.Entry<String, CommandRecord> entry : commandJournal.entrySet()) {
+                    if ("started".equals(entry.getValue().state)) {
+                        entry.setValue(new CommandRecord("unknown", false,
+                                "Execution outcome unknown after plugin restart. Command was not replayed.",
+                                System.currentTimeMillis()));
+                    }
+                }
+                persistCommandJournalLocked();
+            }
+            journalLoaded = true;
+            return true;
+        } catch (IOException | RuntimeException exception) {
+            getLogger().severe("Command journal load failed: " + exception.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    private boolean persistCommandJournalLocked() {
+        try {
+            JsonArray entries = new JsonArray();
+            for (Map.Entry<String, CommandRecord> entry : commandJournal.entrySet()) {
+                JsonObject item = new JsonObject();
+                item.addProperty("command_id", entry.getKey());
+                item.addProperty("state", entry.getValue().state);
+                if (entry.getValue().success == null) item.add("success", null);
+                else item.addProperty("success", entry.getValue().success);
+                if (entry.getValue().message == null) item.add("message", null);
+                else item.addProperty("message", entry.getValue().message);
+                item.addProperty("updated_at", entry.getValue().updatedAt);
+                entries.add(item);
+            }
+            byte[] bytes = gson.toJson(entries).getBytes(StandardCharsets.UTF_8);
+            Path temporary = commandJournalPath.resolveSibling("command-journal.json.tmp");
+            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+                ByteBuffer buffer = ByteBuffer.wrap(bytes);
+                while (buffer.hasRemaining()) channel.write(buffer);
+                channel.force(true);
+            }
+            try {
+                Files.move(temporary, commandJournalPath, StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
+                Files.move(temporary, commandJournalPath, StandardCopyOption.REPLACE_EXISTING);
+            }
+            try {
+                Files.setPosixFilePermissions(commandJournalPath, EnumSet.of(
+                        PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
+            } catch (UnsupportedOperationException ignored) {
+                // Windows filesystems do not expose POSIX permissions.
+            }
+            return true;
+        } catch (IOException exception) {
+            getLogger().severe("Command journal write failed: " + exception.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -282,13 +380,45 @@ public final class OrvexPlugin extends JavaPlugin {
         }
 
         getServer().getScheduler().runTask(this, () -> {
-            if (socket != webSocket || !welcomeReceived || stopping) {
-                return;
+            if (socket != webSocket || !welcomeReceived || stopping) return;
+
+            CommandRecord previous;
+            synchronized (commandJournal) {
+                previous = commandJournal.get(commandId);
+                if (previous == null) {
+                    commandJournal.put(commandId, new CommandRecord("started", null, null,
+                            System.currentTimeMillis()));
+                    if (!persistCommandJournalLocked()) {
+                        commandJournal.remove(commandId);
+                        rejectProtocolMessage(webSocket, "command journal write failed");
+                        return;
+                    }
+                }
             }
 
             JsonObject acknowledgement = new JsonObject();
             acknowledgement.addProperty("command_id", commandId);
             sendEnvelope(webSocket, "command.ack", acknowledgement);
+
+            if (previous != null) {
+                CommandRecord replay = previous;
+                if ("started".equals(replay.state)) {
+                    replay = new CommandRecord("unknown", false,
+                            "Execution outcome unknown. Command was not replayed.", System.currentTimeMillis());
+                    synchronized (commandJournal) {
+                        commandJournal.put(commandId, replay);
+                        if (!persistCommandJournalLocked()) {
+                            rejectProtocolMessage(webSocket, "command journal write failed");
+                            return;
+                        }
+                    }
+                }
+                if ("completed".equals(replay.state) || "unknown".equals(replay.state)) {
+                    sendCommandResult(webSocket, commandId, Boolean.TRUE.equals(replay.success),
+                            replay.message == null ? "Previous command result unavailable." : replay.message);
+                }
+                return;
+            }
 
             boolean accepted;
             String message;
@@ -301,12 +431,32 @@ public final class OrvexPlugin extends JavaPlugin {
                 getLogger().warning("ORVEX command dispatch failed: " + exception.getClass().getSimpleName());
             }
 
-            JsonObject result = new JsonObject();
-            result.addProperty("command_id", commandId);
-            result.addProperty("success", accepted);
-            result.addProperty("message", message);
-            sendEnvelope(webSocket, "command.result", result);
+            CommandRecord completed = new CommandRecord("completed", accepted, message,
+                    System.currentTimeMillis());
+            synchronized (commandJournal) {
+                commandJournal.put(commandId, completed);
+                if (!persistCommandJournalLocked()) {
+                    // The durable 'started' marker remains. Never execute this ID again.
+                    commandJournal.put(commandId, new CommandRecord("unknown", false,
+                            "Execution outcome unknown because the result could not be persisted.",
+                            System.currentTimeMillis()));
+                    persistCommandJournalLocked();
+                    return;
+                }
+            }
+            sendCommandResult(webSocket, commandId, accepted, message);
         });
+    }
+
+    private void sendCommandResult(WebSocket webSocket, String commandId, boolean success, String message) {
+        JsonObject result = new JsonObject();
+        result.addProperty("command_id", commandId);
+        result.addProperty("success", success);
+        result.addProperty("message", message);
+        sendEnvelope(webSocket, "command.result", result);
+    }
+
+    private record CommandRecord(String state, Boolean success, String message, long updatedAt) {
     }
 
     private void rejectProtocolMessage(WebSocket webSocket, String reason) {
