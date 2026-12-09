@@ -2673,9 +2673,9 @@ async fn link_social_identity(
     let user_exists =
         sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id = $1 FOR UPDATE")
             .bind(user_id)
-    .fetch_optional(&mut *transaction)
-    .await
-    .map_err(|_| "user lookup failed")?;
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(|_| "user lookup failed")?;
     if user_exists.is_none() {
         return Err("ORVEX user no longer exists".to_owned());
     }
