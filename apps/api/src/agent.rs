@@ -1188,6 +1188,101 @@ mod tests {
         assert_eq!(stored_status.0["online_players"], 2);
         assert_eq!(stored_status.0["tps"], 19.8);
 
+        // A second connection takes ownership. The first socket must not
+        // overwrite or clear the newer connection state.
+        let mut second_request = format!("ws://{address}/api/v1/agent/connect")
+            .into_client_request()
+            .expect("second WebSocket request should be valid");
+        second_request.headers_mut().insert(
+            AUTHORIZATION,
+            format!("Bearer {credential}")
+                .parse()
+                .expect("second authorization header should be valid"),
+        );
+        let (mut second_socket, _) = tokio_tungstenite::connect_async(second_request)
+            .await
+            .expect("second connection with active credential should connect");
+        let second_hello_id = Uuid::new_v4();
+        second_socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": second_hello_id,
+                    "message_type": "hello",
+                    "payload": {
+                        "plugin_version": "0.1.1",
+                        "paper_version": "Paper-1.21.4",
+                        "minecraft_version": "1.21.4",
+                        "java_version": "21",
+                        "capabilities": ["heartbeat", "server.status"]
+                    }
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("second hello should be sent");
+        let second_welcome = second_socket
+            .next()
+            .await
+            .expect("second welcome should arrive")
+            .expect("second welcome frame should be valid")
+            .into_text()
+            .expect("second welcome should be text");
+        let second_welcome_json: Value =
+            serde_json::from_str(&second_welcome).expect("second welcome should be JSON");
+        assert_eq!(second_welcome_json["message_type"], "welcome");
+
+        let stale_heartbeat_id = Uuid::new_v4();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": stale_heartbeat_id,
+                    "message_type": "heartbeat",
+                    "payload": {}
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("old socket heartbeat should be delivered for fencing check");
+        let _ = tokio::time::timeout(Duration::from_secs(2), socket.next())
+            .await
+            .expect("old socket should be closed promptly");
+
+        let active_connection_id = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT agent_connection_id FROM servers WHERE id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("active connection ID should be readable");
+        assert!(active_connection_id.is_some());
+        let active_state = sqlx::query_scalar::<_, String>(
+            "SELECT connection_state FROM servers WHERE id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("active connection state should be readable");
+        assert_eq!(active_state, "online");
+
+        let pending_pairing_token = new_secret();
+        sqlx::query(
+            "INSERT INTO server_pairing_tokens
+             (id, account_id, server_id, token_hash, created_by, expires_at)
+             VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '10 minutes')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(account_id)
+        .bind(server_id)
+        .bind(hash_secret(&pending_pairing_token))
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("replacement pending pairing token should be created");
+
         let claims = AuthClaims {
             sub: user_id.to_string(),
             account_id,
@@ -1228,7 +1323,32 @@ mod tests {
         .expect("server state should be readable");
         assert_eq!(state_after_disconnect, "offline");
 
-        socket.close(None).await.expect("WebSocket should close");
+        let rejected_pairing = pair_agent(
+            State(state.clone()),
+            Json(PairRequest {
+                pairing_token: pending_pairing_token,
+            }),
+        )
+        .await;
+        assert_eq!(rejected_pairing.status(), StatusCode::UNAUTHORIZED);
+
+        let mut revoked_request = format!("ws://{address}/api/v1/agent/connect")
+            .into_client_request()
+            .expect("revoked credential request should be valid");
+        revoked_request.headers_mut().insert(
+            AUTHORIZATION,
+            format!("Bearer {credential}")
+                .parse()
+                .expect("revoked credential header should be valid"),
+        );
+        assert!(
+            tokio_tungstenite::connect_async(revoked_request)
+                .await
+                .is_err(),
+            "revoked credential must not open a new WebSocket"
+        );
+
+        let _ = second_socket.close(None).await;
         server_task.abort();
     }
 
