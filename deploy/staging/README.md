@@ -27,7 +27,7 @@ The API and database have no published host ports. The Dashboard binds to loopba
 Run the preflight before building:
 
 ```bash
-./preflight.sh
+bash preflight.sh
 ```
 
 The preflight checks required secrets, rejects the example placeholders, validates the TOTP key length and checks the Compose configuration. It never prints secret values.
