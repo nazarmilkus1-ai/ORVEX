@@ -1166,14 +1166,21 @@ async fn dispatch_pending_commands(
     server_id: Uuid,
     connection_id: Uuid,
 ) -> Result<(), String> {
-    let mut transaction = state.pool.begin().await.map_err(|error| error.to_string())?;
+    let mut transaction = state
+        .pool
+        .begin()
+        .await
+        .map_err(|error| error.to_string())?;
 
     sqlx::query(
         "UPDATE server_commands SET status = 'expired',
              result_message = 'Command expired before delivery.', completed_at = NOW()
          WHERE server_id = $1 AND status = 'queued' AND expires_at <= NOW()",
     )
-    .bind(server_id).execute(&mut *transaction).await.map_err(|error| error.to_string())?;
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| error.to_string())?;
 
     sqlx::query(
         "UPDATE server_commands SET status = 'unknown',
@@ -1194,8 +1201,11 @@ async fn dispatch_pending_commands(
            )
          ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED",
     )
-    .bind(server_id).bind(connection_id).fetch_all(&mut *transaction)
-    .await.map_err(|error| error.to_string())?;
+    .bind(server_id)
+    .bind(connection_id)
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(|error| error.to_string())?;
 
     for command in &commands {
         sqlx::query(
@@ -1206,13 +1216,24 @@ async fn dispatch_pending_commands(
                  delivery_attempts = delivery_attempts + 1
              WHERE id = $1 AND status IN ('queued', 'sent', 'running')",
         )
-        .bind(command.id).execute(&mut *transaction).await.map_err(|error| error.to_string())?;
+        .bind(command.id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| error.to_string())?;
     }
 
-    transaction.commit().await.map_err(|error| error.to_string())?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| error.to_string())?;
     for command in commands {
-        send_agent_message(socket, "command.execute", Some(command.id),
-            json!({"command_id": command.id, "command": command.command})).await?;
+        send_agent_message(
+            socket,
+            "command.execute",
+            Some(command.id),
+            json!({"command_id": command.id, "command": command.command}),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -1415,7 +1436,8 @@ async fn agent_socket(
                         else {
                             break;
                         };
-                        let outcome_unknown = envelope.payload
+                        let outcome_unknown = envelope
+                            .payload
                             .get("outcome_unknown")
                             .and_then(Value::as_bool)
                             .unwrap_or(false);
