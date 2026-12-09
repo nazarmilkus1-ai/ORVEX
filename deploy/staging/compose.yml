@@ -32,7 +32,7 @@ services:
       ORVEX_JWT_AUDIENCE: ${ORVEX_JWT_AUDIENCE:-orvex-dashboard}
       ORVEX_TOTP_ENCRYPTION_KEY: ${ORVEX_TOTP_ENCRYPTION_KEY:?Set ORVEX_TOTP_ENCRYPTION_KEY}
       ORVEX_CORS_ALLOWED_ORIGINS: ${ORVEX_CORS_ALLOWED_ORIGINS:?Set exact HTTPS Dashboard origin}
-      ORVEX_TRUSTED_PROXY_IPS: ${ORVEX_TRUSTED_PROXY_IPS:-}
+      ORVEX_TRUSTED_PROXY_IPS: ${ORVEX_TRUSTED_PROXY_IPS:-172.30.0.10}
     depends_on:
       postgres:
         condition: service_healthy
@@ -54,7 +54,9 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    networks: [orvex-internal]
+    networks:
+      orvex-internal:
+        ipv4_address: 172.30.0.10
 
   worker:
     profiles: ["email"]
@@ -83,4 +85,6 @@ volumes:
 
 networks:
   orvex-internal:
-    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
