@@ -3,13 +3,23 @@ set -Eeuo pipefail
 
 BASE_URL="${ORVEX_SMOKE_BASE_URL:-http://127.0.0.1:8088}"
 ORIGIN="$(sed -n 's/^ORVEX_PUBLIC_BASE_URL=//p' .env | tail -n 1)"
-if [[ -z "$ORIGIN" ]]; then
-  echo "ORVEX_PUBLIC_BASE_URL is missing from .env." >&2
+PAPER_JAR="${ORVEX_PAPER_JAR:-}"
+PLUGIN_JAR="${ORVEX_PLUGIN_JAR:-}"
+if [[ -z "$ORIGIN" || ! -f "$PAPER_JAR" || ! -f "$PLUGIN_JAR" ]]; then
+  echo "Origin, Paper server JAR or ORVEX plugin JAR is missing." >&2
   exit 1
 fi
 COMPOSE=(docker compose --env-file .env -f compose.yml)
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+PAPER_PID=""
+cleanup() {
+  if [[ -n "$PAPER_PID" ]] && kill -0 "$PAPER_PID" 2>/dev/null; then
+    kill "$PAPER_PID" 2>/dev/null || true
+    wait "$PAPER_PID" 2>/dev/null || true
+  fi
+  rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
 
 EMAIL="orvex-smoke-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}@example.invalid"
 PASSWORD="$(openssl rand -base64 30 | tr -d '\n')"
@@ -30,6 +40,9 @@ expect_status() {
     printf 'Expected HTTP %s for %s, received %s.\n' "$expected" "$operation" "$actual" >&2
     if [[ -f "$TMP_DIR/response.json" ]]; then
       jq -c '{error: .error.code}' "$TMP_DIR/response.json" >&2 || true
+    fi
+    if [[ -f "$TMP_DIR/paper.log" ]]; then
+      tail -n 80 "$TMP_DIR/paper.log" >&2 || true
     fi
     exit 1
   fi
@@ -89,28 +102,81 @@ status="$(request_status "$TMP_DIR/response.json" \
   --request POST "$BASE_URL/api/v1/servers" \
   --header 'Content-Type: application/json' \
   --header "Authorization: Bearer $access_token" \
-  --data '{"name":"CI Smoke Paper"}')"
+  --data '{"name":"CI Paper Integration"}')"
 expect_status "$status" 201 "server creation"
 
 server_id="$(jq -er '.id' "$TMP_DIR/response.json")"
 pairing_token="$(jq -er '.pairing_token | select(type == "string" and length == 64)' "$TMP_DIR/response.json")"
 
-status="$(request_status "$TMP_DIR/response.json" \
-  --request POST "$BASE_URL/api/v1/agent/pair" \
-  --header 'Content-Type: application/json' \
-  --data "$(jq -n --arg pairing_token "$pairing_token" '{pairing_token:$pairing_token}')")"
-expect_status "$status" 200 "Paper agent pairing"
+PAPER_DIR="$TMP_DIR/paper"
+mkdir -p "$PAPER_DIR/plugins/ORVEX"
+cp "$PLUGIN_JAR" "$PAPER_DIR/plugins/ORVEX.jar"
+cat > "$PAPER_DIR/plugins/ORVEX/config.yml" <<EOF
+api-url: "http://127.0.0.1:18080"
+pairing-token: "$pairing_token"
+server-id: ""
+credential: ""
+EOF
+printf 'eula=true\n' > "$PAPER_DIR/eula.txt"
+cat > "$PAPER_DIR/server.properties" <<EOF
+online-mode=false
+server-port=25575
+server-ip=127.0.0.1
+enable-query=false
+motd=ORVEX CI integration
+EOF
 
-jq -e --arg server_id "$server_id" \
-  '.server_id == $server_id and (.credential | test("^[a-fA-F0-9]{64}$")) and .protocol_version == 1' \
-  "$TMP_DIR/response.json" >/dev/null
+(
+  cd "$PAPER_DIR"
+  java -Xms512M -Xmx1G -jar "$PAPER_JAR" --nogui
+) > "$TMP_DIR/paper.log" 2>&1 &
+PAPER_PID=$!
+
+handshake=false
+for attempt in $(seq 1 150); do
+  if ! kill -0 "$PAPER_PID" 2>/dev/null; then
+    echo "Paper server exited before ORVEX handshake completed." >&2
+    tail -n 100 "$TMP_DIR/paper.log" >&2 || true
+    exit 1
+  fi
+  if grep -q "ORVEX protocol handshake completed" "$TMP_DIR/paper.log"; then
+    handshake=true
+    break
+  fi
+  sleep 2
+done
+if [[ "$handshake" != true ]]; then
+  echo "Paper plugin did not complete the ORVEX WebSocket handshake." >&2
+  tail -n 120 "$TMP_DIR/paper.log" >&2 || true
+  exit 1
+fi
+
+status_persisted=false
+for attempt in $(seq 1 60); do
+  connection_state="$("${COMPOSE[@]}" exec -T postgres psql -U orvex -d orvex -At \
+    -c "SELECT connection_state FROM servers WHERE id = '$server_id';")"
+  current_tps="$("${COMPOSE[@]}" exec -T postgres psql -U orvex -d orvex -At \
+    -c "SELECT COALESCE(current_status->>'tps', '') FROM server_agent_state WHERE server_id = '$server_id';")"
+  current_mspt="$("${COMPOSE[@]}" exec -T postgres psql -U orvex -d orvex -At \
+    -c "SELECT COALESCE(current_status->>'mspt', '') FROM server_agent_state WHERE server_id = '$server_id';")"
+  if [[ "$connection_state" == "online" && -n "$current_tps" && -n "$current_mspt" ]]; then
+    status_persisted=true
+    break
+  fi
+  sleep 2
+done
+if [[ "$status_persisted" != true ]]; then
+  echo "Paper connected but TPS/MSPT status was not persisted by the API." >&2
+  tail -n 120 "$TMP_DIR/paper.log" >&2 || true
+  exit 1
+fi
 
 status="$(request_status "$TMP_DIR/response.json" \
   --request POST "$BASE_URL/api/v1/agent/pair" \
   --header 'Content-Type: application/json' \
   --data "$(jq -n --arg pairing_token "$pairing_token" '{pairing_token:$pairing_token}')")"
 if [[ "$status" == "200" ]]; then
-  echo "A consumed pairing token was accepted a second time." >&2
+  echo "The plugin-consumed pairing token was accepted a second time." >&2
   exit 1
 fi
 
@@ -126,4 +192,4 @@ status="$(request_status "$TMP_DIR/response.json" \
   --header "Authorization: Bearer $access_token")"
 expect_status "$status" 204 "agent credential revocation"
 
-printf 'Staging functional smoke test passed: registration, email verification, login, authorization, server creation, one-time pairing, server listing and credential revocation.\n'
+printf 'Paper integration test passed: Identity, authorization, real Paper startup, plugin pairing, authenticated WebSocket handshake, heartbeat/status delivery, TPS/MSPT persistence, single-use pairing and credential revocation.\n'
