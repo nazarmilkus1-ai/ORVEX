@@ -9,9 +9,9 @@ use axum::{
     routing::{delete, get, post},
 };
 use chrono::{DateTime, Utc};
+use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool, types::Json as SqlJson};
 use std::time::Duration;
