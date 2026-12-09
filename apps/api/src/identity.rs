@@ -1505,33 +1505,15 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
     };
 
     if absolute_expired {
-        let result = async {
-            sqlx::query(
-                "UPDATE refresh_sessions SET revoked_at = COALESCE(revoked_at, NOW()) \
-                 WHERE family_id = $1 AND revoked_at IS NULL",
-            )
-            .bind(family_id)
-            .execute(&mut *transaction)
-            .await?;
-            sqlx::query(
-                "INSERT INTO account_audit_events
-                 (id, account_id, actor_user_id, action, target_type, target_id, details)
-                 VALUES ($1, $2, $3, 'auth.session_absolute_expired',
-                         'account_security', $4,
-                         jsonb_build_object('maximum_age_days', $5))",
-            )
-            .bind(Uuid::new_v4())
-            .bind(account_id)
-            .bind(user_id)
-            .bind(session_id.to_string())
-            .bind(REFRESH_ABSOLUTE_MAX_DAYS)
-            .execute(&mut *transaction)
-            .await?;
-            Ok::<(), sqlx::Error>(())
-        }
-        .await;
-
-        if let Err(error) = result {
+        if let Err(error) = expire_absolute_refresh_session_family(
+            &mut transaction,
+            family_id,
+            account_id,
+            user_id,
+            session_id,
+        )
+        .await
+        {
             tracing::error!(error = %error, "absolute refresh session expiry failed");
             return ApiError::service_unavailable().into_response();
         }
@@ -1647,6 +1629,37 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
     })
     .into_response();
     attach_refresh_cookie(response, Some(&refresh_token))
+}
+
+async fn expire_absolute_refresh_session_family(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    family_id: Uuid,
+    account_id: Uuid,
+    user_id: Uuid,
+    session_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE refresh_sessions SET revoked_at = COALESCE(revoked_at, NOW()) \
+         WHERE family_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(family_id)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, $3, 'auth.session_absolute_expired',
+                 'account_security', $4,
+                 jsonb_build_object('maximum_age_days', $5))",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(user_id)
+    .bind(session_id.to_string())
+    .bind(REFRESH_ABSOLUTE_MAX_DAYS)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -4224,6 +4237,92 @@ mod tests {
                 .ok()?;
         repository.migrate().await.ok()?;
         Some(repository.pool().clone())
+    }
+
+    #[tokio::test]
+    async fn absolute_refresh_session_expiry_revokes_family_and_writes_audit_event() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let session_id = Uuid::new_v4();
+        let family_id = Uuid::new_v4();
+
+        sqlx::query(
+            "INSERT INTO users (id, email, email_normalized, display_name, password_hash, email_verified_at)
+             VALUES ($1, $2, $2, 'Absolute expiry test', 'unused-test-hash', NOW())",
+        )
+        .bind(user_id)
+        .bind(format!("absolute-expiry-{}@example.com", Uuid::new_v4()))
+        .execute(&pool)
+        .await
+        .expect("test user should be inserted");
+        sqlx::query(
+            "INSERT INTO accounts (id, name, created_by) VALUES ($1, 'Absolute expiry test', $2)",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account should be inserted");
+        sqlx::query(
+            "INSERT INTO refresh_sessions
+             (id, user_id, account_id, token_hash, expires_at, created_at, family_id)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days',
+                     NOW() - INTERVAL '91 days', $5)",
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .bind(account_id)
+        .bind(hash_token("absolute-expiry-test-token"))
+        .bind(family_id)
+        .execute(&pool)
+        .await
+        .expect("expired family session should be inserted");
+
+        let mut transaction = pool.begin().await.expect("transaction should start");
+        let absolute_expired = sqlx::query_scalar::<_, bool>(
+            "SELECT created_at <= NOW() - ($1 * INTERVAL '1 day')
+             FROM refresh_sessions WHERE id = $2 FOR UPDATE",
+        )
+        .bind(REFRESH_ABSOLUTE_MAX_DAYS as f64)
+        .bind(session_id)
+        .fetch_one(&mut *transaction)
+        .await
+        .expect("absolute session age should be readable");
+        assert!(absolute_expired);
+        expire_absolute_refresh_session_family(
+            &mut transaction,
+            family_id,
+            account_id,
+            user_id,
+            session_id,
+        )
+        .await
+        .expect("absolute expiry should revoke the family");
+        transaction.commit().await.expect("transaction should commit");
+
+        let revoked = sqlx::query_scalar::<_, bool>(
+            "SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id = $1",
+        )
+        .bind(session_id)
+        .fetch_one(&pool)
+        .await
+        .expect("session state should be readable");
+        assert!(revoked);
+
+        let audit_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM account_audit_events
+             WHERE account_id = $1 AND action = 'auth.session_absolute_expired'
+               AND target_id = $2",
+        )
+        .bind(account_id)
+        .bind(session_id.to_string())
+        .fetch_one(&pool)
+        .await
+        .expect("absolute expiry audit event should be readable");
+        assert_eq!(audit_count, 1);
     }
 
     #[allow(clippy::too_many_lines)]
