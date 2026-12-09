@@ -11,6 +11,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgPool, types::Json as SqlJson};
 use std::time::Duration;
@@ -125,7 +126,11 @@ fn valid_server_name(name: &str) -> Option<String> {
 }
 
 fn new_secret() -> String {
-    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+    let mut bytes = [0_u8; 32];
+    let mut rng = OsRng;
+    rng.try_fill_bytes(&mut bytes)
+        .expect("operating system cryptographic random number generator unavailable");
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn hash_secret(secret: &str) -> Vec<u8> {
@@ -1436,8 +1441,15 @@ mod tests {
     fn generated_agent_secrets_are_hex_and_only_hashes_are_persisted() {
         let secret = new_secret();
         assert_eq!(secret.len(), 64);
-        assert!(secret.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert!(
+            secret
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        );
         assert_eq!(hash_secret(&secret).len(), 32);
+        let generated: std::collections::HashSet<_> =
+            (0..128).map(|_| new_secret()).collect();
+        assert_eq!(generated.len(), 128);
         assert_ne!(hash_secret(&secret), secret.as_bytes());
     }
 
