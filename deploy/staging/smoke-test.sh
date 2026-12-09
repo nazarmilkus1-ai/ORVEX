@@ -204,6 +204,41 @@ jq -e 'type == "array" and length > 0 and
   (.[0].avg_mspt | type == "number") and
   (.[0].sample_count | type == "number")' "$TMP_DIR/response.json" >/dev/null
 
+status="$(request_status "$TMP_DIR/response.json" \
+  --request POST "$BASE_URL/api/v1/servers/$server_id/commands" \
+  --header 'Content-Type: application/json' \
+  --header "Authorization: Bearer $access_token" \
+  --data '{"command":"say ORVEX staging command test"}')"
+expect_status "$status" 202 "server command queue"
+command_id="$(jq -er '.id' "$TMP_DIR/response.json")"
+
+command_completed=false
+for attempt in $(seq 1 25); do
+  command_state="$("${COMPOSE[@]}" exec -T postgres psql -U orvex -d orvex -At \
+    -c "SELECT status FROM server_commands WHERE id = '$command_id';")"
+  if [[ "$command_state" == "succeeded" ]]; then
+    command_completed=true
+    break
+  fi
+  if [[ "$command_state" == "failed" || "$command_state" == "expired" ]]; then
+    echo "Paper command reached an unsuccessful terminal state: $command_state." >&2
+    tail -n 100 "$TMP_DIR/paper.log" >&2 || true
+    exit 1
+  fi
+  sleep 2
+done
+if [[ "$command_completed" != true ]]; then
+  echo "Paper did not acknowledge and complete the queued Minecraft command in time." >&2
+  tail -n 120 "$TMP_DIR/paper.log" >&2 || true
+  exit 1
+fi
+
+status="$(request_status "$TMP_DIR/response.json" \
+  "$BASE_URL/api/v1/servers/$server_id/commands/$command_id" \
+  --header "Authorization: Bearer $access_token")"
+expect_status "$status" 200 "server command result"
+jq -e '.status == "succeeded" and .result_message != null' "$TMP_DIR/response.json" >/dev/null
+
 status="$(request_status "$TMP_DIR/monitoring.html" "$BASE_URL/dashboard/monitoring")"
 expect_status "$status" 200 "monitoring dashboard route"
 grep -q '<div id="root"></div>' "$TMP_DIR/monitoring.html"
@@ -213,4 +248,4 @@ status="$(request_status "$TMP_DIR/response.json" \
   --header "Authorization: Bearer $access_token")"
 expect_status "$status" 204 "agent credential revocation"
 
-printf 'Paper integration test passed: Identity, authorization, real Paper startup, plugin pairing, authenticated WebSocket handshake, heartbeat/status delivery, TPS/MSPT persistence, single-use pairing and credential revocation.\n'
+printf 'Paper integration test passed: Identity, authorization, real Paper startup, plugin pairing, authenticated WebSocket handshake, heartbeat/status delivery, TPS/MSPT history, command queue/execution/result, single-use pairing and credential revocation.\n'
