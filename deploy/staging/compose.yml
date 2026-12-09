@@ -42,6 +42,8 @@ services:
       ORVEX_TELEGRAM_CLIENT_ID: ${ORVEX_TELEGRAM_CLIENT_ID:-}
       ORVEX_TELEGRAM_CLIENT_SECRET: ${ORVEX_TELEGRAM_CLIENT_SECRET:-}
       ORVEX_TELEGRAM_REDIRECT_URI: ${ORVEX_TELEGRAM_REDIRECT_URI:-}
+    ports:
+      - "127.0.0.1:18080:8080"
     depends_on:
       postgres:
         condition: service_healthy
