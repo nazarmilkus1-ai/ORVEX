@@ -226,3 +226,19 @@ The Rust test suite checks the envelope shape, non-empty safe message, stable co
 
 
 Pairing and credential lifecycle is audited in `account_audit_events`. PostgreSQL enforces at most one unused pairing token and one active agent credential per server, including concurrent pairing attempts. The API records the last credential use time. A connection that stops heartbeating for 45 seconds is marked `stale`; a clean disconnect is marked `offline`.
+
+
+### Agent Protocol integration tests
+
+The API test suite includes a PostgreSQL-backed integration test that applies the repository migrations to an isolated test database and starts a local WebSocket listener. It verifies:
+
+- one-time pairing token exchange and rejection of token reuse;
+- authenticated WebSocket connection and protocol v1 hello/welcome handshake;
+- heartbeat acknowledgement and persisted server status;
+- connection fencing when a second socket replaces the first;
+- rejection of stale socket updates without clearing the newer connection;
+- credential revocation, pending pairing-token invalidation and rejection of new connections using the revoked credential.
+
+Run it with `cargo test -p orvex-api pairing_websocket_handshake_heartbeat_status_and_revocation`. The CI workflow runs the complete workspace test suite against PostgreSQL 17.
+
+This is an automated local integration test, not a production or external-hosting test. A live Paper server connected to a deployed ORVEX environment remains a separate staging verification step.
