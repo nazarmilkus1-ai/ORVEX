@@ -93,3 +93,65 @@ jobs:
             | tar -xz --strip-components=1
       - name: Build image
         run: docker build --file "${{ matrix.dockerfile }}" --tag "orvex-${{ matrix.image }}:ci" .
+
+  staging-smoke:
+    name: Start staging stack and verify readiness
+    runs-on: ubuntu-latest
+    needs: build-images
+    timeout-minutes: 25
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            | tar -xz --strip-components=1
+      - name: Create disposable staging secrets
+        working-directory: deploy/staging
+        run: |
+          umask 077
+          cat > .env <<EOF
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          ORVEX_JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
+          ORVEX_TOTP_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n')
+          ORVEX_CORS_ALLOWED_ORIGINS=https://staging.invalid
+          ORVEX_PUBLIC_BASE_URL=https://staging.invalid
+          ORVEX_STAGING_SUBNET=172.30.0.0/24
+          ORVEX_DASHBOARD_IP=172.30.0.10
+          ORVEX_TRUSTED_PROXY_IPS=172.30.0.10
+          EOF
+      - name: Validate staging configuration
+        working-directory: deploy/staging
+        run: bash preflight.sh
+      - name: Build and start staging stack
+        working-directory: deploy/staging
+        run: docker compose --env-file .env -f compose.yml up --build -d
+      - name: Verify API readiness through Dashboard
+        run: |
+          ready=false
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --show-error http://127.0.0.1:8088/health/ready; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml logs
+            exit 1
+          fi
+      - name: Verify Dashboard and database migrations
+        run: |
+          curl --fail --silent http://127.0.0.1:8088/ | grep -qi '<html'
+          migration_count="$(docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml exec -T postgres psql -U orvex -d orvex -Atc 'SELECT COUNT(*) FROM _sqlx_migrations;')"
+          test "$migration_count" -ge 1
+      - name: Stop staging stack
+        if: always()
+        run: |
+          if [ -f deploy/staging/.env ]; then
+            docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml down --volumes --remove-orphans
+            rm -f deploy/staging/.env
+          fi
