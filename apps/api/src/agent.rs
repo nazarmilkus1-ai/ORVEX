@@ -929,9 +929,21 @@ async fn save_agent_status(
     .bind(i32::try_from(status.max_players).expect("validated player limit fits i32"))
     .bind(status.tps)
     .bind(status.mspt)
-    .bind(status.memory_used_bytes.and_then(|value| i64::try_from(value).ok()))
-    .bind(status.memory_max_bytes.and_then(|value| i64::try_from(value).ok()))
-    .bind(status.uptime_seconds.and_then(|value| i64::try_from(value).ok()))
+    .bind(
+        status
+            .memory_used_bytes
+            .and_then(|value| i64::try_from(value).ok()),
+    )
+    .bind(
+        status
+            .memory_max_bytes
+            .and_then(|value| i64::try_from(value).ok()),
+    )
+    .bind(
+        status
+            .uptime_seconds
+            .and_then(|value| i64::try_from(value).ok()),
+    )
     .execute(&mut *transaction)
     .await?;
 
