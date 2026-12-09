@@ -2670,6 +2670,17 @@ async fn link_social_identity(
     social_user: &SocialUser,
 ) -> Result<(), String> {
     let mut transaction = pool.begin().await.map_err(|_| "database unavailable")?;
+    let user_exists = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|_| "user lookup failed")?;
+    if user_exists.is_none() {
+        return Err("ORVEX user no longer exists".to_owned());
+    }
+
     let existing = sqlx::query_scalar::<_, Uuid>(
         "SELECT user_id FROM external_identities
          WHERE provider = $1 AND provider_subject = $2 FOR UPDATE",
@@ -2682,6 +2693,7 @@ async fn link_social_identity(
     if existing.is_some_and(|existing_user| existing_user != user_id) {
         return Err("provider identity is already linked to another user".to_owned());
     }
+
     let provider_for_user = sqlx::query_scalar::<_, String>(
         "SELECT provider_subject FROM external_identities
          WHERE user_id = $1 AND provider = $2 FOR UPDATE",
@@ -2697,7 +2709,8 @@ async fn link_social_identity(
     {
         return Err("another identity from this provider is already linked".to_owned());
     }
-    sqlx::query(
+
+    let inserted = sqlx::query(
         "INSERT INTO external_identities (id, user_id, provider, provider_subject, provider_email)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (provider, provider_subject) DO NOTHING",
@@ -2710,19 +2723,36 @@ async fn link_social_identity(
     .execute(&mut *transaction)
     .await
     .map_err(|_| "identity link failed")?;
-    sqlx::query(
-        "INSERT INTO account_audit_events
-         (id, account_id, actor_user_id, action, target_type, target_id, details)
-         SELECT gen_random_uuid(), account_id, $1, 'auth.social_identity_linked',
-                'external_identity', $2, jsonb_build_object('provider', $3)
-         FROM account_memberships WHERE user_id = $1 AND status = 'active'",
+
+    let actual_owner = sqlx::query_scalar::<_, Uuid>(
+        "SELECT user_id FROM external_identities
+         WHERE provider = $1 AND provider_subject = $2 FOR UPDATE",
     )
-    .bind(user_id)
-    .bind(social_user.subject.clone())
     .bind(provider)
-    .execute(&mut *transaction)
+    .bind(&social_user.subject)
+    .fetch_optional(&mut *transaction)
     .await
-    .map_err(|_| "identity link audit failed")?;
+    .map_err(|_| "identity ownership verification failed")?;
+    if actual_owner != Some(user_id) {
+        return Err("provider identity is already linked to another user".to_owned());
+    }
+
+    if inserted.rows_affected() == 1 {
+        sqlx::query(
+            "INSERT INTO account_audit_events
+             (id, account_id, actor_user_id, action, target_type, target_id, details)
+             SELECT gen_random_uuid(), account_id, $1, 'auth.social_identity_linked',
+                    'external_identity', $2, jsonb_build_object('provider', $3)
+             FROM account_memberships WHERE user_id = $1 AND status = 'active'",
+        )
+        .bind(user_id)
+        .bind(social_user.subject.clone())
+        .bind(provider)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| "identity link audit failed")?;
+    }
+
     transaction
         .commit()
         .await
@@ -4238,6 +4268,65 @@ mod tests {
                 .ok()?;
         repository.migrate().await.ok()?;
         Some(repository.pool().clone())
+    }
+
+    #[tokio::test]
+    async fn social_identity_linking_cannot_claim_an_identity_owned_by_another_user() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let first_user_id = Uuid::new_v4();
+        let second_user_id = Uuid::new_v4();
+        for user_id in [first_user_id, second_user_id] {
+            let email = format!("oauth-link-{user_id}@example.com");
+            sqlx::query(
+                "INSERT INTO users
+                 (id, email, email_normalized, display_name, password_hash, email_verified_at)
+                 VALUES ($1, $2, $2, 'OAuth link test', 'unused-test-hash', NOW())",
+            )
+            .bind(user_id)
+            .bind(email)
+            .execute(&pool)
+            .await
+            .expect("test user should be inserted");
+        }
+
+        let social_user = SocialUser {
+            subject: format!("google-subject-{}", Uuid::new_v4()),
+            email: Some("linked@example.com".to_owned()),
+            email_verified: true,
+            display_name: "Linked account".to_owned(),
+        };
+        let (first, second) = tokio::join!(
+            link_social_identity(&pool, first_user_id, "google", &social_user),
+            link_social_identity(&pool, second_user_id, "google", &social_user),
+        );
+        assert_ne!(first.is_ok(), second.is_ok());
+
+        let owner = sqlx::query_scalar::<_, Uuid>(
+            "SELECT user_id FROM external_identities
+             WHERE provider = 'google' AND provider_subject = $1",
+        )
+        .bind(&social_user.subject)
+        .fetch_one(&pool)
+        .await
+        .expect("linked identity owner should be present");
+        let winning_user_id = if first.is_ok() {
+            first_user_id
+        } else {
+            second_user_id
+        };
+        assert_eq!(owner, winning_user_id);
+
+        link_social_identity(&pool, owner, "google", &social_user)
+            .await
+            .expect("relinking the same identity to its owner should be idempotent");
+
+        sqlx::query("DELETE FROM users WHERE id = ANY($1)")
+            .bind(vec![first_user_id, second_user_id])
+            .execute(&pool)
+            .await
+            .expect("test users should be removed");
     }
 
     #[tokio::test]
