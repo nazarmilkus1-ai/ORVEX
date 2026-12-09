@@ -30,6 +30,17 @@ The plugin makes outbound HTTPS and WebSocket connections. No inbound server por
 
 Heartbeat and status snapshots are sent every 15 seconds. The plugin reports online players, max players, JVM memory and process uptime. TPS/MSPT are included in status snapshots. Remote Minecraft commands are dispatched through Bukkit on the server main thread. The plugin reports whether Paper accepted the command for dispatch. This is not a host shell and does not start operating-system processes.
 
+## Command delivery guarantees
+
+- The API retries unacknowledged or unfinished commands while their 60-second execution deadline remains active. Redelivery is rate-limited and uses the original command UUID.
+- The plugin persists a command journal in `plugins/ORVEX/command-journal.json`. It writes and syncs a `started` record before dispatching a command, then atomically replaces the journal with the completed result.
+- A repeated command UUID never dispatches a second time. The plugin returns the stored result for completed commands.
+- If the plugin restarts after recording `started` but before recording a result, it reports an indeterminate outcome and does not replay the command. This avoids duplicate effects when the original execution may already have happened.
+- The API marks commands that expire before delivery as `expired`. Commands whose execution result was not received by the deadline become `unknown`, not `failed`.
+- The journal is part of the server's persistent data. Include `plugins/ORVEX/command-journal.json` in server backups and do not delete or edit it while commands are pending.
+
+These rules provide at-most-once dispatch per command ID across reconnects and plugin restarts. They intentionally prefer an explicit unknown result over automatically repeating a command whose outcome cannot be established.
+
 The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. The plugin loads Gson through Paper plugin libraries and attempts to restrict the config file to owner read/write on POSIX filesystems. Keep the entire server directory private and back it up securely.
 
 If the credential is revoked from the Dashboard, the current connection is closed by the API and the plugin must be paired again with a new token.
