@@ -58,6 +58,15 @@ jobs:
             exit 1
           fi
           rm -f deploy/staging/.env
+      - name: Verify environment files are ignored
+        run: |
+          git init -q
+          git check-ignore -q --no-index deploy/staging/.env
+          git check-ignore -q --no-index apps/api/.env
+          if git check-ignore -q --no-index deploy/staging/.env.example; then
+            echo "The staging environment example must remain trackable."
+            exit 1
+          fi
 
   build-images:
     name: Build ${{ matrix.image }} image
