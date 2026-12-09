@@ -1041,16 +1041,18 @@ mod tests {
     #[test]
     fn agent_envelope_rejects_malformed_wrong_version_and_oversized_messages() {
         assert!(parse_agent_envelope("not-json").is_none());
-        assert!(parse_agent_envelope(
-            &json!({
-                "protocol_version": 2,
-                "message_id": Uuid::new_v4(),
-                "message_type": "hello",
-                "payload": {}
-            })
-            .to_string()
-        )
-        .is_none());
+        assert!(
+            parse_agent_envelope(
+                &json!({
+                    "protocol_version": 2,
+                    "message_id": Uuid::new_v4(),
+                    "message_type": "hello",
+                    "payload": {}
+                })
+                .to_string()
+            )
+            .is_none()
+        );
         assert!(parse_agent_envelope(&"x".repeat(MAX_AGENT_MESSAGE_BYTES + 1)).is_none());
     }
 
@@ -1091,8 +1093,14 @@ mod tests {
         };
         assert!(valid_status(&valid));
 
-        assert!(!valid_status(&ServerStatus { tps: Some(20.1), ..valid }));
-        assert!(!valid_status(&ServerStatus { mspt: Some(-0.1), ..valid }));
+        assert!(!valid_status(&ServerStatus {
+            tps: Some(20.1),
+            ..valid
+        }));
+        assert!(!valid_status(&ServerStatus {
+            mspt: Some(-0.1),
+            ..valid
+        }));
         assert!(!valid_status(&ServerStatus {
             memory_used_bytes: Some(201),
             ..valid
