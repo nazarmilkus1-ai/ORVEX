@@ -32,7 +32,16 @@ services:
       ORVEX_JWT_AUDIENCE: ${ORVEX_JWT_AUDIENCE:-orvex-dashboard}
       ORVEX_TOTP_ENCRYPTION_KEY: ${ORVEX_TOTP_ENCRYPTION_KEY:?Set ORVEX_TOTP_ENCRYPTION_KEY}
       ORVEX_CORS_ALLOWED_ORIGINS: ${ORVEX_CORS_ALLOWED_ORIGINS:?Set exact HTTPS Dashboard origin}
-      ORVEX_TRUSTED_PROXY_IPS: ${ORVEX_TRUSTED_PROXY_IPS:-172.30.0.10}
+      ORVEX_TRUSTED_PROXY_IPS: ${ORVEX_TRUSTED_PROXY_IPS:-${ORVEX_DASHBOARD_IP:-172.30.0.10}}
+      ORVEX_GOOGLE_CLIENT_ID: ${ORVEX_GOOGLE_CLIENT_ID:-}
+      ORVEX_GOOGLE_CLIENT_SECRET: ${ORVEX_GOOGLE_CLIENT_SECRET:-}
+      ORVEX_GOOGLE_REDIRECT_URI: ${ORVEX_GOOGLE_REDIRECT_URI:-}
+      ORVEX_DISCORD_CLIENT_ID: ${ORVEX_DISCORD_CLIENT_ID:-}
+      ORVEX_DISCORD_CLIENT_SECRET: ${ORVEX_DISCORD_CLIENT_SECRET:-}
+      ORVEX_DISCORD_REDIRECT_URI: ${ORVEX_DISCORD_REDIRECT_URI:-}
+      ORVEX_TELEGRAM_CLIENT_ID: ${ORVEX_TELEGRAM_CLIENT_ID:-}
+      ORVEX_TELEGRAM_CLIENT_SECRET: ${ORVEX_TELEGRAM_CLIENT_SECRET:-}
+      ORVEX_TELEGRAM_REDIRECT_URI: ${ORVEX_TELEGRAM_REDIRECT_URI:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -56,7 +65,7 @@ services:
         condition: service_healthy
     networks:
       orvex-internal:
-        ipv4_address: 172.30.0.10
+        ipv4_address: ${ORVEX_DASHBOARD_IP:-172.30.0.10}
 
   worker:
     profiles: ["email"]
@@ -87,4 +96,4 @@ networks:
   orvex-internal:
     ipam:
       config:
-        - subnet: 172.30.0.0/24
+        - subnet: ${ORVEX_STAGING_SUBNET:-172.30.0.0/24}
