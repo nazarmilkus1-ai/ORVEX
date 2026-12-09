@@ -415,7 +415,8 @@ public final class OrvexPlugin extends JavaPlugin {
                 }
                 if ("completed".equals(replay.state) || "unknown".equals(replay.state)) {
                     sendCommandResult(webSocket, commandId, Boolean.TRUE.equals(replay.success),
-                            replay.message == null ? "Previous command result unavailable." : replay.message);
+                            replay.message == null ? "Previous command result unavailable." : replay.message,
+                            "unknown".equals(replay.state));
                 }
                 return;
             }
@@ -444,15 +445,16 @@ public final class OrvexPlugin extends JavaPlugin {
                     return;
                 }
             }
-            sendCommandResult(webSocket, commandId, accepted, message);
+            sendCommandResult(webSocket, commandId, accepted, message, false);
         });
     }
 
-    private void sendCommandResult(WebSocket webSocket, String commandId, boolean success, String message) {
+    private void sendCommandResult(WebSocket webSocket, String commandId, boolean success, String message, boolean outcomeUnknown) {
         JsonObject result = new JsonObject();
         result.addProperty("command_id", commandId);
         result.addProperty("success", success);
         result.addProperty("message", message);
+        result.addProperty("outcome_unknown", outcomeUnknown);
         sendEnvelope(webSocket, "command.result", result);
     }
 
