@@ -387,3 +387,28 @@ button, input { font: inherit; }
   .monitor-summary-card span { font-size: 9px; }
   .monitor-summary-card strong { font-size: 19px; }
 }
+
+
+
+.metric-history { display: grid; gap: 13px; margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: rgba(3, 12, 8, 0.24); }
+.metric-history-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.metric-history-heading > div:first-child { display: grid; gap: 4px; }
+.metric-history-heading h4 { margin: 0; color: #dcebe2; font-size: 12px; }
+.metric-history-heading span, .metric-history-current span { color: var(--muted); font-size: 10px; }
+.metric-history-controls { display: flex; gap: 8px; }
+.metric-history-controls select { min-height: 34px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; color: #dcebe2; background: #0b1912; font: inherit; font-size: 10px; }
+.metric-history-current { display: flex; align-items: baseline; gap: 9px; }
+.metric-history-current strong { color: var(--green); font-family: "DM Mono", monospace; font-size: 18px; }
+.metric-history-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.chart-axis { stroke: rgba(181, 220, 201, 0.28); stroke-width: 1; }
+.chart-gridline { stroke: rgba(181, 220, 201, 0.1); stroke-width: 1; stroke-dasharray: 4 6; }
+.chart-series { fill: none; stroke: #9be4bd; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.metric-history-axis { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-family: "DM Mono", monospace; font-size: 9px; }
+.metric-history-empty { padding: 22px 10px; border: 1px dashed var(--line); border-radius: 9px; color: var(--muted); font-size: 11px; text-align: center; }
+@media (max-width: 560px) {
+  .metric-history { padding: 12px; }
+  .metric-history-heading { align-items: flex-start; flex-direction: column; }
+  .metric-history-controls { width: 100%; }
+  .metric-history-controls select { flex: 1; min-width: 0; }
+  .metric-history-axis { font-size: 8px; }
+}
