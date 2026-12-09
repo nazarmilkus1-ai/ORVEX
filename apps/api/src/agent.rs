@@ -26,6 +26,7 @@ const PROTOCOL_VERSION: u16 = 1;
 const PAIRING_TOKEN_TTL_MINUTES: i64 = 10;
 const HEARTBEAT_TIMEOUT_SECONDS: u64 = 45;
 const MAX_AGENT_MESSAGE_BYTES: usize = 64 * 1024;
+const SECRET_HEX: &[u8; 16] = b"0123456789abcdef";
 
 #[derive(Clone)]
 pub struct AgentState {
@@ -130,11 +131,10 @@ fn new_secret() -> String {
     let mut rng = OsRng;
     rng.try_fill_bytes(&mut bytes)
         .expect("operating system cryptographic random number generator unavailable");
-    const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut encoded = String::with_capacity(64);
     for byte in bytes {
-        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
-        encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
+        encoded.push(char::from(SECRET_HEX[usize::from(byte >> 4)]));
+        encoded.push(char::from(SECRET_HEX[usize::from(byte & 0x0f)]));
     }
     encoded
 }
