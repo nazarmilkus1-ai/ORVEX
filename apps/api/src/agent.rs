@@ -1166,63 +1166,53 @@ async fn dispatch_pending_commands(
     server_id: Uuid,
     connection_id: Uuid,
 ) -> Result<(), String> {
-    let mut transaction = state
-        .pool
-        .begin()
-        .await
-        .map_err(|error| error.to_string())?;
+    let mut transaction = state.pool.begin().await.map_err(|error| error.to_string())?;
+
     sqlx::query(
-        "UPDATE server_commands
-         SET status = 'expired', result_message = 'Command expired before completion.', completed_at = NOW()
-         WHERE server_id = $1
-           AND status IN ('queued', 'sent', 'running')
-           AND expires_at <= NOW()",
+        "UPDATE server_commands SET status = 'expired',
+             result_message = 'Command expired before delivery.', completed_at = NOW()
+         WHERE server_id = $1 AND status = 'queued' AND expires_at <= NOW()",
     )
-    .bind(server_id)
-    .execute(&mut *transaction)
-    .await
-    .map_err(|error| error.to_string())?;
+    .bind(server_id).execute(&mut *transaction).await.map_err(|error| error.to_string())?;
+
+    sqlx::query(
+        "UPDATE server_commands SET status = 'unknown',
+             result_message = 'Execution result was not received before the command deadline.',
+             completed_at = NOW()
+         WHERE server_id = $1 AND status IN ('sent', 'running') AND expires_at <= NOW()",
+    )
+    .bind(server_id).execute(&mut *transaction).await.map_err(|error| error.to_string())?;
 
     let commands = sqlx::query_as::<_, PendingCommand>(
         "SELECT id, command FROM server_commands
-         WHERE server_id = $1 AND status = 'queued' AND expires_at > NOW()
+         WHERE server_id = $1 AND status IN ('queued', 'sent', 'running')
+           AND expires_at > NOW()
+           AND (last_delivery_at IS NULL OR last_delivery_at < NOW() - INTERVAL '10 seconds')
            AND EXISTS (
                SELECT 1 FROM servers
                WHERE id = $1 AND agent_connection_id = $2 AND connection_state = 'online'
            )
-         ORDER BY created_at
-         LIMIT 10
-         FOR UPDATE SKIP LOCKED",
+         ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED",
     )
-    .bind(server_id)
-    .bind(connection_id)
-    .fetch_all(&mut *transaction)
-    .await
-    .map_err(|error| error.to_string())?;
+    .bind(server_id).bind(connection_id).fetch_all(&mut *transaction)
+    .await.map_err(|error| error.to_string())?;
 
     for command in &commands {
         sqlx::query(
-            "UPDATE server_commands SET status = 'sent', dispatched_at = NOW()
-             WHERE id = $1 AND status = 'queued'",
+            "UPDATE server_commands
+             SET status = CASE WHEN status = 'queued' THEN 'sent' ELSE status END,
+                 dispatched_at = COALESCE(dispatched_at, NOW()),
+                 last_delivery_at = NOW(),
+                 delivery_attempts = delivery_attempts + 1
+             WHERE id = $1 AND status IN ('queued', 'sent', 'running')",
         )
-        .bind(command.id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| error.to_string())?;
+        .bind(command.id).execute(&mut *transaction).await.map_err(|error| error.to_string())?;
     }
-    transaction
-        .commit()
-        .await
-        .map_err(|error| error.to_string())?;
 
+    transaction.commit().await.map_err(|error| error.to_string())?;
     for command in commands {
-        send_agent_message(
-            socket,
-            "command.execute",
-            Some(command.id),
-            json!({"command_id": command.id, "command": command.command}),
-        )
-        .await?;
+        send_agent_message(socket, "command.execute", Some(command.id),
+            json!({"command_id": command.id, "command": command.command})).await?;
     }
     Ok(())
 }
@@ -1396,20 +1386,19 @@ async fn agent_socket(
                             break;
                         };
                         let updated = sqlx::query(
-                            "UPDATE server_commands SET status = 'running', started_at = NOW()
-                             WHERE id = $1 AND server_id = $2 AND status = 'sent'",
+                            "UPDATE server_commands
+                             SET status = CASE WHEN status = 'sent' THEN 'running' ELSE status END,
+                                 started_at = COALESCE(started_at, NOW())
+                             WHERE id = $1 AND server_id = $2
+                               AND status IN ('sent', 'running', 'succeeded', 'failed', 'unknown')",
                         )
                         .bind(command_id)
                         .bind(server_id)
                         .execute(&state.pool)
                         .await;
-                        match updated {
-                            Ok(result) if result.rows_affected() == 1 => {}
-                            Ok(_) => break,
-                            Err(error) => {
-                                tracing::error!(error = %error, command_id = %command_id, "server command acknowledgement could not be saved");
-                                break;
-                            }
+                        if let Err(error) = updated {
+                            tracing::error!(error = %error, command_id = %command_id, "server command acknowledgement could not be saved");
+                            break;
                         }
                     }
                     "command.result" => {
@@ -1438,7 +1427,8 @@ async fn agent_socket(
                             "UPDATE server_commands
                              SET status = CASE WHEN $3 THEN 'succeeded' ELSE 'failed' END,
                                  result_message = $4, completed_at = NOW()
-                             WHERE id = $1 AND server_id = $2 AND status = 'running'",
+                             WHERE id = $1 AND server_id = $2
+                               AND status IN ('sent', 'running', 'unknown')",
                         )
                         .bind(command_id)
                         .bind(server_id)
