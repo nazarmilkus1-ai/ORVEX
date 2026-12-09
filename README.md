@@ -45,8 +45,8 @@ The repository contains working foundations and an initial server-connection ver
 | Server pairing | Single-use, 10-minute pairing tokens and server-specific credentials implemented |
 | Agent Gateway | Authenticated WebSocket connection, protocol handshake, heartbeat, connection fencing and live status snapshots implemented |
 | Paper plugin | Initial Java 21 plugin for Paper 1.21.4; outbound connection, pairing, heartbeat and status reporting implemented |
-| Remote console and commands | Not implemented yet |
-| Historical monitoring | Not implemented yet; current slice reports a limited live status snapshot |
+| Remote Minecraft commands | Implemented: permission-checked queue, Paper/Bukkit dispatch, acknowledgement, result state and Dashboard history |
+| Historical monitoring | Implemented: 24-hour and 7-day TPS/MSPT/RAM history with PostgreSQL aggregation |
 | Backups, file manager, plugin manager, worlds, economy and automation | Planned modules, not implemented yet |
 | Production deployment | Not configured or validated |
 
@@ -59,6 +59,7 @@ The repository contains working foundations and an initial server-connection ver
 5. The plugin opens an outbound WebSocket connection to the Agent Gateway.
 6. The API validates the protocol handshake and accepts heartbeat and server status messages.
 7. The Dashboard displays the connection state and available live status fields.
+8. Users with the `commands.execute` permission submit Minecraft commands from the monitoring view and follow their execution state.
 
 The initial status snapshot includes online player count, maximum player count, JVM memory information, process uptime, and server version metadata where reported by the plugin. Heartbeat and status snapshots are sent every 15 seconds.
 
@@ -217,12 +218,11 @@ For security issues, do not publish working exploit details in a public issue. C
 
 The next engineering milestones are expected to be:
 
-1. Validate the pairing and status flow against a deployed API and a real Paper server.
-2. Implement permission-checked remote command execution and return command results to the Dashboard.
-3. Add live console/log streaming and richer server metrics.
-4. Build the first complete monitoring and player-management workflows.
-5. Add reliable deployment, email delivery, operational monitoring and security review.
-6. Expand the module system after the core server connection is stable.
+1. Add live console/log streaming with bounded retention and account-scoped access.
+2. Build player lookup and moderation workflows with explicit permissions and audit events.
+3. Add command delivery retry/reconciliation with a durable plugin-side deduplication strategy.
+4. Add reliable deployment, email delivery, operational monitoring and security review.
+5. Expand the module system after the core server-management workflows are stable.
 
 The roadmap may change as implementation and testing reveal new requirements.
 
