@@ -654,7 +654,7 @@ type PairingInfo = { server_id: string; token: string; expires_at: string };
 type ServerCommandData = {
   id: string;
   command: string;
-  status: "queued" | "sent" | "running" | "succeeded" | "failed" | "expired";
+  status: "queued" | "sent" | "running" | "succeeded" | "failed" | "expired" | "unknown";
   result_message: string | null;
   created_at: string;
   dispatched_at: string | null;
@@ -798,6 +798,7 @@ function ServerCommandPanel({ serverId, session, online }: { serverId: string; s
     succeeded: "Виконано",
     failed: "Помилка",
     expired: "Час вичерпано",
+    unknown: "Результат невідомий",
   };
 
   return (
