@@ -1166,7 +1166,11 @@ async fn dispatch_pending_commands(
     server_id: Uuid,
     connection_id: Uuid,
 ) -> Result<(), String> {
-    let mut transaction = state.pool.begin().await.map_err(|error| error.to_string())?;
+    let mut transaction = state
+        .pool
+        .begin()
+        .await
+        .map_err(|error| error.to_string())?;
     sqlx::query(
         "UPDATE server_commands
          SET status = 'expired', result_message = 'Command expired before completion.', completed_at = NOW()
@@ -1206,7 +1210,10 @@ async fn dispatch_pending_commands(
         .await
         .map_err(|error| error.to_string())?;
     }
-    transaction.commit().await.map_err(|error| error.to_string())?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| error.to_string())?;
 
     for command in commands {
         send_agent_message(
@@ -1338,7 +1345,10 @@ async fn agent_socket(
                         {
                             break;
                         }
-                        if let Err(error) = dispatch_pending_commands(&state, &mut socket, server_id, connection_id).await {
+                        if let Err(error) =
+                            dispatch_pending_commands(&state, &mut socket, server_id, connection_id)
+                                .await
+                        {
                             tracing::error!(error = %error, server_id = %server_id, "queued server commands could not be dispatched");
                             break;
                         }
@@ -1368,14 +1378,21 @@ async fn agent_socket(
                         {
                             break;
                         }
-                        if let Err(error) = dispatch_pending_commands(&state, &mut socket, server_id, connection_id).await {
+                        if let Err(error) =
+                            dispatch_pending_commands(&state, &mut socket, server_id, connection_id)
+                                .await
+                        {
                             tracing::error!(error = %error, server_id = %server_id, "queued server commands could not be dispatched");
                             break;
                         }
                     }
                     "command.ack" => {
-                        let Some(command_id) = envelope.payload.get("command_id").and_then(Value::as_str)
-                            .and_then(|value| Uuid::parse_str(value).ok()) else {
+                        let Some(command_id) = envelope
+                            .payload
+                            .get("command_id")
+                            .and_then(Value::as_str)
+                            .and_then(|value| Uuid::parse_str(value).ok())
+                        else {
                             break;
                         };
                         let updated = sqlx::query(
@@ -1396,14 +1413,24 @@ async fn agent_socket(
                         }
                     }
                     "command.result" => {
-                        let Some(command_id) = envelope.payload.get("command_id").and_then(Value::as_str)
-                            .and_then(|value| Uuid::parse_str(value).ok()) else {
+                        let Some(command_id) = envelope
+                            .payload
+                            .get("command_id")
+                            .and_then(Value::as_str)
+                            .and_then(|value| Uuid::parse_str(value).ok())
+                        else {
                             break;
                         };
-                        let Some(success) = envelope.payload.get("success").and_then(Value::as_bool) else {
+                        let Some(success) =
+                            envelope.payload.get("success").and_then(Value::as_bool)
+                        else {
                             break;
                         };
-                        let message = envelope.payload.get("message").and_then(Value::as_str).unwrap_or("");
+                        let message = envelope
+                            .payload
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
                         if message.len() > 512 || message.chars().any(char::is_control) {
                             break;
                         }
@@ -1468,10 +1495,13 @@ mod tests {
 
     #[test]
     fn server_commands_are_normalized_and_bounded() {
-        assert_eq!(valid_server_command(" say hello "), Some("say hello".to_owned()));
+        assert_eq!(
+            valid_server_command(" say hello "),
+            Some("say hello".to_owned())
+        );
         assert_eq!(valid_server_command("/list"), Some("list".to_owned()));
         assert_eq!(valid_server_command("   "), None);
-        assert_eq!(valid_server_command("say hello\\nstop"), None);
+        assert_eq!(valid_server_command("say hello\nstop"), None);
         assert_eq!(valid_server_command(&"x".repeat(257)), None);
     }
 
