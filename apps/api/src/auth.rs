@@ -21,6 +21,7 @@ pub struct AuthState {
 pub struct AuthClaims {
     pub sub: String,
     pub account_id: Uuid,
+    pub session_id: Uuid,
     pub exp: usize,
     pub iss: String,
     pub aud: String,
@@ -84,10 +85,11 @@ pub async fn authenticate(
             return unauthorized();
         };
         let permissions = sqlx::query_as::<_, (Uuid, Vec<String>)>(
-            "SELECT m.id, COALESCE(array_agg(rp.permission_key) FILTER (WHERE rp.permission_key IS NOT NULL), ARRAY[]::text[]) FROM account_memberships m LEFT JOIN membership_roles mr ON mr.membership_id = m.id LEFT JOIN role_permissions rp ON rp.role_id = mr.role_id WHERE m.user_id = $1 AND m.account_id = $2 AND m.status = 'active' GROUP BY m.id",
+            "SELECT m.id, COALESCE(array_agg(rp.permission_key) FILTER (WHERE rp.permission_key IS NOT NULL), ARRAY[]::text[]) FROM account_memberships m LEFT JOIN membership_roles mr ON mr.membership_id = m.id LEFT JOIN role_permissions rp ON rp.role_id = mr.role_id WHERE m.user_id = $1 AND m.account_id = $2 AND m.status = 'active' AND EXISTS (SELECT 1 FROM refresh_sessions s WHERE s.id = $3 AND s.user_id = m.user_id AND s.account_id = m.account_id AND s.revoked_at IS NULL AND s.expires_at > NOW()) GROUP BY m.id",
         )
         .bind(user_id)
         .bind(claims.account_id)
+        .bind(claims.session_id)
         .fetch_optional(pool)
         .await;
 
@@ -132,6 +134,7 @@ mod tests {
         let claims = AuthClaims {
             sub: "user-1".into(),
             account_id: Uuid::nil(),
+            session_id: Uuid::nil(),
             exp: 1,
             iss: "orvex".into(),
             aud: "orvex-dashboard".into(),
