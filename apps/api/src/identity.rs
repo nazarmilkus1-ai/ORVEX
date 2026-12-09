@@ -39,7 +39,7 @@ use crate::{auth::AuthClaims, config::SocialProviderConfig, error::ApiError};
 
 const ACCESS_TOKEN_SECONDS: i64 = 15 * 60;
 const REFRESH_TOKEN_DAYS: i64 = 30;
-const REFRESH_REUSE_GRACE_SECONDS: i64 = 10;
+const REFRESH_REUSE_GRACE_SECONDS: f64 = 10.0;
 const REFRESH_COOKIE_NAME: &str = "__Host-orvex_refresh";
 const EMAIL_VERIFICATION_HOURS: i64 = 24;
 const LOGIN_WINDOW_MINUTES: i32 = 15;
@@ -1630,7 +1630,7 @@ async fn detect_refresh_token_reuse(
          FOR UPDATE",
     )
     .bind(token_hash)
-    .bind(REFRESH_REUSE_GRACE_SECONDS as f64)
+    .bind(REFRESH_REUSE_GRACE_SECONDS)
     .fetch_optional(&mut **transaction)
     .await?;
 
