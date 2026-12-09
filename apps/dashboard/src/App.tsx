@@ -1187,9 +1187,9 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
                 </div>
                 {server.current_status && (
                   <div className="server-metrics">
-                    <span>Пам'ять JVM: {server.current_status.memory_used_bytes == null
+                    <span>Пам'ять JVM: {server.current_status.memory_used_bytes == null || server.current_status.memory_max_bytes == null
                       ? "Немає даних"
-                      : `${formatBytes(server.current_status.memory_used_bytes)} / ${formatBytes(server.current_status.memory_max_bytes ?? 0)}`}</span>
+                      : `${formatBytes(server.current_status.memory_used_bytes)} / ${formatBytes(server.current_status.memory_max_bytes)}`}</span>
                     <span>Uptime: {server.current_status.uptime_seconds == null
                       ? "Немає даних"
                       : formatUptime(server.current_status.uptime_seconds)}</span>

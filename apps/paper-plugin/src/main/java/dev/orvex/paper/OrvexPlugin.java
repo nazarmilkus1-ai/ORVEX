@@ -27,7 +27,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class OrvexPlugin extends JavaPlugin {
     private static final int PROTOCOL_VERSION = 1;
-    private static final long HEARTBEAT_TICKS = 20L * 15L;
 
     private final Gson gson = new Gson();
     private final AtomicBoolean connecting = new AtomicBoolean(false);
@@ -187,6 +186,9 @@ public final class OrvexPlugin extends JavaPlugin {
             throw new IllegalArgumentException("Invalid heartbeat interval from ORVEX.");
         }
         getServer().getScheduler().runTask(this, () -> {
+            if (!welcomeReceived || stopping) {
+                return;
+            }
             if (heartbeatTask != null) {
                 heartbeatTask.cancel();
             }
@@ -253,12 +255,12 @@ public final class OrvexPlugin extends JavaPlugin {
 
     private void rejectProtocolMessage(WebSocket webSocket, String reason) {
         getLogger().warning("ORVEX protocol message rejected: " + reason + ".");
-        webSocket.sendClose(WebSocket.PROTOCOL_ERROR, reason);
+        webSocket.sendClose(1002, reason);
     }
 
     private void sendHeartbeatAndStatus() {
         WebSocket current = socket;
-        if (current == null || stopping) {
+        if (current == null || stopping || !welcomeReceived) {
             return;
         }
 
@@ -283,7 +285,7 @@ public final class OrvexPlugin extends JavaPlugin {
         envelope.add("payload", payload);
         webSocket.sendText(gson.toJson(envelope), true)
                 .whenComplete((ignored, error) -> {
-                    if (error != null && !stopping) {
+                    if (error != null && socket == webSocket && !stopping) {
                         getLogger().warning("ORVEX message delivery failed. Reconnecting.");
                         scheduleReconnect();
                     }
@@ -342,6 +344,9 @@ public final class OrvexPlugin extends JavaPlugin {
         @Override
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
             try {
+                if (socket != webSocket) {
+                    return CompletableFuture.completedFuture(null);
+                }
                 fragments.append(data);
                 if (fragments.length() > 64 * 1024) {
                     rejectProtocolMessage(webSocket, "server message exceeds size limit");
@@ -358,11 +363,12 @@ public final class OrvexPlugin extends JavaPlugin {
 
         @Override
         public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
-            if (socket == webSocket) {
+            boolean currentConnection = socket == webSocket;
+            if (currentConnection) {
                 socket = null;
                 stopHeartbeat();
             }
-            if (!stopping) {
+            if (currentConnection && !stopping) {
                 getLogger().warning("ORVEX connection closed. Reconnecting.");
                 scheduleReconnect();
             }
@@ -371,11 +377,12 @@ public final class OrvexPlugin extends JavaPlugin {
 
         @Override
         public void onError(WebSocket webSocket, Throwable error) {
-            if (socket == webSocket) {
+            boolean currentConnection = socket == webSocket;
+            if (currentConnection) {
                 socket = null;
                 stopHeartbeat();
             }
-            if (!stopping) {
+            if (currentConnection && !stopping) {
                 getLogger().warning("ORVEX connection error: " + error.getClass().getSimpleName());
                 scheduleReconnect();
             }
