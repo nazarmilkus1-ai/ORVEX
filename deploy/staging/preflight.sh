@@ -10,6 +10,13 @@ fail() {
   exit 1
 }
 
+ENABLE_EMAIL=false
+case "${1:-}" in
+  "") ;;
+  "--email") ENABLE_EMAIL=true ;;
+  *) fail "supported option: --email" ;;
+esac
+
 [[ -f "$ENV_FILE" ]] || fail "deploy/staging/.env is missing. Copy .env.example and configure it."
 command -v docker >/dev/null 2>&1 || fail "Docker is not installed or not on PATH."
 docker compose version >/dev/null 2>&1 || fail "Docker Compose plugin is unavailable."
@@ -29,6 +36,26 @@ jwt_secret="$(read_env ORVEX_JWT_SECRET)"
 totp_key="$(read_env ORVEX_TOTP_ENCRYPTION_KEY)"
 cors_origins="$(read_env ORVEX_CORS_ALLOWED_ORIGINS)"
 public_base_url="$(read_env ORVEX_PUBLIC_BASE_URL)"
+
+for provider in GOOGLE DISCORD TELEGRAM; do
+  provider_id="$(read_env "ORVEX_${provider}_CLIENT_ID")"
+  provider_secret="$(read_env "ORVEX_${provider}_CLIENT_SECRET")"
+  provider_redirect="$(read_env "ORVEX_${provider}_REDIRECT_URI")"
+  if [[ -n "$provider_id" || -n "$provider_secret" || -n "$provider_redirect" ]]; then
+    [[ -n "$provider_id" && -n "$provider_secret" && "$provider_redirect" == https://* && "$provider_redirect" != *example.com* ]] || fail "ORVEX_${provider} OAuth must have a client ID, client secret and real HTTPS callback URL."
+  fi
+done
+
+if [[ "$ENABLE_EMAIL" == true ]]; then
+  smtp_relay="$(read_env ORVEX_SMTP_RELAY)"
+  smtp_username="$(read_env ORVEX_SMTP_USERNAME)"
+  smtp_password="$(read_env ORVEX_SMTP_PASSWORD)"
+  email_from="$(read_env ORVEX_EMAIL_FROM)"
+  [[ -n "$smtp_relay" && "$smtp_relay" != "disabled.invalid" ]] || fail "configure ORVEX_SMTP_RELAY before enabling email."
+  [[ -n "$smtp_username" && "$smtp_username" != "disabled" ]] || fail "configure ORVEX_SMTP_USERNAME before enabling email."
+  [[ -n "$smtp_password" && "$smtp_password" != "disabled" ]] || fail "configure ORVEX_SMTP_PASSWORD before enabling email."
+  [[ "$email_from" == *"@"* && "$email_from" != *"invalid.invalid"* ]] || fail "configure ORVEX_EMAIL_FROM before enabling email."
+fi
 
 [[ "$postgres_password" =~ ^[A-Fa-f0-9]{64}$ ]] || fail "POSTGRES_PASSWORD must be 64 hexadecimal characters. Generate it with openssl rand -hex 32."
 (( ${#jwt_secret} >= 32 )) || fail "ORVEX_JWT_SECRET must contain at least 32 characters. Generate it with openssl rand -base64 48."
