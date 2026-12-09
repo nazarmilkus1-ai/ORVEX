@@ -247,4 +247,15 @@ The API test suite includes a PostgreSQL-backed integration test that applies th
 
 Run it with `cargo test -p orvex-api pairing_websocket_handshake_heartbeat_status_and_revocation`. The CI workflow runs the complete workspace test suite against PostgreSQL 17.
 
-This is an automated local integration test, not a production or external-hosting test. A live Paper server connected to a deployed ORVEX environment remains a separate staging verification step.
+This is an automated PostgreSQL-backed API integration test. The Container Build workflow also starts a real Paper 1.21.4 process with the plugin against a disposable staging stack. External hosting, public TLS ingress and long-running production behavior remain separate verification steps.
+
+
+## Historical server metrics
+
+- Every accepted `server.status` snapshot is stored in `server_metric_samples` in the same PostgreSQL transaction as the current status update.
+- Samples include timestamp, online/max players, TPS, MSPT, JVM memory and uptime. The table is indexed by server and timestamp and cascades when a server is deleted.
+- Ingestion prunes samples older than 30 days for the reporting server.
+- `GET /api/v1/servers/{server_id}/metrics?range=24h` returns account-scoped five-minute buckets. `range=7d` returns 30-minute buckets.
+- The endpoint requires `servers.read`, returns averages and sample counts, and responds with not found for servers outside the active account.
+- The dashboard refreshes historical data every 60 seconds. Current status continues to refresh every 10 seconds.
+- The staging smoke test verifies that a real Paper plugin status update appears in the historical metrics endpoint.
