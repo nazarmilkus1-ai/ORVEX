@@ -3,6 +3,7 @@ package dev.orvex.paper;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -36,6 +37,7 @@ public final class OrvexPlugin extends JavaPlugin {
     private String serverId;
     private String credential;
     private volatile WebSocket socket;
+    private volatile boolean welcomeReceived;
     private BukkitTask heartbeatTask;
     private int reconnectAttempts;
     private final AtomicBoolean reconnectScheduled = new AtomicBoolean(false);
@@ -178,18 +180,80 @@ public final class OrvexPlugin extends JavaPlugin {
         capabilities.add("server.status");
         payload.add("capabilities", capabilities);
         sendEnvelope(webSocket, "hello", payload);
+    }
 
+    private void startHeartbeat(int intervalSeconds) {
+        if (intervalSeconds < 5 || intervalSeconds > 60 || stopping) {
+            throw new IllegalArgumentException("Invalid heartbeat interval from ORVEX.");
+        }
         getServer().getScheduler().runTask(this, () -> {
             if (heartbeatTask != null) {
                 heartbeatTask.cancel();
             }
+            long intervalTicks = intervalSeconds * 20L;
             heartbeatTask = getServer().getScheduler().runTaskTimer(
                     this,
                     this::sendHeartbeatAndStatus,
-                    HEARTBEAT_TICKS,
-                    HEARTBEAT_TICKS
+                    intervalTicks,
+                    intervalTicks
             );
         });
+    }
+
+    private void stopHeartbeat() {
+        welcomeReceived = false;
+        if (heartbeatTask != null) {
+            heartbeatTask.cancel();
+            heartbeatTask = null;
+        }
+    }
+
+    private void handleServerMessage(WebSocket webSocket, String text) {
+        try {
+            JsonObject envelope = JsonParser.parseString(text).getAsJsonObject();
+            if (!envelope.has("protocol_version")
+                    || envelope.get("protocol_version").getAsInt() != PROTOCOL_VERSION
+                    || !envelope.has("message_type")
+                    || !envelope.get("message_type").isJsonPrimitive()
+                    || !envelope.has("payload")
+                    || !envelope.get("payload").isJsonObject()) {
+                rejectProtocolMessage(webSocket, "invalid protocol envelope");
+                return;
+            }
+
+            String messageType = envelope.get("message_type").getAsString();
+            JsonObject payload = envelope.getAsJsonObject("payload");
+            if ("welcome".equals(messageType)) {
+                if (!payload.has("server_id")
+                        || !serverId.equals(payload.get("server_id").getAsString())
+                        || !payload.has("heartbeat_interval_seconds")) {
+                    rejectProtocolMessage(webSocket, "invalid welcome message");
+                    return;
+                }
+                int interval = payload.get("heartbeat_interval_seconds").getAsInt();
+                if (interval < 5 || interval > 60) {
+                    rejectProtocolMessage(webSocket, "unsupported heartbeat interval");
+                    return;
+                }
+                welcomeReceived = true;
+                reconnectAttempts = 0;
+                getLogger().info("ORVEX protocol handshake completed.");
+                startHeartbeat(interval);
+                return;
+            }
+
+            if (!welcomeReceived || !("heartbeat.ack".equals(messageType)
+                    || "server.status.ack".equals(messageType))) {
+                rejectProtocolMessage(webSocket, "unexpected server message");
+            }
+        } catch (RuntimeException exception) {
+            rejectProtocolMessage(webSocket, "malformed server message");
+        }
+    }
+
+    private void rejectProtocolMessage(WebSocket webSocket, String reason) {
+        getLogger().warning("ORVEX protocol message rejected: " + reason + ".");
+        webSocket.sendClose(WebSocket.PROTOCOL_ERROR, reason);
     }
 
     private void sendHeartbeatAndStatus() {
@@ -217,18 +281,21 @@ public final class OrvexPlugin extends JavaPlugin {
         envelope.addProperty("message_id", UUID.randomUUID().toString());
         envelope.addProperty("message_type", type);
         envelope.add("payload", payload);
-        webSocket.sendText(gson.toJson(envelope), true);
+        webSocket.sendText(gson.toJson(envelope), true)
+                .whenComplete((ignored, error) -> {
+                    if (error != null && !stopping) {
+                        getLogger().warning("ORVEX message delivery failed. Reconnecting.");
+                        scheduleReconnect();
+                    }
+                });
     }
 
     private void scheduleReconnect() {
         if (stopping || !reconnectScheduled.compareAndSet(false, true)) {
             return;
         }
+        stopHeartbeat();
         getServer().getScheduler().runTask(this, () -> {
-            if (heartbeatTask != null) {
-                heartbeatTask.cancel();
-                heartbeatTask = null;
-            }
             long baseDelay = Math.min(5L << Math.min(reconnectAttempts, 6), 300L);
             long jitter = ThreadLocalRandom.current().nextLong(0, 6);
             reconnectAttempts++;
@@ -254,10 +321,7 @@ public final class OrvexPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         stopping = true;
-        if (heartbeatTask != null) {
-            heartbeatTask.cancel();
-            heartbeatTask = null;
-        }
+        stopHeartbeat();
         WebSocket current = socket;
         socket = null;
         if (current != null) {
@@ -269,22 +333,35 @@ public final class OrvexPlugin extends JavaPlugin {
         @Override
         public void onOpen(WebSocket webSocket) {
             socket = webSocket;
-            reconnectAttempts = 0;
             reconnectScheduled.set(false);
-            getLogger().info("Connected to ORVEX Agent Gateway.");
+            getLogger().info("Connected to ORVEX Agent Gateway. Waiting for protocol handshake.");
             sendHello(webSocket);
             webSocket.request(1);
         }
 
         @Override
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-            webSocket.request(1);
+            try {
+                fragments.append(data);
+                if (fragments.length() > 64 * 1024) {
+                    rejectProtocolMessage(webSocket, "server message exceeds size limit");
+                    fragments.setLength(0);
+                } else if (last) {
+                    handleServerMessage(webSocket, fragments.toString());
+                    fragments.setLength(0);
+                }
+            } finally {
+                webSocket.request(1);
+            }
             return CompletableFuture.completedFuture(null);
         }
 
         @Override
         public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
-            socket = null;
+            if (socket == webSocket) {
+                socket = null;
+                stopHeartbeat();
+            }
             if (!stopping) {
                 getLogger().warning("ORVEX connection closed. Reconnecting.");
                 scheduleReconnect();
@@ -294,12 +371,17 @@ public final class OrvexPlugin extends JavaPlugin {
 
         @Override
         public void onError(WebSocket webSocket, Throwable error) {
-            socket = null;
+            if (socket == webSocket) {
+                socket = null;
+                stopHeartbeat();
+            }
             if (!stopping) {
                 getLogger().warning("ORVEX connection error: " + error.getClass().getSimpleName());
                 scheduleReconnect();
             }
         }
+
+        private final StringBuilder fragments = new StringBuilder();
     }
 
     private static final class CompletableFutureRunner {

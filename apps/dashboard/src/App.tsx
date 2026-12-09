@@ -631,6 +631,7 @@ type ServerStatusData = {
   mspt?: number | null;
   memory_used_bytes?: number | null;
   memory_max_bytes?: number | null;
+  uptime_seconds?: number | null;
 };
 type ServerData = {
   id: string;
@@ -656,9 +657,31 @@ type CreatedServerData = {
 };
 
 
+function formatBytes(value: number): string {
+  if (!Number.isFinite(value) || value < 0) return "Немає даних";
+  const units = ["Б", "КіБ", "МіБ", "ГіБ"];
+  let size = value;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit++;
+  }
+  return `${size.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
+function formatUptime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "Немає даних";
+  const total = Math.floor(seconds);
+  const days = Math.floor(total / 86_400);
+  const hours = Math.floor((total % 86_400) / 3_600);
+  const minutes = Math.floor((total % 3_600) / 60);
+  return days > 0 ? `${days} дн. ${hours} год.` : hours > 0 ? `${hours} год. ${minutes} хв.` : `${minutes} хв.`;
+}
+
 function DashboardHome({ session, onLogout, onSessionUpdate }: { session: SessionData; onLogout: () => void; onSessionUpdate: (session: SessionData) => void }) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [servers, setServers] = useState<ServerData[]>([]);
+  const [serversRefreshError, setServersRefreshError] = useState<string | null>(null);
   const [newServerName, setNewServerName] = useState("");
   const [pairingInfo, setPairingInfo] = useState<PairingInfo | null>(null);
   const [members, setMembers] = useState<MemberData[]>([]);
@@ -773,6 +796,34 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     });
     return () => { active = false; };
   }, [session.access_token]);
+
+  useEffect(() => {
+    if (!canReadServers) return;
+    let active = true;
+    let refreshing = false;
+    const refreshServers = async () => {
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const updated = await protectedRequest<ServerData[]>("/api/v1/servers", session);
+        if (active) {
+          setServers(updated);
+          setServersRefreshError(null);
+        }
+      } catch (error) {
+        if (active) {
+          setServersRefreshError(error instanceof Error ? error.message : "Не вдалося оновити стан серверів.");
+        }
+      } finally {
+        refreshing = false;
+      }
+    };
+    const timer = window.setInterval(() => void refreshServers(), 10_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [session.access_token, canReadServers]);
 
   async function runAction(action: () => Promise<void>, successMessage: string) {
     setBusy(true);
@@ -1097,6 +1148,11 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       <NoticeView notice={notice} />
       <section className="dashboard-section">
         <h3>Підключені сервери</h3>
+        <div className="field-hint" role="status">
+          {serversRefreshError
+            ? `Не вдалося оновити стан серверів: ${serversRefreshError}`
+            : "Стан серверів оновлюється автоматично кожні 10 секунд."}
+        </div>
         {canManageServers && (
           <form className="form-stack server-create-form" onSubmit={createServer}>
             <label>Назва сервера<input value={newServerName} onChange={(event) => setNewServerName(event.target.value)} maxLength={64} placeholder="Survival" required /></label>
@@ -1125,8 +1181,20 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
                   <span>Paper: {server.paper_version ?? "Очікує підключення"}</span>
                   <span>Minecraft: {server.minecraft_version ?? "Немає даних"}</span>
                   <span>Плагін: {server.agent_version ?? "Не підключено"}</span>
+                  <span>Java: {server.java_version ?? "Немає даних"}</span>
+                  <span>Протокол: {server.protocol_version ?? "Немає даних"}</span>
                   <span>Останній зв'язок: {server.last_seen_at ? new Date(server.last_seen_at).toLocaleString(locale) : "Ще не було"}</span>
                 </div>
+                {server.current_status && (
+                  <div className="server-metrics">
+                    <span>Пам'ять JVM: {server.current_status.memory_used_bytes == null
+                      ? "Немає даних"
+                      : `${formatBytes(server.current_status.memory_used_bytes)} / ${formatBytes(server.current_status.memory_max_bytes ?? 0)}`}</span>
+                    <span>Uptime: {server.current_status.uptime_seconds == null
+                      ? "Немає даних"
+                      : formatUptime(server.current_status.uptime_seconds)}</span>
+                  </div>
+                )}
                 {server.current_status && (
                   <div className="server-metrics">
                     <span>Гравці: {server.current_status.online_players ?? 0}/{server.current_status.max_players ?? 0}</span>

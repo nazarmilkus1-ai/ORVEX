@@ -413,6 +413,19 @@ async fn disconnect_agent(
     }
 
     if let Err(error) = sqlx::query(
+        "UPDATE server_pairing_tokens
+         SET consumed_at = NOW()
+         WHERE server_id = $1 AND consumed_at IS NULL",
+    )
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "pending server pairing tokens could not be invalidated");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    if let Err(error) = sqlx::query(
         "INSERT INTO account_audit_events
          (id, account_id, actor_user_id, action, target_type, target_id, details)
          VALUES ($1, $2, $3, 'server.agent_disconnected', 'server', $4, '{}'::jsonb)",
@@ -611,10 +624,30 @@ async fn connect_agent(
         }
     }
 
+    let upgrade_state = state.clone();
+    let failed_upgrade_pool = state.pool.clone();
+
     websocket
         .max_message_size(MAX_AGENT_MESSAGE_BYTES)
         .max_frame_size(MAX_AGENT_MESSAGE_BYTES)
-        .on_upgrade(move |socket| agent_socket(socket, state, server_id, connection_id))
+        .on_failed_upgrade(move |_| {
+            tracing::warn!(server_id = %server_id, "agent WebSocket upgrade failed");
+            tokio::spawn(async move {
+                if let Err(error) = sqlx::query(
+                    "UPDATE servers
+                     SET connection_state = 'offline', agent_connection_id = NULL
+                     WHERE id = $1 AND agent_connection_id = $2",
+                )
+                .bind(server_id)
+                .bind(connection_id)
+                .execute(&failed_upgrade_pool)
+                .await
+                {
+                    tracing::error!(error = %error, server_id = %server_id, "failed WebSocket upgrade state could not be reset");
+                }
+            });
+        })
+        .on_upgrade(move |socket| agent_socket(socket, upgrade_state, server_id, connection_id))
 }
 
 #[derive(Deserialize)]
