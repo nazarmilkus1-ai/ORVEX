@@ -1802,12 +1802,12 @@ async fn issue_session(
         session_id,
         permissions.clone(),
     ) {
-            Ok(token) => token,
-            Err(error) => {
-                tracing::error!(error = %error, "access token creation failed");
-                return ApiError::service_unavailable().into_response();
-            }
-        };
+        Ok(token) => token,
+        Err(error) => {
+            tracing::error!(error = %error, "access token creation failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
     let mut transaction = match state.pool.begin().await {
         Ok(transaction) => transaction,
         Err(error) => {
