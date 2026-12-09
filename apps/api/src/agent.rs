@@ -1,7 +1,7 @@
 use axum::{
     Json, Router,
     extract::{
-        Path, State,
+        Path, Query, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode, header::AUTHORIZATION},
@@ -49,6 +49,7 @@ pub fn public_routes() -> Router<AgentState> {
 pub fn protected_routes() -> Router<AgentState> {
     Router::new()
         .route("/api/v1/servers", get(list_servers).post(create_server))
+        .route("/api/v1/servers/{server_id}/metrics", get(server_metrics))
         .route(
             "/api/v1/servers/{server_id}/pairing-token",
             post(regenerate_pairing_token),
@@ -105,6 +106,85 @@ struct ServerListItem {
     protocol_version: Option<i32>,
     capabilities: Option<SqlJson<Value>>,
     current_status: Option<SqlJson<Value>>,
+}
+
+#[derive(Deserialize)]
+struct MetricsQuery {
+    range: Option<String>,
+}
+
+#[derive(Serialize, FromRow)]
+struct ServerMetricPoint {
+    bucket: DateTime<Utc>,
+    avg_tps: Option<f64>,
+    avg_mspt: Option<f64>,
+    avg_memory_used_bytes: Option<f64>,
+    avg_memory_max_bytes: Option<f64>,
+    avg_online_players: Option<f64>,
+    max_players: Option<i32>,
+    sample_count: i64,
+}
+
+async fn server_metrics(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Path(server_id): Path<Uuid>,
+    Query(query): Query<MetricsQuery>,
+) -> Response {
+    if !has_permission(&claims, "servers.read") {
+        return auth::forbidden();
+    }
+
+    let (hours, bucket_interval) = match query.range.as_deref().unwrap_or("24h") {
+        "24h" => (24_i32, "5 minutes"),
+        "7d" => (168_i32, "30 minutes"),
+        _ => return ApiError::invalid_input().into_response(),
+    };
+
+    let owns_server = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM servers WHERE id = $1 AND account_id = $2)",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .fetch_one(&state.pool)
+    .await;
+
+    match owns_server {
+        Ok(true) => {}
+        Ok(false) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server metric ownership could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let points = sqlx::query_as::<_, ServerMetricPoint>(
+        "SELECT date_bin($3::interval, recorded_at, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS bucket,
+                AVG(tps)::DOUBLE PRECISION AS avg_tps,
+                AVG(mspt)::DOUBLE PRECISION AS avg_mspt,
+                AVG(memory_used_bytes)::DOUBLE PRECISION AS avg_memory_used_bytes,
+                AVG(memory_max_bytes)::DOUBLE PRECISION AS avg_memory_max_bytes,
+                AVG(online_players)::DOUBLE PRECISION AS avg_online_players,
+                MAX(max_players)::INTEGER AS max_players,
+                COUNT(*)::BIGINT AS sample_count
+         FROM server_metric_samples
+         WHERE server_id = $1 AND recorded_at >= NOW() - make_interval(hours => $2)
+         GROUP BY bucket
+         ORDER BY bucket ASC",
+    )
+    .bind(server_id)
+    .bind(hours)
+    .bind(bucket_interval)
+    .fetch_all(&state.pool)
+    .await;
+
+    match points {
+        Ok(points) => Json(points).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server metric history could not be loaded");
+            ApiError::service_unavailable().into_response()
+        }
+    }
 }
 
 fn has_permission(claims: &AuthClaims, permission: &str) -> bool {
@@ -838,6 +918,31 @@ async fn save_agent_status(
     .execute(&mut *transaction)
     .await?;
 
+    sqlx::query(
+        "INSERT INTO server_metric_samples
+         (server_id, online_players, max_players, tps, mspt,
+          memory_used_bytes, memory_max_bytes, uptime_seconds)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(server_id)
+    .bind(i32::try_from(status.online_players).expect("validated player count fits i32"))
+    .bind(i32::try_from(status.max_players).expect("validated player limit fits i32"))
+    .bind(status.tps)
+    .bind(status.mspt)
+    .bind(status.memory_used_bytes.and_then(|value| i64::try_from(value).ok()))
+    .bind(status.memory_max_bytes.and_then(|value| i64::try_from(value).ok()))
+    .bind(status.uptime_seconds.and_then(|value| i64::try_from(value).ok()))
+    .execute(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM server_metric_samples
+         WHERE server_id = $1 AND recorded_at < NOW() - INTERVAL '30 days'",
+    )
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await?;
+
     transaction.commit().await?;
     Ok(true)
 }
@@ -1237,6 +1342,41 @@ mod tests {
         .expect("server status should be persisted");
         assert_eq!(stored_status.0["online_players"], 2);
         assert_eq!(stored_status.0["tps"], 19.8);
+
+        let sample_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM server_metric_samples WHERE server_id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("server metric history should be persisted");
+        assert_eq!(sample_count, 1);
+
+        let claims = AuthClaims {
+            sub: user_id.to_string(),
+            account_id,
+            session_id: Uuid::new_v4(),
+            exp: usize::MAX,
+            iss: "orvex-test".into(),
+            aud: "orvex-test".into(),
+            permissions: vec!["servers.read".into()],
+        };
+        let metrics_response = server_metrics(
+            State(state.clone()),
+            axum::Extension(claims),
+            Path(server_id),
+            Query(MetricsQuery { range: None }),
+        )
+        .await;
+        assert_eq!(metrics_response.status(), StatusCode::OK);
+        let metrics_body = axum::body::to_bytes(metrics_response.into_body(), 16 * 1024)
+            .await
+            .expect("metrics response body should be readable");
+        let metrics_json: Value =
+            serde_json::from_slice(&metrics_body).expect("metrics response should be JSON");
+        assert_eq!(metrics_json.as_array().map(Vec::len), Some(1));
+        assert_eq!(metrics_json[0]["avg_tps"], 19.8);
+        assert_eq!(metrics_json[0]["sample_count"], 1);
 
         let first_connection_id = sqlx::query_scalar::<_, Option<Uuid>>(
             "SELECT agent_connection_id FROM servers WHERE id = $1",
