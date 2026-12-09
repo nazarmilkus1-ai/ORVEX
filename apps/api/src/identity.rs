@@ -4189,6 +4189,138 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn refresh_token_reuse_revokes_family_but_parallel_retry_grace_does_not() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO users (id, email, email_normalized, display_name, password_hash, email_verified_at)
+             VALUES ($1, $2, $2, 'Refresh replay test', 'unused-test-hash', NOW())",
+        )
+        .bind(user_id)
+        .bind(format!("refresh-replay-{}@example.com", Uuid::new_v4()))
+        .execute(&pool)
+        .await
+        .expect("test user should be inserted");
+        sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, 'Refresh replay test', $2)")
+            .bind(account_id)
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be inserted");
+
+        let stale_family = Uuid::new_v4();
+        let stale_root = Uuid::new_v4();
+        let stale_child = Uuid::new_v4();
+        let stale_token = format!("stale-refresh-{}", Uuid::new_v4());
+        sqlx::query(
+            "INSERT INTO refresh_sessions
+             (id, user_id, account_id, token_hash, expires_at, revoked_at, replaced_by, family_id, rotated_at)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days', NOW() - INTERVAL '1 minute', $5, $6, NOW() - INTERVAL '1 minute')",
+        )
+        .bind(stale_root)
+        .bind(user_id)
+        .bind(account_id)
+        .bind(hash_token(&stale_token))
+        .bind(stale_child)
+        .bind(stale_family)
+        .execute(&pool)
+        .await
+        .expect("stale root session should be inserted");
+        sqlx::query(
+            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, family_id)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days', $5)",
+        )
+        .bind(stale_child)
+        .bind(user_id)
+        .bind(account_id)
+        .bind(hash_token("stale-child-token"))
+        .bind(stale_family)
+        .execute(&pool)
+        .await
+        .expect("stale child session should be inserted");
+
+        let grace_family = Uuid::new_v4();
+        let grace_root = Uuid::new_v4();
+        let grace_child = Uuid::new_v4();
+        let grace_token = format!("grace-refresh-{}", Uuid::new_v4());
+        sqlx::query(
+            "INSERT INTO refresh_sessions
+             (id, user_id, account_id, token_hash, expires_at, revoked_at, replaced_by, family_id, rotated_at)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days', NOW(), $5, $6, NOW() - INTERVAL '1 second')",
+        )
+        .bind(grace_root)
+        .bind(user_id)
+        .bind(account_id)
+        .bind(hash_token(&grace_token))
+        .bind(grace_child)
+        .bind(grace_family)
+        .execute(&pool)
+        .await
+        .expect("grace root session should be inserted");
+        sqlx::query(
+            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, family_id)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days', $5)",
+        )
+        .bind(grace_child)
+        .bind(user_id)
+        .bind(account_id)
+        .bind(hash_token("grace-child-token"))
+        .bind(grace_family)
+        .execute(&pool)
+        .await
+        .expect("grace child session should be inserted");
+
+        let mut transaction = pool.begin().await.expect("transaction should start");
+        assert_eq!(
+            detect_refresh_token_reuse(&mut transaction, &hash_token(&stale_token))
+                .await
+                .expect("stale reuse should be checked"),
+            RefreshReuse::Detected
+        );
+        assert_eq!(
+            detect_refresh_token_reuse(&mut transaction, &hash_token(&grace_token))
+                .await
+                .expect("parallel retry should be checked"),
+            RefreshReuse::WithinGrace
+        );
+        transaction.commit().await.expect("transaction should commit");
+
+        let stale_child_revoked = sqlx::query_scalar::<_, bool>(
+            "SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id = $1",
+        )
+        .bind(stale_child)
+        .fetch_one(&pool)
+        .await
+        .expect("stale child state should be readable");
+        assert!(stale_child_revoked);
+
+        let grace_child_active = sqlx::query_scalar::<_, bool>(
+            "SELECT revoked_at IS NULL FROM refresh_sessions WHERE id = $1",
+        )
+        .bind(grace_child)
+        .fetch_one(&pool)
+        .await
+        .expect("grace child state should be readable");
+        assert!(grace_child_active);
+
+        let audit_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM account_audit_events
+             WHERE account_id = $1 AND action = 'auth.refresh_token_reuse_detected'
+               AND target_id = $2",
+        )
+        .bind(account_id)
+        .bind(stale_root.to_string())
+        .fetch_one(&pool)
+        .await
+        .expect("replay audit event should be readable");
+        assert_eq!(audit_count, 1);
+    }
+
+
+    #[tokio::test]
     async fn email_request_throttle_enforces_cooldown_and_daily_limit() {
         let Some(pool) = test_pool().await else {
             return;
