@@ -39,6 +39,7 @@ use crate::{auth::AuthClaims, config::SocialProviderConfig, error::ApiError};
 
 const ACCESS_TOKEN_SECONDS: i64 = 15 * 60;
 const REFRESH_TOKEN_DAYS: i64 = 30;
+const REFRESH_ABSOLUTE_MAX_DAYS: i64 = 90;
 const REFRESH_REUSE_GRACE_SECONDS: f64 = 10.0;
 const REFRESH_COOKIE_NAME: &str = "__Host-orvex_refresh";
 const EMAIL_VERIFICATION_HOURS: i64 = 24;
@@ -1465,15 +1466,18 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
         }
     };
 
-    let session = sqlx::query_as::<_, (Uuid, Uuid, Uuid, chrono::DateTime<Utc>, Uuid)>(
-        "SELECT id, user_id, account_id, created_at, family_id FROM refresh_sessions \
+    let session = sqlx::query_as::<_, (Uuid, Uuid, Uuid, chrono::DateTime<Utc>, Uuid, bool)>(
+        "SELECT id, user_id, account_id, created_at, family_id, \
+                created_at <= NOW() - ($2 * INTERVAL '1 day') \
+         FROM refresh_sessions \
          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW() FOR UPDATE",
     )
     .bind(&token_hash)
+    .bind(REFRESH_ABSOLUTE_MAX_DAYS as f64)
     .fetch_optional(&mut *transaction)
     .await;
 
-    let (session_id, user_id, account_id, session_created_at, family_id) = match session {
+    let (session_id, user_id, account_id, session_created_at, family_id, absolute_expired) = match session {
         Ok(Some(session)) => session,
         Ok(None) => {
             let reuse = match detect_refresh_token_reuse(&mut transaction, &token_hash).await {
@@ -1499,6 +1503,44 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
             return ApiError::service_unavailable().into_response();
         }
     };
+
+    if absolute_expired {
+        let result = async {
+            sqlx::query(
+                "UPDATE refresh_sessions SET revoked_at = COALESCE(revoked_at, NOW()) \
+                 WHERE family_id = $1 AND revoked_at IS NULL",
+            )
+            .bind(family_id)
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query(
+                "INSERT INTO account_audit_events
+                 (id, account_id, actor_user_id, action, target_type, target_id, details)
+                 VALUES ($1, $2, $3, 'auth.session_absolute_expired',
+                         'account_security', $4,
+                         jsonb_build_object('maximum_age_days', $5))",
+            )
+            .bind(Uuid::new_v4())
+            .bind(account_id)
+            .bind(user_id)
+            .bind(session_id.to_string())
+            .bind(REFRESH_ABSOLUTE_MAX_DAYS)
+            .execute(&mut *transaction)
+            .await?;
+            Ok::<(), sqlx::Error>(())
+        }
+        .await;
+
+        if let Err(error) = result {
+            tracing::error!(error = %error, "absolute refresh session expiry failed");
+            return ApiError::service_unavailable().into_response();
+        }
+        if let Err(error) = transaction.commit().await {
+            tracing::error!(error = %error, "absolute refresh session expiry commit failed");
+            return ApiError::service_unavailable().into_response();
+        }
+        return attach_refresh_cookie(ApiError::unauthorized().into_response(), None);
+    }
 
     let row = sqlx::query_as::<_, LoginRow>(
         "SELECT u.id AS user_id, u.email, u.display_name, u.password_hash, \
