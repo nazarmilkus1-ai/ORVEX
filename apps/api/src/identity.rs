@@ -39,7 +39,7 @@ use crate::{auth::AuthClaims, config::SocialProviderConfig, error::ApiError};
 
 const ACCESS_TOKEN_SECONDS: i64 = 15 * 60;
 const REFRESH_TOKEN_DAYS: i64 = 30;
-const REFRESH_ABSOLUTE_MAX_DAYS: i64 = 90;
+const REFRESH_ABSOLUTE_MAX_DAYS: i32 = 90;
 const REFRESH_REUSE_GRACE_SECONDS: f64 = 10.0;
 const REFRESH_COOKIE_NAME: &str = "__Host-orvex_refresh";
 const EMAIL_VERIFICATION_HOURS: i64 = 24;
@@ -1468,12 +1468,12 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
 
     let session = sqlx::query_as::<_, (Uuid, Uuid, Uuid, chrono::DateTime<Utc>, Uuid, bool)>(
         "SELECT id, user_id, account_id, created_at, family_id, \
-                created_at <= NOW() - ($2 * INTERVAL '1 day') \
+                created_at <= NOW() - make_interval(days => $2) \
          FROM refresh_sessions \
          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW() FOR UPDATE",
     )
     .bind(&token_hash)
-    .bind(REFRESH_ABSOLUTE_MAX_DAYS as f64)
+    .bind(REFRESH_ABSOLUTE_MAX_DAYS)
     .fetch_optional(&mut *transaction)
     .await;
 
@@ -4284,7 +4284,7 @@ mod tests {
 
         let mut transaction = pool.begin().await.expect("transaction should start");
         let absolute_expired = sqlx::query_scalar::<_, bool>(
-            "SELECT created_at <= NOW() - ($1 * INTERVAL '1 day')
+            "SELECT created_at <= NOW() - make_interval(days => $1)
              FROM refresh_sessions WHERE id = $2 FOR UPDATE",
         )
         .bind(REFRESH_ABSOLUTE_MAX_DAYS as f64)
