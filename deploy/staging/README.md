@@ -13,7 +13,7 @@ The API and database have no published host ports. The Dashboard binds to loopba
 
 ## Configure
 
-1. Copy `.env.example` to `.env` in this directory.
+1. Copy `.env.example` to `.env` in this directory and restrict access with `chmod 600 .env`.
 2. Generate independent secrets:
    - `openssl rand -hex 32` for `POSTGRES_PASSWORD`. The hexadecimal form keeps the password safe inside the PostgreSQL connection URL.
    - `openssl rand -base64 48` for `ORVEX_JWT_SECRET`.
@@ -65,7 +65,7 @@ The worker uses STARTTLS. A relay that does not support STARTTLS is not compatib
 
 ## Boundaries and deployment requirements
 
-- This template does not provision DNS, TLS certificates, SMTP accounts, backups, external object storage, monitoring or alerting.
+- This template does not provision DNS, TLS certificates, SMTP accounts, backups, external object storage, monitoring or alerting. Container Build CI also starts an isolated disposable Compose stack with generated temporary secrets, verifies Dashboard and API readiness, and checks that database migrations ran. This CI smoke test does not replace a real-host deployment or a live Paper-server test.
 - Do not use a staging database for production accounts or real Minecraft servers.
 - Use a unique database password, JWT key and TOTP key per environment. Do not reuse development secrets.
 - The Dashboard container uses a configurable fixed internal address. It is the API immediate reverse-proxy peer. Configure the external TLS ingress to overwrite `X-Forwarded-For` with exactly one validated client IP; the Dashboard proxy passes that header to the API. If the ingress cannot guarantee this, leave the trusted-proxy setting empty and accept that rate limiting uses the Dashboard proxy address.
