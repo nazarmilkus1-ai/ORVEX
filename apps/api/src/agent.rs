@@ -971,6 +971,267 @@ async fn agent_socket(
 mod tests {
     use super::*;
 
+
+    #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+    async fn pairing_websocket_handshake_heartbeat_status_and_revocation(pool: PgPool) {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let server_id = Uuid::new_v4();
+        let pairing_token = new_secret();
+
+        sqlx::query(
+            "INSERT INTO users (id, email, email_normalized, display_name, password_hash)
+             VALUES ($1, 'agent-test@example.com', 'agent-test@example.com', 'Agent Test', 'test-hash')",
+        )
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test user should be created");
+
+        sqlx::query(
+            "INSERT INTO accounts (id, name, created_by) VALUES ($1, 'Agent Test Account', $2)",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account should be created");
+
+        sqlx::query(
+            "INSERT INTO servers (id, account_id, name, connection_state)
+             VALUES ($1, $2, 'Integration Paper', 'offline')",
+        )
+        .bind(server_id)
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("test server should be created");
+
+        sqlx::query(
+            "INSERT INTO server_pairing_tokens
+             (id, account_id, server_id, token_hash, created_by, expires_at)
+             VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '10 minutes')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(account_id)
+        .bind(server_id)
+        .bind(hash_secret(&pairing_token))
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("pairing token should be created");
+
+        let state = AgentState::new(pool.clone());
+        let pair_response = pair_agent(
+            State(state.clone()),
+            Json(PairRequest {
+                pairing_token: pairing_token.clone(),
+            }),
+        )
+        .await;
+        assert_eq!(pair_response.status(), StatusCode::OK);
+        let pair_body = axum::body::to_bytes(pair_response.into_body(), 16 * 1024)
+            .await
+            .expect("pair response body should be readable");
+        let pair_json: Value =
+            serde_json::from_slice(&pair_body).expect("pair response should be JSON");
+        let credential = pair_json["credential"]
+            .as_str()
+            .expect("pair response should include credential")
+            .to_owned();
+        assert_eq!(
+            pair_json["protocol_version"].as_u64(),
+            Some(u64::from(PROTOCOL_VERSION))
+        );
+
+        let duplicate_pair = pair_agent(
+            State(state.clone()),
+            Json(PairRequest { pairing_token }),
+        )
+        .await;
+        assert_eq!(duplicate_pair.status(), StatusCode::UNAUTHORIZED);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("test listener should bind");
+        let address = listener.local_addr().expect("listener address");
+        let app = public_routes().with_state(state.clone());
+        let server_task = tokio::spawn(async move {
+            axum::serve(listener, app)
+                .await
+                .expect("test WebSocket server should run");
+        });
+
+        let mut request = format!("ws://{address}/api/v1/agent/connect")
+            .into_client_request()
+            .expect("WebSocket request should be valid");
+        request.headers_mut().insert(
+            AUTHORIZATION,
+            format!("Bearer {credential}")
+                .parse()
+                .expect("authorization header should be valid"),
+        );
+        let (mut socket, _) = tokio_tungstenite::connect_async(request)
+            .await
+            .expect("valid server credential should connect");
+
+        let hello_id = Uuid::new_v4();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": hello_id,
+                    "message_type": "hello",
+                    "payload": {
+                        "plugin_version": "0.1.0",
+                        "paper_version": "Paper-1.21.4",
+                        "minecraft_version": "1.21.4",
+                        "java_version": "21",
+                        "capabilities": ["heartbeat", "server.status"]
+                    }
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("hello should be sent");
+        let welcome = socket
+            .next()
+            .await
+            .expect("welcome should arrive")
+            .expect("welcome frame should be valid");
+        let welcome_text = welcome.into_text().expect("welcome should be text");
+        let welcome_json: Value =
+            serde_json::from_str(&welcome_text).expect("welcome should be JSON");
+        assert_eq!(welcome_json["message_type"], "welcome");
+        assert_eq!(
+            welcome_json["correlation_id"].as_str(),
+            Some(hello_id.to_string().as_str())
+        );
+
+        let heartbeat_id = Uuid::new_v4();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": heartbeat_id,
+                    "message_type": "heartbeat",
+                    "payload": {}
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("heartbeat should be sent");
+        let heartbeat_ack = socket
+            .next()
+            .await
+            .expect("heartbeat acknowledgement should arrive")
+            .expect("heartbeat acknowledgement frame should be valid")
+            .into_text()
+            .expect("heartbeat acknowledgement should be text");
+        let heartbeat_json: Value =
+            serde_json::from_str(&heartbeat_ack).expect("heartbeat ack should be JSON");
+        assert_eq!(heartbeat_json["message_type"], "heartbeat.ack");
+        assert_eq!(
+            heartbeat_json["correlation_id"].as_str(),
+            Some(heartbeat_id.to_string().as_str())
+        );
+
+        let status_id = Uuid::new_v4();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": status_id,
+                    "message_type": "server.status",
+                    "payload": {
+                        "online_players": 2,
+                        "max_players": 20,
+                        "tps": 19.8,
+                        "mspt": 12.0,
+                        "memory_used_bytes": 512,
+                        "memory_max_bytes": 1024,
+                        "uptime_seconds": 120
+                    }
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("server status should be sent");
+        let status_ack = socket
+            .next()
+            .await
+            .expect("status acknowledgement should arrive")
+            .expect("status acknowledgement frame should be valid")
+            .into_text()
+            .expect("status acknowledgement should be text");
+        let status_json: Value =
+            serde_json::from_str(&status_ack).expect("status ack should be JSON");
+        assert_eq!(status_json["message_type"], "server.status.ack");
+        assert_eq!(
+            status_json["correlation_id"].as_str(),
+            Some(status_id.to_string().as_str())
+        );
+
+        let stored_status = sqlx::query_scalar::<_, SqlJson<Value>>(
+            "SELECT current_status FROM server_agent_state WHERE server_id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("server status should be persisted");
+        assert_eq!(stored_status.0["online_players"], 2);
+        assert_eq!(stored_status.0["tps"], 19.8);
+
+        let claims = AuthClaims {
+            sub: user_id.to_string(),
+            account_id,
+            exp: usize::MAX,
+            iss: "orvex-test".to_owned(),
+            aud: "orvex-test".to_owned(),
+            permissions: vec!["servers.manage".to_owned()],
+        };
+        let disconnect_response = disconnect_agent(
+            State(state.clone()),
+            axum::Extension(claims),
+            Path(server_id),
+        )
+        .await;
+        assert_eq!(disconnect_response.status(), StatusCode::NO_CONTENT);
+        assert!(
+            !mark_agent_seen(&state, server_id, Uuid::nil())
+                .await
+                .expect("revoked server should reject heartbeat")
+        );
+
+        let revoked = sqlx::query_scalar::<_, bool>(
+            "SELECT revoked_at IS NOT NULL
+             FROM server_agent_credentials WHERE server_id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("credential revocation should be persisted");
+        assert!(revoked);
+
+        let state_after_disconnect = sqlx::query_scalar::<_, String>(
+            "SELECT connection_state FROM servers WHERE id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("server state should be readable");
+        assert_eq!(state_after_disconnect, "offline");
+
+        socket.close(None).await.expect("WebSocket should close");
+        server_task.abort();
+    }
+
     #[test]
     fn generated_agent_secrets_are_hex_and_only_hashes_are_persisted() {
         let secret = new_secret();
