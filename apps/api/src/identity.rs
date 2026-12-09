@@ -4287,7 +4287,7 @@ mod tests {
             "SELECT created_at <= NOW() - make_interval(days => $1)
              FROM refresh_sessions WHERE id = $2 FOR UPDATE",
         )
-        .bind(REFRESH_ABSOLUTE_MAX_DAYS as f64)
+        .bind(REFRESH_ABSOLUTE_MAX_DAYS)
         .bind(session_id)
         .fetch_one(&mut *transaction)
         .await
