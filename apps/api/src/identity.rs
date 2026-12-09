@@ -1477,32 +1477,33 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
     .fetch_optional(&mut *transaction)
     .await;
 
-    let (session_id, user_id, account_id, session_created_at, family_id, absolute_expired) = match session {
-        Ok(Some(session)) => session,
-        Ok(None) => {
-            let reuse = match detect_refresh_token_reuse(&mut transaction, &token_hash).await {
-                Ok(reuse) => reuse,
-                Err(error) => {
-                    tracing::error!(error = %error, "refresh token reuse check failed");
+    let (session_id, user_id, account_id, session_created_at, family_id, absolute_expired) =
+        match session {
+            Ok(Some(session)) => session,
+            Ok(None) => {
+                let reuse = match detect_refresh_token_reuse(&mut transaction, &token_hash).await {
+                    Ok(reuse) => reuse,
+                    Err(error) => {
+                        tracing::error!(error = %error, "refresh token reuse check failed");
+                        return ApiError::service_unavailable().into_response();
+                    }
+                };
+                if let Err(error) = transaction.commit().await {
+                    tracing::error!(error = %error, "refresh reuse transaction commit failed");
                     return ApiError::service_unavailable().into_response();
                 }
-            };
-            if let Err(error) = transaction.commit().await {
-                tracing::error!(error = %error, "refresh reuse transaction commit failed");
+                return match reuse {
+                    RefreshReuse::WithinGrace => ApiError::unauthorized().into_response(),
+                    RefreshReuse::Detected | RefreshReuse::NotRotated => {
+                        attach_refresh_cookie(ApiError::unauthorized().into_response(), None)
+                    }
+                };
+            }
+            Err(error) => {
+                tracing::error!(error = %error, "refresh session lookup failed");
                 return ApiError::service_unavailable().into_response();
             }
-            return match reuse {
-                RefreshReuse::WithinGrace => ApiError::unauthorized().into_response(),
-                RefreshReuse::Detected | RefreshReuse::NotRotated => {
-                    attach_refresh_cookie(ApiError::unauthorized().into_response(), None)
-                }
-            };
-        }
-        Err(error) => {
-            tracing::error!(error = %error, "refresh session lookup failed");
-            return ApiError::service_unavailable().into_response();
-        }
-    };
+        };
 
     if absolute_expired {
         if let Err(error) = expire_absolute_refresh_session_family(
@@ -4301,7 +4302,10 @@ mod tests {
         )
         .await
         .expect("absolute expiry should revoke the family");
-        transaction.commit().await.expect("transaction should commit");
+        transaction
+            .commit()
+            .await
+            .expect("transaction should commit");
 
         let revoked = sqlx::query_scalar::<_, bool>(
             "SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id = $1",
