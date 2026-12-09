@@ -1415,6 +1415,10 @@ async fn agent_socket(
                         else {
                             break;
                         };
+                        let outcome_unknown = envelope.payload
+                            .get("outcome_unknown")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
                         let message = envelope
                             .payload
                             .get("message")
@@ -1425,15 +1429,21 @@ async fn agent_socket(
                         }
                         let updated = sqlx::query(
                             "UPDATE server_commands
-                             SET status = CASE WHEN $3 THEN 'succeeded' ELSE 'failed' END,
-                                 result_message = $4, completed_at = NOW()
+                             SET status = CASE
+                                     WHEN status IN ('succeeded', 'failed') THEN status
+                                     WHEN $5 THEN 'unknown'
+                                     WHEN $3 THEN 'succeeded'
+                                     ELSE 'failed'
+                                 END,
+                                 result_message = $4, completed_at = COALESCE(completed_at, NOW())
                              WHERE id = $1 AND server_id = $2
-                               AND status IN ('sent', 'running', 'unknown')",
+                               AND status IN ('sent', 'running', 'unknown', 'succeeded', 'failed')",
                         )
                         .bind(command_id)
                         .bind(server_id)
                         .bind(success)
                         .bind(message)
+                        .bind(outcome_unknown)
                         .execute(&state.pool)
                         .await;
                         match updated {
