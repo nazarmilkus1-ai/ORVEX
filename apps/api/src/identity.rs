@@ -1559,8 +1559,13 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
 
     let refresh_token = Uuid::new_v4().simple().to_string();
     let new_session_id = Uuid::new_v4();
-    let (access_token, expires_in) =
-        match create_access_token(&state, user_id, account_id, new_session_id, permissions.clone()) {
+    let (access_token, expires_in) = match create_access_token(
+        &state,
+        user_id,
+        account_id,
+        new_session_id,
+        permissions.clone(),
+    ) {
             Ok(token) => token,
             Err(error) => {
                 tracing::error!(error = %error, "access token creation failed");
@@ -1790,8 +1795,13 @@ async fn issue_session(
 
     let refresh_token = Uuid::new_v4().simple().to_string();
     let session_id = Uuid::new_v4();
-    let (access_token, expires_in) =
-        match create_access_token(state, row.user_id, row.account_id, session_id, permissions.clone()) {
+    let (access_token, expires_in) = match create_access_token(
+        state,
+        row.user_id,
+        row.account_id,
+        session_id,
+        permissions.clone(),
+    ) {
             Ok(token) => token,
             Err(error) => {
                 tracing::error!(error = %error, "access token creation failed");
