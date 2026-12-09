@@ -138,6 +138,10 @@ The dedicated `/dashboard/monitoring` route displays live metrics for every serv
 - MSPT health: up to 50 ms is healthy, above 50 through 75 ms is elevated, above 75 ms is high load.
 - Missing metrics are shown as unavailable instead of being treated as zero.
 - JVM memory usage includes a bounded percentage indicator.
+- Each server card includes historical charts for TPS, MSPT or RAM usage. Select a 24-hour or 7-day range and switch the metric shown on the chart.
+- History is sampled whenever the Paper agent sends a status update. The API aggregates samples into five-minute buckets for 24 hours and 30-minute buckets for seven days.
+- Samples older than 30 days are pruned during status ingestion. Historical values are averages for TPS, MSPT, memory and online players. The maximum player limit is retained per bucket.
+- The history endpoint is `GET /api/v1/servers/{server_id}/metrics?range=24h|7d`. It is account-scoped, requires `servers.read`, and returns aggregated buckets rather than raw samples.
 - Monitoring requires the `servers.read` permission. The API remains the source of truth; the Dashboard does not synthesize missing server telemetry.
 
-The staging smoke test checks that the authenticated server-list API exposes the Paper metrics and that the Dashboard's monitoring route is served by the SPA fallback.
+The staging smoke test checks the authenticated current-status payload, the historical metrics API response after a real Paper plugin sends telemetry, and the Dashboard monitoring route served by the SPA fallback.
