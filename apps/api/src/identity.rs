@@ -1610,7 +1610,6 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
     attach_refresh_cookie(response, Some(&refresh_token))
 }
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum RefreshReuse {
     NotRotated,
@@ -4204,12 +4203,14 @@ mod tests {
         .execute(&pool)
         .await
         .expect("test user should be inserted");
-        sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, 'Refresh replay test', $2)")
-            .bind(account_id)
-            .bind(user_id)
-            .execute(&pool)
-            .await
-            .expect("test account should be inserted");
+        sqlx::query(
+            "INSERT INTO accounts (id, name, created_by) VALUES ($1, 'Refresh replay test', $2)",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account should be inserted");
 
         let stale_family = Uuid::new_v4();
         let stale_root = Uuid::new_v4();
@@ -4286,7 +4287,10 @@ mod tests {
                 .expect("parallel retry should be checked"),
             RefreshReuse::WithinGrace
         );
-        transaction.commit().await.expect("transaction should commit");
+        transaction
+            .commit()
+            .await
+            .expect("transaction should commit");
 
         let stale_child_revoked = sqlx::query_scalar::<_, bool>(
             "SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id = $1",
@@ -4318,7 +4322,6 @@ mod tests {
         .expect("replay audit event should be readable");
         assert_eq!(audit_count, 1);
     }
-
 
     #[tokio::test]
     async fn email_request_throttle_enforces_cooldown_and_daily_limit() {
