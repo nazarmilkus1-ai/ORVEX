@@ -57,7 +57,7 @@ The worker uses STARTTLS. A relay that does not support STARTTLS is not compatib
 - This template does not provision DNS, TLS certificates, SMTP accounts, backups, external object storage, monitoring or alerting.
 - Do not use a staging database for production accounts or real Minecraft servers.
 - Use a unique database password, JWT key and TOTP key per environment. Do not reuse development secrets.
-- The API trusts forwarded client IP information only from explicitly configured trusted proxy peers. Review the actual network topology before setting `ORVEX_TRUSTED_PROXY_IPS`.
+- The Dashboard container has a fixed internal address (`172.30.0.10`) and is the API immediate reverse-proxy peer. The staging example trusts only this address. Configure the external TLS ingress to overwrite `X-Forwarded-For` with exactly one validated client IP; the Dashboard proxy passes that header to the API. If the ingress cannot guarantee this, leave the trusted-proxy setting empty and accept that rate limiting uses the Dashboard proxy address.
 - The Dashboard image currently runs `npm install` because the repository does not yet contain a Dashboard lockfile. Add and review a committed `package-lock.json` before treating image builds as reproducible.
 - The Paper plugin connection is outbound from the Minecraft host. No inbound Minecraft-host port is required for the Agent WebSocket connection.
 - A successful container health check is not an end-to-end Paper integration test. Complete the disposable Paper test before calling the environment verified.
