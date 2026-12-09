@@ -50,6 +50,14 @@ jobs:
         run: |
           cp deploy/staging/.env.example deploy/staging/.env
           docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml config --quiet
+      - name: Validate staging preflight script
+        run: |
+          bash -n deploy/staging/preflight.sh
+          if bash deploy/staging/preflight.sh; then
+            echo "Preflight unexpectedly accepted the example environment."
+            exit 1
+          fi
+          rm -f deploy/staging/.env
 
   build-images:
     name: Build ${{ matrix.image }} image
