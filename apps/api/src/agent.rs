@@ -1447,8 +1447,7 @@ mod tests {
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         );
         assert_eq!(hash_secret(&secret).len(), 32);
-        let generated: std::collections::HashSet<_> =
-            (0..128).map(|_| new_secret()).collect();
+        let generated: std::collections::HashSet<_> = (0..128).map(|_| new_secret()).collect();
         assert_eq!(generated.len(), 128);
         assert_ne!(hash_secret(&secret), secret.as_bytes());
     }
