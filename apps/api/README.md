@@ -212,6 +212,7 @@ The Rust test suite checks the envelope shape, non-empty safe message, stable co
 
 - `POST /api/v1/servers` creates a server in the authenticated account and returns a one-time pairing token. Requires `servers.manage`.
 - Pairing tokens expire after 10 minutes, are single-use, and are stored only as SHA-256 hashes.
+- Pairing tokens and server credentials are generated from 32 bytes supplied by the operating system CSPRNG (256 bits of random input), encoded as 64 lowercase hexadecimal characters.
 - `POST /api/v1/agent/pair` exchanges a valid pairing token for a server-specific credential. The credential is returned once; only its SHA-256 hash is stored. A successful re-pair revokes the previous active credential.
 - `GET /api/v1/servers` lists servers in the current account and their connection metadata. Requires `servers.read`.
 - `POST /api/v1/servers/{server_id}/pairing-token` rotates the pending pairing token for a server. Requires `servers.manage`.
