@@ -1167,6 +1167,18 @@ async fn dispatch_pending_commands(
     connection_id: Uuid,
 ) -> Result<(), String> {
     let mut transaction = state.pool.begin().await.map_err(|error| error.to_string())?;
+    sqlx::query(
+        "UPDATE server_commands
+         SET status = 'expired', result_message = 'Command expired before completion.', completed_at = NOW()
+         WHERE server_id = $1
+           AND status IN ('queued', 'sent', 'running')
+           AND expires_at <= NOW()",
+    )
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| error.to_string())?;
+
     let commands = sqlx::query_as::<_, PendingCommand>(
         "SELECT id, command FROM server_commands
          WHERE server_id = $1 AND status = 'queued' AND expires_at > NOW()
