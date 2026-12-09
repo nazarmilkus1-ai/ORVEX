@@ -177,6 +177,7 @@ public final class OrvexPlugin extends JavaPlugin {
         JsonArray capabilities = new JsonArray();
         capabilities.add("heartbeat");
         capabilities.add("server.status");
+        capabilities.add("commands.execute");
         payload.add("capabilities", capabilities);
         sendEnvelope(webSocket, "hello", payload);
     }
@@ -244,6 +245,11 @@ public final class OrvexPlugin extends JavaPlugin {
                 return;
             }
 
+            if ("command.execute".equals(messageType)) {
+                executeServerCommand(webSocket, payload);
+                return;
+            }
+
             if (!welcomeReceived || !("heartbeat.ack".equals(messageType)
                     || "server.status.ack".equals(messageType))) {
                 rejectProtocolMessage(webSocket, "unexpected server message");
@@ -251,6 +257,56 @@ public final class OrvexPlugin extends JavaPlugin {
         } catch (RuntimeException exception) {
             rejectProtocolMessage(webSocket, "malformed server message");
         }
+    }
+
+    private void executeServerCommand(WebSocket webSocket, JsonObject payload) {
+        if (!payload.has("command_id") || !payload.has("command")
+                || !payload.get("command_id").isJsonPrimitive()
+                || !payload.get("command").isJsonPrimitive()) {
+            rejectProtocolMessage(webSocket, "invalid command payload");
+            return;
+        }
+
+        String commandId = payload.get("command_id").getAsString();
+        String command = payload.get("command").getAsString();
+        try {
+            UUID.fromString(commandId);
+        } catch (IllegalArgumentException exception) {
+            rejectProtocolMessage(webSocket, "invalid command identifier");
+            return;
+        }
+        if (command.isBlank() || command.length() > 256
+                || command.chars().anyMatch(Character::isISOControl)) {
+            rejectProtocolMessage(webSocket, "invalid command text");
+            return;
+        }
+
+        getServer().getScheduler().runTask(this, () -> {
+            if (socket != webSocket || !welcomeReceived || stopping) {
+                return;
+            }
+
+            JsonObject acknowledgement = new JsonObject();
+            acknowledgement.addProperty("command_id", commandId);
+            sendEnvelope(webSocket, "command.ack", acknowledgement);
+
+            boolean accepted;
+            String message;
+            try {
+                accepted = Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command);
+                message = accepted ? "Command dispatched by Paper." : "Paper did not find or accept the command.";
+            } catch (RuntimeException exception) {
+                accepted = false;
+                message = "Paper failed to dispatch the command.";
+                getLogger().warning("ORVEX command dispatch failed: " + exception.getClass().getSimpleName());
+            }
+
+            JsonObject result = new JsonObject();
+            result.addProperty("command_id", commandId);
+            result.addProperty("success", accepted);
+            result.addProperty("message", message);
+            sendEnvelope(webSocket, "command.result", result);
+        });
     }
 
     private void rejectProtocolMessage(WebSocket webSocket, String reason) {
