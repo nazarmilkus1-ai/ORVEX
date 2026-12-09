@@ -428,6 +428,7 @@ button, input { font: inherit; }
 .command-state { flex: 0 0 auto; color: var(--muted); font-size: 9px; }
 .command-succeeded { color: #a8f0c2; }
 .command-failed, .command-expired { color: #ffaaaa; }
+.command-unknown { color: #e9c27d; }
 @media (max-width: 560px) {
   .server-command-form { grid-template-columns: 1fr; }
 }
