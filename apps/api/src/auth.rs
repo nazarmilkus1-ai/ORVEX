@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+const REFRESH_ABSOLUTE_MAX_DAYS: i32 = 90;
+
 #[derive(Clone)]
 pub struct AuthState {
     decoding_key: DecodingKey,
@@ -85,11 +87,12 @@ pub async fn authenticate(
             return unauthorized();
         };
         let permissions = sqlx::query_as::<_, (Uuid, Vec<String>)>(
-            "SELECT m.id, COALESCE(array_agg(rp.permission_key) FILTER (WHERE rp.permission_key IS NOT NULL), ARRAY[]::text[]) FROM account_memberships m LEFT JOIN membership_roles mr ON mr.membership_id = m.id LEFT JOIN role_permissions rp ON rp.role_id = mr.role_id WHERE m.user_id = $1 AND m.account_id = $2 AND m.status = 'active' AND EXISTS (SELECT 1 FROM refresh_sessions s WHERE s.id = $3 AND s.user_id = m.user_id AND s.account_id = m.account_id AND s.revoked_at IS NULL AND s.expires_at > NOW()) GROUP BY m.id",
+            "SELECT m.id, COALESCE(array_agg(rp.permission_key) FILTER (WHERE rp.permission_key IS NOT NULL), ARRAY[]::text[]) FROM account_memberships m LEFT JOIN membership_roles mr ON mr.membership_id = m.id LEFT JOIN role_permissions rp ON rp.role_id = mr.role_id WHERE m.user_id = $1 AND m.account_id = $2 AND m.status = 'active' AND EXISTS (SELECT 1 FROM refresh_sessions s WHERE s.id = $3 AND s.user_id = m.user_id AND s.account_id = m.account_id AND s.revoked_at IS NULL AND s.expires_at > NOW() AND s.created_at > NOW() - make_interval(days => $4)) GROUP BY m.id",
         )
         .bind(user_id)
         .bind(claims.account_id)
         .bind(claims.session_id)
+        .bind(REFRESH_ABSOLUTE_MAX_DAYS)
         .fetch_optional(pool)
         .await;
 
