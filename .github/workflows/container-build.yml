@@ -125,10 +125,16 @@ jobs:
         run: gradle -p apps/paper-plugin clean build
       - name: Download Paper 1.21.4 server
         run: |
-          build="$(curl --fail --silent --show-error https://api.papermc.io/v2/projects/paper/versions/1.21.4/builds | jq -er '[.builds[].build] | max')"
-          curl --fail --location --silent --show-error \
-            "https://api.papermc.io/v2/projects/paper/versions/1.21.4/builds/${build}/downloads/paper-1.21.4-${build}.jar" \
-            --output "${RUNNER_TEMP}/paper-1.21.4.jar"
+          builds="$(curl --fail --silent --show-error \
+            --header "User-Agent: ORVEX-CI/1.0 (+https://github.com/nazarmilkus1-ai/ORVEX)" \
+            --header "Accept: application/json" \
+            https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds)"
+          download="$(jq -cer 'first(.[] | select(.channel == "STABLE") | .downloads."server:default")' <<< "$builds")"
+          paper_url="$(jq -er '.url' <<< "$download")"
+          paper_sha256="$(jq -er '.checksums.sha256' <<< "$download")"
+          paper_jar="${RUNNER_TEMP}/paper-1.21.4.jar"
+          curl --fail --location --silent --show-error "$paper_url" --output "$paper_jar"
+          echo "$paper_sha256  $paper_jar" | sha256sum --check --status
       - name: Create disposable staging secrets
         working-directory: deploy/staging
         run: |
