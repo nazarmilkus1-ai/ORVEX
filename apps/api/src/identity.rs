@@ -2670,10 +2670,9 @@ async fn link_social_identity(
     social_user: &SocialUser,
 ) -> Result<(), String> {
     let mut transaction = pool.begin().await.map_err(|_| "database unavailable")?;
-    let user_exists = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM users WHERE id = $1 FOR UPDATE",
-    )
-    .bind(user_id)
+    let user_exists =
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
     .fetch_optional(&mut *transaction)
     .await
     .map_err(|_| "user lookup failed")?;
