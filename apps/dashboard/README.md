@@ -13,6 +13,7 @@ React, TypeScript and Vite application for ORVEX account access.
 - `/auth/forgot-password` — requests a password reset email
 - `/auth/reset-password?token=...` — consumes a one-time password reset token
 - `/dashboard` — profile, team, invitations and role overview for the restored browser session
+- `/dashboard/monitoring` — live monitoring for connected Paper servers, including TPS, MSPT, players, JVM memory, uptime and last update time
 - `/auth/accept-invitation?token=...` — sign in with the invited email and accept a single-use account invitation
 
 ## Development
@@ -126,3 +127,17 @@ The Dashboard now has a **Connected servers** section.
 - Pairing tokens and server credentials are shown only when issued. The API stores only SHA-256 hashes.
 
 The first Paper plugin release targets Paper 1.21.4 and Java 21. It reports server status and maintains an outbound WebSocket connection. Remote commands and the remaining server-management modules are future protocol stages.
+
+## Server monitoring
+
+The dedicated `/dashboard/monitoring` route displays live metrics for every server the account can read. Data refreshes every 10 seconds without overlapping requests.
+
+- Connection state, Paper and Minecraft versions, and last agent update.
+- TPS, MSPT, online/max players, JVM memory used/maximum, and server uptime.
+- TPS health: 18 or higher is healthy, 15–17.9 is degraded, below 15 is critical.
+- MSPT health: up to 50 ms is healthy, above 50 through 75 ms is elevated, above 75 ms is high load.
+- Missing metrics are shown as unavailable instead of being treated as zero.
+- JVM memory usage includes a bounded percentage indicator.
+- Monitoring requires the `servers.read` permission. The API remains the source of truth; the Dashboard does not synthesize missing server telemetry.
+
+The staging smoke test checks that the authenticated server-list API exposes the Paper metrics and that the Dashboard's monitoring route is served by the SPA fallback.
