@@ -684,7 +684,7 @@ struct AgentHello {
     capabilities: Vec<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, Clone, Copy)]
 struct ServerStatus {
     online_players: u32,
     max_players: u32,
@@ -1067,13 +1067,13 @@ mod tests {
 
         let missing_version = AgentHello {
             plugin_version: " ".to_owned(),
-            ..valid
+            ..valid.clone()
         };
         assert!(!valid_hello(&missing_version));
 
         let too_many_capabilities = AgentHello {
             capabilities: (0..=32).map(|index| format!("cap-{index}")).collect(),
-            ..missing_version
+            ..valid
         };
         assert!(!valid_hello(&too_many_capabilities));
     }
