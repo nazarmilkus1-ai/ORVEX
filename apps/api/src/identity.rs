@@ -39,6 +39,7 @@ use crate::{auth::AuthClaims, config::SocialProviderConfig, error::ApiError};
 
 const ACCESS_TOKEN_SECONDS: i64 = 15 * 60;
 const REFRESH_TOKEN_DAYS: i64 = 30;
+const REFRESH_REUSE_GRACE_SECONDS: i64 = 10;
 const REFRESH_COOKIE_NAME: &str = "__Host-orvex_refresh";
 const EMAIL_VERIFICATION_HOURS: i64 = 24;
 const LOGIN_WINDOW_MINUTES: i32 = 15;
@@ -1464,18 +1465,37 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
         }
     };
 
-    let session = sqlx::query_as::<_, (Uuid, Uuid, Uuid, chrono::DateTime<Utc>)>(
-        "SELECT id, user_id, account_id, created_at FROM refresh_sessions \
+    let session = sqlx::query_as::<_, (Uuid, Uuid, Uuid, chrono::DateTime<Utc>, Uuid)>(
+        "SELECT id, user_id, account_id, created_at, family_id FROM refresh_sessions \
          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW() FOR UPDATE",
     )
-    .bind(token_hash)
+    .bind(&token_hash)
     .fetch_optional(&mut *transaction)
     .await;
 
-    let (session_id, user_id, account_id, session_created_at) = match session {
+    let (session_id, user_id, account_id, session_created_at, family_id) = match session {
         Ok(Some(session)) => session,
         Ok(None) => {
-            return attach_refresh_cookie(ApiError::unauthorized().into_response(), None);
+            let reuse = match detect_refresh_token_reuse(&mut transaction, &token_hash).await {
+                Ok(reuse) => reuse,
+                Err(error) => {
+                    tracing::error!(error = %error, "refresh token reuse check failed");
+                    return ApiError::service_unavailable().into_response();
+                }
+            };
+            if let Err(error) = transaction.commit().await {
+                tracing::error!(error = %error, "refresh reuse transaction commit failed");
+                return ApiError::service_unavailable().into_response();
+            }
+            return match reuse {
+                RefreshReuse::WithinGrace => ApiError::unauthorized().into_response(),
+                RefreshReuse::Detected => {
+                    attach_refresh_cookie(ApiError::unauthorized().into_response(), None)
+                }
+                RefreshReuse::NotRotated => {
+                    attach_refresh_cookie(ApiError::unauthorized().into_response(), None)
+                }
+            };
         }
         Err(error) => {
             tracing::error!(error = %error, "refresh session lookup failed");
@@ -1532,7 +1552,7 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
 
     let result = async {
         sqlx::query(
-            "UPDATE refresh_sessions SET revoked_at = NOW(), replaced_by = $2, last_seen_at = NOW() WHERE id = $1",
+            "UPDATE refresh_sessions SET revoked_at = NOW(), replaced_by = $2, rotated_at = NOW(), last_seen_at = NOW() WHERE id = $1",
         )
         .bind(session_id)
         .bind(new_session_id)
@@ -1540,8 +1560,8 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
         .await?;
         sqlx::query(
             "INSERT INTO refresh_sessions
-             (id, user_id, account_id, token_hash, expires_at, user_agent, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+             (id, user_id, account_id, token_hash, expires_at, user_agent, created_at, family_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(new_session_id)
         .bind(user_id)
@@ -1550,6 +1570,7 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
         .bind(new_expires_at)
         .bind(user_agent)
         .bind(session_created_at)
+        .bind(family_id)
         .execute(&mut *transaction)
         .await?;
         sqlx::query(
@@ -1587,6 +1608,61 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
     })
     .into_response();
     attach_refresh_cookie(response, Some(&refresh_token))
+}
+
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RefreshReuse {
+    NotRotated,
+    WithinGrace,
+    Detected,
+}
+
+async fn detect_refresh_token_reuse(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    token_hash: &[u8],
+) -> Result<RefreshReuse, sqlx::Error> {
+    let rotated = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, bool)>(
+        "SELECT id, user_id, account_id, family_id,
+                rotated_at <= NOW() - ($2 * INTERVAL '1 second')
+         FROM refresh_sessions
+         WHERE token_hash = $1 AND revoked_at IS NOT NULL AND replaced_by IS NOT NULL
+         FOR UPDATE",
+    )
+    .bind(token_hash)
+    .bind(REFRESH_REUSE_GRACE_SECONDS as f64)
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    let Some((session_id, user_id, account_id, family_id, outside_grace)) = rotated else {
+        return Ok(RefreshReuse::NotRotated);
+    };
+    if !outside_grace {
+        return Ok(RefreshReuse::WithinGrace);
+    }
+
+    sqlx::query(
+        "UPDATE refresh_sessions SET revoked_at = COALESCE(revoked_at, NOW())
+         WHERE family_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(family_id)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, $3, 'auth.refresh_token_reuse_detected',
+                 'account_security', $4, jsonb_build_object('family_id', $5::text))",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(user_id)
+    .bind(session_id.to_string())
+    .bind(family_id)
+    .execute(&mut **transaction)
+    .await?;
+
+    Ok(RefreshReuse::Detected)
 }
 
 async fn logout(State(state): State<IdentityState>, headers: HeaderMap) -> Response {
@@ -1707,8 +1783,8 @@ async fn issue_session(
         };
 
         sqlx::query(
-            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, user_agent)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, user_agent, family_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(session_id)
         .bind(row.user_id)
@@ -1716,6 +1792,7 @@ async fn issue_session(
         .bind(hash_token(&refresh_token))
         .bind(Utc::now() + Duration::days(REFRESH_TOKEN_DAYS))
         .bind(user_agent.as_deref())
+        .bind(session_id)
         .execute(&mut *transaction)
         .await?;
         if has_prior_sessions && !known_browser && user_agent.is_some() {
