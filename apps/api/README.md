@@ -181,6 +181,9 @@ Security-relevant identity actions are written to the account audit stream in th
 - `GET /api/v1/account/sessions` requires `sessions.read` and returns active, unexpired sessions for the authenticated user and selected account.
 - `DELETE /api/v1/account/sessions/{session_id}` requires `sessions.manage`. It revokes only a session belonging to the authenticated user and account, and writes `auth.session_revoked` to the account audit stream in the same transaction.
 - The current browser session is identified by comparing the HttpOnly refresh-cookie hash on the server. It cannot be revoked through the remote-session endpoint; use logout instead.
+- Refresh sessions have a 30-day inactivity expiry and a 90-day absolute lifetime measured from the original login. Token rotation extends the inactivity expiry but preserves the original `created_at`, so continuous activity cannot extend a session beyond 90 days.
+- When the absolute lifetime is reached, the API revokes every active refresh token in that session family, writes `auth.session_absolute_expired` to the account audit stream, returns `401 Unauthorized`, and clears the refresh cookie. The user must sign in again.
+- Access tokens remain short-lived (15 minutes). A previously issued access token can remain valid until its own expiry after the refresh session reaches its absolute lifetime.
 - Session metadata includes creation time, expiry, last refresh time and a bounded User-Agent string. IP addresses and refresh-token values are not stored or exposed.
 - The migration grants the two session permissions to existing Owner roles and to future Owner roles through the permission catalog.
 
