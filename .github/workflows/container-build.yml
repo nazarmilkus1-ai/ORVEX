@@ -25,6 +25,8 @@ on:
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
+      - "apps/paper-plugin/**"
+      - ".github/workflows/paper-plugin.yml"
       - ".github/workflows/container-build.yml"
 
 permissions:
