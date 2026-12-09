@@ -1048,7 +1048,7 @@ mod tests {
 
         let duplicate_pair =
             pair_agent(State(state.clone()), Json(PairRequest { pairing_token })).await;
-        assert_eq!(duplicate_pair.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(duplicate_pair.status(), StatusCode::BAD_REQUEST);
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -1324,7 +1324,7 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(rejected_pairing.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(rejected_pairing.status(), StatusCode::BAD_REQUEST);
 
         let mut revoked_request = format!("ws://{address}/api/v1/agent/connect")
             .into_client_request()
