@@ -675,7 +675,7 @@ struct AgentOutbound<'a> {
     payload: Value,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct AgentHello {
     plugin_version: String,
     paper_version: String,
