@@ -126,7 +126,7 @@ The Dashboard now has a **Connected servers** section.
 - Generate a replacement token if the original expires. Revoke the agent credential to disconnect the server.
 - Pairing tokens and server credentials are shown only when issued. The API stores only SHA-256 hashes.
 
-The first Paper plugin release targets Paper 1.21.4 and Java 21. It reports server status and maintains an outbound WebSocket connection. Remote commands and the remaining server-management modules are future protocol stages.
+The first Paper plugin release targets Paper 1.21.4 and Java 21. It reports server status and maintains an outbound WebSocket connection. Users with `commands.execute` can submit a Minecraft command from the monitoring card and follow its queued, sent, running, succeeded, failed or expired state. Commands are dispatched by Bukkit on the Paper main thread, never through the host operating-system shell.
 
 ## Server monitoring
 
