@@ -1557,17 +1557,16 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
         }
     };
 
+    let refresh_token = Uuid::new_v4().simple().to_string();
+    let new_session_id = Uuid::new_v4();
     let (access_token, expires_in) =
-        match create_access_token(&state, user_id, account_id, permissions.clone()) {
+        match create_access_token(&state, user_id, account_id, new_session_id, permissions.clone()) {
             Ok(token) => token,
             Err(error) => {
                 tracing::error!(error = %error, "access token creation failed");
                 return ApiError::service_unavailable().into_response();
             }
         };
-
-    let refresh_token = Uuid::new_v4().simple().to_string();
-    let new_session_id = Uuid::new_v4();
     let new_hash = hash_token(&refresh_token);
     let new_expires_at = Utc::now() + Duration::days(REFRESH_TOKEN_DAYS);
     let user_agent = request_user_agent(&headers);
@@ -1789,17 +1788,16 @@ async fn issue_session(
         }
     };
 
+    let refresh_token = Uuid::new_v4().simple().to_string();
+    let session_id = Uuid::new_v4();
     let (access_token, expires_in) =
-        match create_access_token(state, row.user_id, row.account_id, permissions.clone()) {
+        match create_access_token(state, row.user_id, row.account_id, session_id, permissions.clone()) {
             Ok(token) => token,
             Err(error) => {
                 tracing::error!(error = %error, "access token creation failed");
                 return ApiError::service_unavailable().into_response();
             }
         };
-
-    let refresh_token = Uuid::new_v4().simple().to_string();
-    let session_id = Uuid::new_v4();
     let mut transaction = match state.pool.begin().await {
         Ok(transaction) => transaction,
         Err(error) => {
@@ -1932,6 +1930,7 @@ fn create_access_token(
     state: &IdentityState,
     user_id: Uuid,
     account_id: Uuid,
+    session_id: Uuid,
     permissions: Vec<String>,
 ) -> Result<(String, i64), jsonwebtoken::errors::Error> {
     let now = Utc::now().timestamp();
@@ -1939,6 +1938,7 @@ fn create_access_token(
     let claims = AuthClaims {
         sub: user_id.to_string(),
         account_id,
+        session_id,
         exp: usize::try_from(expires_at).unwrap_or(0),
         iss: state.issuer.clone(),
         aud: state.audience.clone(),
