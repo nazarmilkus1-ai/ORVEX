@@ -128,7 +128,7 @@ EOF
 
 (
   cd "$PAPER_DIR"
-  java -Xms512M -Xmx1G -jar "$PAPER_JAR" --nogui
+  exec java -Xms512M -Xmx1G -jar "$PAPER_JAR" --nogui
 ) > "$TMP_DIR/paper.log" 2>&1 &
 PAPER_PID=$!
 
