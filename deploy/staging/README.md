@@ -30,7 +30,7 @@ Run the preflight before building:
 bash preflight.sh
 ```
 
-The preflight checks required secrets, rejects the example placeholders, validates the TOTP key length and checks the Compose configuration. It never prints secret values.
+The preflight checks required secrets, rejects the example placeholders, validates the TOTP key length and checks the Compose configuration. It never prints secret values. Optional SMTP settings stay disabled by default. Before starting the email worker, configure a real SMTP relay and run `bash preflight.sh --email`.
 
 ## Start
 
@@ -50,7 +50,7 @@ To enable email delivery after configuring a real SMTP relay:
 docker compose --env-file .env -f compose.yml --profile email up -d --build
 ```
 
-The worker uses STARTTLS. A relay that does not support STARTTLS is not compatible with this worker configuration. Email delivery is at-least-once, so duplicate delivery is possible after an uncertain SMTP outcome.
+The worker uses STARTTLS. A relay that does not support STARTTLS is not compatible with this worker configuration. The example SMTP values point to a disabled placeholder and must be replaced before enabling the profile. Email delivery is at-least-once, so duplicate delivery is possible after an uncertain SMTP outcome.
 
 ## Verify
 
