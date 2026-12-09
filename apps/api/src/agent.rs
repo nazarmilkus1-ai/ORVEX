@@ -1378,6 +1378,7 @@ mod tests {
         let claims = AuthClaims {
             sub: user_id.to_string(),
             account_id,
+            session_id: Uuid::nil(),
             exp: usize::MAX,
             iss: "orvex-test".to_owned(),
             aud: "orvex-test".to_owned(),
