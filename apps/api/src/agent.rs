@@ -1466,6 +1466,15 @@ async fn agent_socket(
 mod tests {
     use super::*;
 
+    #[test]
+    fn server_commands_are_normalized_and_bounded() {
+        assert_eq!(valid_server_command(" say hello "), Some("say hello".to_owned()));
+        assert_eq!(valid_server_command("/list"), Some("list".to_owned()));
+        assert_eq!(valid_server_command("   "), None);
+        assert_eq!(valid_server_command("say hello\\nstop"), None);
+        assert_eq!(valid_server_command(&"x".repeat(257)), None);
+    }
+
     #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
     async fn pairing_websocket_handshake_heartbeat_status_and_revocation(pool: PgPool) {
         use futures_util::{SinkExt, StreamExt};
