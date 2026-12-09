@@ -1489,10 +1489,7 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
             }
             return match reuse {
                 RefreshReuse::WithinGrace => ApiError::unauthorized().into_response(),
-                RefreshReuse::Detected => {
-                    attach_refresh_cookie(ApiError::unauthorized().into_response(), None)
-                }
-                RefreshReuse::NotRotated => {
+                RefreshReuse::Detected | RefreshReuse::NotRotated => {
                     attach_refresh_cookie(ApiError::unauthorized().into_response(), None)
                 }
             };
@@ -4187,6 +4184,7 @@ mod tests {
         Some(repository.pool().clone())
     }
 
+    #[allow(clippy::too_many_lines)]
     #[tokio::test]
     async fn refresh_token_reuse_revokes_family_but_parallel_retry_grace_does_not() {
         let Some(pool) = test_pool().await else {
