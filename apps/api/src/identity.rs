@@ -4215,6 +4215,18 @@ mod tests {
         let stale_child = Uuid::new_v4();
         let stale_token = format!("stale-refresh-{}", Uuid::new_v4());
         sqlx::query(
+            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, family_id)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days', $5)",
+        )
+        .bind(stale_child)
+        .bind(user_id)
+        .bind(account_id)
+        .bind(hash_token("stale-child-token"))
+        .bind(stale_family)
+        .execute(&pool)
+        .await
+        .expect("stale child session should be inserted");
+        sqlx::query(
             "INSERT INTO refresh_sessions
              (id, user_id, account_id, token_hash, expires_at, revoked_at, replaced_by, family_id, rotated_at)
              VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days', NOW() - INTERVAL '1 minute', $5, $6, NOW() - INTERVAL '1 minute')",
@@ -4228,23 +4240,23 @@ mod tests {
         .execute(&pool)
         .await
         .expect("stale root session should be inserted");
-        sqlx::query(
-            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, family_id)
-             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days', $5)",
-        )
-        .bind(stale_child)
-        .bind(user_id)
-        .bind(account_id)
-        .bind(hash_token("stale-child-token"))
-        .bind(stale_family)
-        .execute(&pool)
-        .await
-        .expect("stale child session should be inserted");
 
         let grace_family = Uuid::new_v4();
         let grace_root = Uuid::new_v4();
         let grace_child = Uuid::new_v4();
         let grace_token = format!("grace-refresh-{}", Uuid::new_v4());
+        sqlx::query(
+            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, family_id)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days', $5)",
+        )
+        .bind(grace_child)
+        .bind(user_id)
+        .bind(account_id)
+        .bind(hash_token("grace-child-token"))
+        .bind(grace_family)
+        .execute(&pool)
+        .await
+        .expect("grace child session should be inserted");
         sqlx::query(
             "INSERT INTO refresh_sessions
              (id, user_id, account_id, token_hash, expires_at, revoked_at, replaced_by, family_id, rotated_at)
@@ -4259,18 +4271,6 @@ mod tests {
         .execute(&pool)
         .await
         .expect("grace root session should be inserted");
-        sqlx::query(
-            "INSERT INTO refresh_sessions (id, user_id, account_id, token_hash, expires_at, family_id)
-             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days', $5)",
-        )
-        .bind(grace_child)
-        .bind(user_id)
-        .bind(account_id)
-        .bind(hash_token("grace-child-token"))
-        .bind(grace_family)
-        .execute(&pool)
-        .await
-        .expect("grace child session should be inserted");
 
         let mut transaction = pool.begin().await.expect("transaction should start");
         assert_eq!(
