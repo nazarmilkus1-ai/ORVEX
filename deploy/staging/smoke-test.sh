@@ -195,6 +195,15 @@ jq -e --arg server_id "$server_id" '
   ($server.current_status.uptime_seconds | type == "number")
 ' "$TMP_DIR/response.json" >/dev/null
 
+status="$(request_status "$TMP_DIR/response.json" \
+  "$BASE_URL/api/v1/servers/$server_id/metrics?range=24h" \
+  --header "Authorization: Bearer $access_token")"
+expect_status "$status" 200 "server metric history"
+jq -e 'type == "array" and length > 0 and
+  (.[0].avg_tps | type == "number") and
+  (.[0].avg_mspt | type == "number") and
+  (.[0].sample_count | type == "number")' "$TMP_DIR/response.json" >/dev/null
+
 status="$(request_status "$TMP_DIR/monitoring.html" "$BASE_URL/dashboard/monitoring")"
 expect_status "$status" 200 "monitoring dashboard route"
 grep -q '<div id="root"></div>' "$TMP_DIR/monitoring.html"
