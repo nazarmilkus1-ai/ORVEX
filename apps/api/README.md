@@ -250,6 +250,16 @@ Run it with `cargo test -p orvex-api pairing_websocket_handshake_heartbeat_statu
 This is an automated PostgreSQL-backed API integration test. The Container Build workflow also starts a real Paper 1.21.4 process with the plugin against a disposable staging stack. External hosting, public TLS ingress and long-running production behavior remain separate verification steps.
 
 
+## Remote Minecraft commands
+
+- `POST /api/v1/servers/{server_id}/commands` requires `commands.execute` and accepts a single command string up to 256 characters. The target server must have a fresh online connection.
+- `GET /api/v1/servers/{server_id}/commands` returns the latest 50 command records. `GET /api/v1/servers/{server_id}/commands/{command_id}` returns one account-scoped command and its execution state.
+- Commands are stored in PostgreSQL with a 60-second deadline and an audit event. The Agent Gateway dispatches queued commands to the currently fenced Paper connection.
+- Agent messages are `command.execute`, `command.ack`, and `command.result`. The API distinguishes queued, sent, running, succeeded, failed and expired states.
+- A Paper command acknowledgement means the plugin accepted the request for dispatch. A successful result means Bukkit accepted the command for dispatch; it is not proof that every command-specific side effect completed.
+- Commands run through Paper's Bukkit console sender on the server main thread. The plugin does not expose the host operating system shell or arbitrary process execution.
+- Delivery is at-most-once: the API marks a command as sent before writing it to the WebSocket. A connection loss after dispatch can leave the command without a result until its deadline, rather than risk replaying a command with duplicate side effects.
+
 ## Historical server metrics
 
 - Every accepted `server.status` snapshot is stored in `server_metric_samples` in the same PostgreSQL transaction as the current status update.
