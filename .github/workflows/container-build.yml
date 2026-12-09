@@ -50,9 +50,10 @@ jobs:
         run: |
           cp deploy/staging/.env.example deploy/staging/.env
           docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml config --quiet
-      - name: Validate staging preflight script
+      - name: Validate staging preflight and functional smoke scripts
         run: |
           bash -n deploy/staging/preflight.sh
+          bash -n deploy/staging/smoke-test.sh
           if bash deploy/staging/preflight.sh; then
             echo "Preflight unexpectedly accepted the example environment."
             exit 1
@@ -148,6 +149,9 @@ jobs:
           curl --fail --silent http://127.0.0.1:8088/ | grep -qi '<html'
           migration_count="$(docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml exec -T postgres psql -U orvex -d orvex -Atc 'SELECT COUNT(*) FROM _sqlx_migrations;')"
           test "$migration_count" -ge 1
+      - name: Exercise identity and server lifecycle
+        working-directory: deploy/staging
+        run: bash smoke-test.sh
       - name: Stop staging stack
         if: always()
         run: |
