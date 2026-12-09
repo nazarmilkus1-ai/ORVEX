@@ -44,6 +44,8 @@ SIGINT and SIGTERM trigger graceful HTTP shutdown and close the database pool.
 - `POST /api/v1/auth/login`: accepts a verified email and password. If the user has multiple active account memberships, it returns the account choices after password verification. The client repeats login with the selected `account_id`. If TOTP is enabled, it returns a short-lived second-factor challenge instead of issuing a session. An exact allowed `Origin` header is required.
 - `POST /api/v1/auth/2fa/verify`: consumes a five-minute login challenge using a current authenticator code or a one-time recovery code. No access or refresh token is issued before this succeeds.
 - `POST /api/v1/auth/refresh`: reads the HttpOnly refresh cookie, rotates it in the same transaction, and returns a new access token. The previous token is revoked.
+  - Reuse of a rotated token outside the 10-second parallel-request grace period revokes every still-active refresh session in that token family and records `auth.refresh_token_reuse_detected`.
+  - A duplicate request inside the grace period is rejected without revoking the newly issued session or clearing the browser cookie. This avoids a common race when multiple tabs refresh at once.
 - `POST /api/v1/auth/logout`: revokes the refresh session from the HttpOnly cookie and clears the cookie. An exact allowed `Origin` header is required.
 
 Registration request:
