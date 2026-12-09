@@ -971,7 +971,6 @@ async fn agent_socket(
 mod tests {
     use super::*;
 
-
     #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
     async fn pairing_websocket_handshake_heartbeat_status_and_revocation(pool: PgPool) {
         use futures_util::{SinkExt, StreamExt};
@@ -1047,11 +1046,8 @@ mod tests {
             Some(u64::from(PROTOCOL_VERSION))
         );
 
-        let duplicate_pair = pair_agent(
-            State(state.clone()),
-            Json(PairRequest { pairing_token }),
-        )
-        .await;
+        let duplicate_pair =
+            pair_agent(State(state.clone()), Json(PairRequest { pairing_token })).await;
         assert_eq!(duplicate_pair.status(), StatusCode::UNAUTHORIZED);
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -1259,13 +1255,12 @@ mod tests {
         .await
         .expect("active connection ID should be readable");
         assert!(active_connection_id.is_some());
-        let active_state = sqlx::query_scalar::<_, String>(
-            "SELECT connection_state FROM servers WHERE id = $1",
-        )
-        .bind(server_id)
-        .fetch_one(&pool)
-        .await
-        .expect("active connection state should be readable");
+        let active_state =
+            sqlx::query_scalar::<_, String>("SELECT connection_state FROM servers WHERE id = $1")
+                .bind(server_id)
+                .fetch_one(&pool)
+                .await
+                .expect("active connection state should be readable");
         assert_eq!(active_state, "online");
 
         let pending_pairing_token = new_secret();
@@ -1314,13 +1309,12 @@ mod tests {
         .expect("credential revocation should be persisted");
         assert!(revoked);
 
-        let state_after_disconnect = sqlx::query_scalar::<_, String>(
-            "SELECT connection_state FROM servers WHERE id = $1",
-        )
-        .bind(server_id)
-        .fetch_one(&pool)
-        .await
-        .expect("server state should be readable");
+        let state_after_disconnect =
+            sqlx::query_scalar::<_, String>("SELECT connection_state FROM servers WHERE id = $1")
+                .bind(server_id)
+                .fetch_one(&pool)
+                .await
+                .expect("server state should be readable");
         assert_eq!(state_after_disconnect, "offline");
 
         let rejected_pairing = pair_agent(
