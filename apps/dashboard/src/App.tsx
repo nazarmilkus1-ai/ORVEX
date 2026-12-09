@@ -770,7 +770,7 @@ function ServerCommandPanel({ serverId, session, online }: { serverId: string; s
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const value = command.trim().replace(/^\\//, "");
+    const value = command.trim().replace(/^\/+/, "");
     if (!value || !online || busy) return;
     setBusy(true);
     setNotice(null);
