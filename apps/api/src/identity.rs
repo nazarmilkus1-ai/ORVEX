@@ -1565,6 +1565,7 @@ async fn refresh(State(state): State<IdentityState>, headers: HeaderMap) -> Resp
         account_id,
         new_session_id,
         permissions.clone(),
+    ) {
         Ok(token) => token,
         Err(error) => {
             tracing::error!(error = %error, "access token creation failed");
