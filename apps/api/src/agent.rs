@@ -1188,7 +1188,10 @@ async fn dispatch_pending_commands(
              completed_at = NOW()
          WHERE server_id = $1 AND status IN ('sent', 'running') AND expires_at <= NOW()",
     )
-    .bind(server_id).execute(&mut *transaction).await.map_err(|error| error.to_string())?;
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| error.to_string())?;
 
     let commands = sqlx::query_as::<_, PendingCommand>(
         "SELECT id, command FROM server_commands
