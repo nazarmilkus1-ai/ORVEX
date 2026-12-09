@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { localizeApiError, setDocumentLocale } from "./i18n";
+import { startPolling } from "./server-polling";
 
 const API_BASE = (import.meta.env.VITE_ORVEX_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -799,30 +800,17 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
 
   useEffect(() => {
     if (!canReadServers) return;
-    let active = true;
-    let refreshing = false;
-    const refreshServers = async () => {
-      if (refreshing) return;
-      refreshing = true;
-      try {
-        const updated = await protectedRequest<ServerData[]>("/api/v1/servers", session);
-        if (active) {
-          setServers(updated);
-          setServersRefreshError(null);
-        }
-      } catch (error) {
-        if (active) {
-          setServersRefreshError(error instanceof Error ? error.message : "Не вдалося оновити стан серверів.");
-        }
-      } finally {
-        refreshing = false;
-      }
-    };
-    const timer = window.setInterval(() => void refreshServers(), 10_000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
+    return startPolling<ServerData[]>({
+      intervalMs: 10_000,
+      fetchSnapshot: () => protectedRequest<ServerData[]>("/api/v1/servers", session),
+      onSnapshot: (updated) => {
+        setServers(updated);
+        setServersRefreshError(null);
+      },
+      onError: (error) => {
+        setServersRefreshError(error instanceof Error ? error.message : "Не вдалося оновити стан серверів.");
+      },
+    });
   }, [session.access_token, canReadServers]);
 
   async function runAction(action: () => Promise<void>, successMessage: string) {
