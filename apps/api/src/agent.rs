@@ -51,6 +51,14 @@ pub fn protected_routes() -> Router<AgentState> {
         .route("/api/v1/servers", get(list_servers).post(create_server))
         .route("/api/v1/servers/{server_id}/metrics", get(server_metrics))
         .route(
+            "/api/v1/servers/{server_id}/commands",
+            get(list_server_commands).post(create_server_command),
+        )
+        .route(
+            "/api/v1/servers/{server_id}/commands/{command_id}",
+            get(get_server_command),
+        )
+        .route(
             "/api/v1/servers/{server_id}/pairing-token",
             post(regenerate_pairing_token),
         )
@@ -125,6 +133,30 @@ struct ServerMetricPoint {
     sample_count: i64,
 }
 
+#[derive(Deserialize)]
+struct CreateServerCommandRequest {
+    command: String,
+}
+
+#[derive(Serialize, FromRow)]
+struct ServerCommand {
+    id: Uuid,
+    command: String,
+    status: String,
+    result_message: Option<String>,
+    created_at: DateTime<Utc>,
+    dispatched_at: Option<DateTime<Utc>>,
+    started_at: Option<DateTime<Utc>>,
+    completed_at: Option<DateTime<Utc>>,
+    expires_at: DateTime<Utc>,
+}
+
+#[derive(FromRow)]
+struct PendingCommand {
+    id: Uuid,
+    command: String,
+}
+
 async fn server_metrics(
     State(state): State<AgentState>,
     axum::Extension(claims): axum::Extension<AuthClaims>,
@@ -182,6 +214,175 @@ async fn server_metrics(
         Ok(points) => Json(points).into_response(),
         Err(error) => {
             tracing::error!(error = %error, server_id = %server_id, "server metric history could not be loaded");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+fn valid_server_command(command: &str) -> Option<String> {
+    let trimmed = command.trim();
+    let normalized = trimmed.strip_prefix('/').unwrap_or(trimmed);
+    if normalized.is_empty()
+        || normalized.chars().count() > 256
+        || normalized.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(normalized.to_owned())
+}
+
+async fn create_server_command(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Path(server_id): Path<Uuid>,
+    Json(request): Json<CreateServerCommandRequest>,
+) -> Response {
+    if !has_permission(&claims, "commands.execute") {
+        return auth::forbidden();
+    }
+    let Ok(user_id) = actor_id(&claims) else {
+        return auth::unauthorized();
+    };
+    let Some(command) = valid_server_command(&request.command) else {
+        return ApiError::invalid_input().into_response();
+    };
+
+    let online = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (
+            SELECT 1 FROM servers
+            WHERE id = $1 AND account_id = $2
+              AND connection_state = 'online'
+              AND last_seen_at >= NOW() - INTERVAL '45 seconds'
+        )",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .fetch_one(&state.pool)
+    .await;
+
+    match online {
+        Ok(true) => {}
+        Ok(false) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server command availability could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "server command transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    let command_id = Uuid::new_v4();
+    let created = sqlx::query_as::<_, ServerCommand>(
+        "INSERT INTO server_commands (id, account_id, server_id, created_by, command)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, command, status, result_message, created_at,
+                   dispatched_at, started_at, completed_at, expires_at",
+    )
+    .bind(command_id)
+    .bind(claims.account_id)
+    .bind(server_id)
+    .bind(user_id)
+    .bind(&command)
+    .fetch_one(&mut *transaction)
+    .await;
+
+    let command = match created {
+        Ok(command) => command,
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server command could not be queued");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    if let Err(error) = sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, $3, 'server.command_queued', 'server_command', $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(claims.account_id)
+    .bind(user_id)
+    .bind(command_id.to_string())
+    .bind(json!({"server_id": server_id, "command": command}))
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, command_id = %command_id, "server command audit event could not be written");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, command_id = %command_id, "server command transaction could not commit");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    (StatusCode::ACCEPTED, Json(command)).into_response()
+}
+
+async fn list_server_commands(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Path(server_id): Path<Uuid>,
+) -> Response {
+    if !has_permission(&claims, "commands.execute") {
+        return auth::forbidden();
+    }
+    let commands = sqlx::query_as::<_, ServerCommand>(
+        "SELECT c.id, c.command, c.status, c.result_message, c.created_at,
+                c.dispatched_at, c.started_at, c.completed_at, c.expires_at
+         FROM server_commands c
+         JOIN servers s ON s.id = c.server_id
+         WHERE c.server_id = $1 AND c.account_id = $2 AND s.account_id = $2
+         ORDER BY c.created_at DESC
+         LIMIT 50",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .fetch_all(&state.pool)
+    .await;
+
+    match commands {
+        Ok(commands) => Json(commands).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server command history could not be loaded");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn get_server_command(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Path((server_id, command_id)): Path<(Uuid, Uuid)>,
+) -> Response {
+    if !has_permission(&claims, "commands.execute") {
+        return auth::forbidden();
+    }
+    let command = sqlx::query_as::<_, ServerCommand>(
+        "SELECT c.id, c.command, c.status, c.result_message, c.created_at,
+                c.dispatched_at, c.started_at, c.completed_at, c.expires_at
+         FROM server_commands c
+         JOIN servers s ON s.id = c.server_id
+         WHERE c.id = $1 AND c.server_id = $2
+           AND c.account_id = $3 AND s.account_id = $3",
+    )
+    .bind(command_id)
+    .bind(server_id)
+    .bind(claims.account_id)
+    .fetch_optional(&state.pool)
+    .await;
+
+    match command {
+        Ok(Some(command)) => Json(command).into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, command_id = %command_id, "server command could not be loaded");
             ApiError::service_unavailable().into_response()
         }
     }
@@ -959,6 +1160,54 @@ async fn save_agent_status(
     Ok(true)
 }
 
+async fn dispatch_pending_commands(
+    state: &AgentState,
+    socket: &mut WebSocket,
+    server_id: Uuid,
+    connection_id: Uuid,
+) -> Result<(), String> {
+    let mut transaction = state.pool.begin().await.map_err(|error| error.to_string())?;
+    let commands = sqlx::query_as::<_, PendingCommand>(
+        "SELECT id, command FROM server_commands
+         WHERE server_id = $1 AND status = 'queued' AND expires_at > NOW()
+           AND EXISTS (
+               SELECT 1 FROM servers
+               WHERE id = $1 AND agent_connection_id = $2 AND connection_state = 'online'
+           )
+         ORDER BY created_at
+         LIMIT 10
+         FOR UPDATE SKIP LOCKED",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(|error| error.to_string())?;
+
+    for command in &commands {
+        sqlx::query(
+            "UPDATE server_commands SET status = 'sent', dispatched_at = NOW()
+             WHERE id = $1 AND status = 'queued'",
+        )
+        .bind(command.id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    transaction.commit().await.map_err(|error| error.to_string())?;
+
+    for command in commands {
+        send_agent_message(
+            socket,
+            "command.execute",
+            Some(command.id),
+            json!({"command_id": command.id, "command": command.command}),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 async fn send_agent_message(
     socket: &mut WebSocket,
     message_type: &str,
@@ -1077,6 +1326,10 @@ async fn agent_socket(
                         {
                             break;
                         }
+                        if let Err(error) = dispatch_pending_commands(&state, &mut socket, server_id, connection_id).await {
+                            tracing::error!(error = %error, server_id = %server_id, "queued server commands could not be dispatched");
+                            break;
+                        }
                     }
                     "server.status" => {
                         let status = match serde_json::from_value::<ServerStatus>(envelope.payload)
@@ -1102,6 +1355,65 @@ async fn agent_socket(
                         .is_err()
                         {
                             break;
+                        }
+                        if let Err(error) = dispatch_pending_commands(&state, &mut socket, server_id, connection_id).await {
+                            tracing::error!(error = %error, server_id = %server_id, "queued server commands could not be dispatched");
+                            break;
+                        }
+                    }
+                    "command.ack" => {
+                        let Some(command_id) = envelope.payload.get("command_id").and_then(Value::as_str)
+                            .and_then(|value| Uuid::parse_str(value).ok()) else {
+                            break;
+                        };
+                        let updated = sqlx::query(
+                            "UPDATE server_commands SET status = 'running', started_at = NOW()
+                             WHERE id = $1 AND server_id = $2 AND status = 'sent'",
+                        )
+                        .bind(command_id)
+                        .bind(server_id)
+                        .execute(&state.pool)
+                        .await;
+                        match updated {
+                            Ok(result) if result.rows_affected() == 1 => {}
+                            Ok(_) => break,
+                            Err(error) => {
+                                tracing::error!(error = %error, command_id = %command_id, "server command acknowledgement could not be saved");
+                                break;
+                            }
+                        }
+                    }
+                    "command.result" => {
+                        let Some(command_id) = envelope.payload.get("command_id").and_then(Value::as_str)
+                            .and_then(|value| Uuid::parse_str(value).ok()) else {
+                            break;
+                        };
+                        let Some(success) = envelope.payload.get("success").and_then(Value::as_bool) else {
+                            break;
+                        };
+                        let message = envelope.payload.get("message").and_then(Value::as_str).unwrap_or("");
+                        if message.len() > 512 || message.chars().any(char::is_control) {
+                            break;
+                        }
+                        let updated = sqlx::query(
+                            "UPDATE server_commands
+                             SET status = CASE WHEN $3 THEN 'succeeded' ELSE 'failed' END,
+                                 result_message = $4, completed_at = NOW()
+                             WHERE id = $1 AND server_id = $2 AND status = 'running'",
+                        )
+                        .bind(command_id)
+                        .bind(server_id)
+                        .bind(success)
+                        .bind(message)
+                        .execute(&state.pool)
+                        .await;
+                        match updated {
+                            Ok(result) if result.rows_affected() == 1 => {}
+                            Ok(_) => break,
+                            Err(error) => {
+                                tracing::error!(error = %error, command_id = %command_id, "server command result could not be saved");
+                                break;
+                            }
                         }
                     }
                     _ => break,
