@@ -270,6 +270,14 @@ public final class OrvexPlugin extends JavaPlugin {
         JsonObject status = new JsonObject();
         status.addProperty("online_players", Bukkit.getOnlinePlayers().size());
         status.addProperty("max_players", Bukkit.getMaxPlayers());
+        double[] recentTps = Bukkit.getTPS();
+        if (recentTps.length > 0 && Double.isFinite(recentTps[0])) {
+            status.addProperty("tps", Math.max(0.0, Math.min(20.0, recentTps[0])));
+        }
+        double averageMspt = Bukkit.getAverageTickTime();
+        if (Double.isFinite(averageMspt) && averageMspt >= 0.0) {
+            status.addProperty("mspt", averageMspt);
+        }
         status.addProperty("memory_used_bytes", runtime.totalMemory() - runtime.freeMemory());
         status.addProperty("memory_max_bytes", runtime.maxMemory());
         status.addProperty("uptime_seconds",
