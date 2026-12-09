@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { localizeApiError, setDocumentLocale } from "./i18n";
 import { startPolling } from "./server-polling";
+import { classifyMspt, classifyTps, memoryUsagePercent } from "./server-monitoring";
 
 const API_BASE = (import.meta.env.VITE_ORVEX_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -679,6 +680,71 @@ function formatUptime(seconds: number): string {
   return days > 0 ? `${days} дн. ${hours} год.` : hours > 0 ? `${hours} год. ${minutes} хв.` : `${minutes} хв.`;
 }
 
+function MonitoringView({ servers, locale, refreshError }: { servers: ServerData[]; locale: "uk" | "en" | "ru"; refreshError: string | null }) {
+  const onlineCount = servers.filter((server) => server.connection_state === "online").length;
+  const offlineCount = servers.length - onlineCount;
+
+  return (
+    <section className="monitoring-view">
+      <div className="monitoring-summary">
+        <div className="monitor-summary-card"><span>Усього серверів</span><strong>{servers.length}</strong></div>
+        <div className="monitor-summary-card"><span>Онлайн</span><strong className="metric-good">{onlineCount}</strong></div>
+        <div className="monitor-summary-card"><span>Не онлайн</span><strong>{offlineCount}</strong></div>
+      </div>
+      {refreshError && <div className="notice notice-error" role="status">Не вдалося оновити показники: {refreshError}</div>}
+      <div className="field-hint">Дані оновлюються автоматично кожні 10 секунд. TPS і MSPT надходять від Paper-плагіна.</div>
+      {servers.length === 0 ? (
+        <div className="monitor-empty">Підключених серверів поки немає. Створи сервер у Dashboard і підключи Paper-плагін.</div>
+      ) : (
+        <div className="monitor-server-list">
+          {servers.map((server) => {
+            const status = server.current_status;
+            const memoryPercent = memoryUsagePercent(status?.memory_used_bytes, status?.memory_max_bytes);
+            const tpsHealth = classifyTps(status?.tps);
+            const msptHealth = classifyMspt(status?.mspt);
+            return (
+              <article className="monitor-server-card" key={server.id}>
+                <div className="monitor-server-heading">
+                  <div><h3>{server.name}</h3><span className="monitor-server-version">{server.paper_version ?? "Paper: очікує підключення"} · {server.minecraft_version ?? "Minecraft: немає даних"}</span></div>
+                  <span className={`server-state state-${server.connection_state}`}>{server.connection_state}</span>
+                </div>
+                <div className="monitor-metric-grid">
+                  <div className="monitor-metric" data-health={tpsHealth}>
+                    <span>TPS</span>
+                    <strong>{status?.tps == null ? "Немає даних" : status.tps.toFixed(1)}</strong>
+                    <small>{tpsHealth === "healthy" ? "Норма" : tpsHealth === "warning" ? "Знижено" : tpsHealth === "critical" ? "Критично" : "Очікуємо дані"}</small>
+                  </div>
+                  <div className="monitor-metric" data-health={msptHealth}>
+                    <span>MSPT</span>
+                    <strong>{status?.mspt == null ? "Немає даних" : `${status.mspt.toFixed(1)} ms`}</strong>
+                    <small>{msptHealth === "healthy" ? "Норма" : msptHealth === "warning" ? "Підвищено" : msptHealth === "critical" ? "Високе навантаження" : "Очікуємо дані"}</small>
+                  </div>
+                  <div className="monitor-metric">
+                    <span>Гравці</span>
+                    <strong>{status ? `${status.online_players ?? 0}/${status.max_players ?? 0}` : "Немає даних"}</strong>
+                    <small>Онлайн зараз</small>
+                  </div>
+                  <div className="monitor-metric">
+                    <span>Пам'ять JVM</span>
+                    <strong>{status?.memory_used_bytes == null || status.memory_max_bytes == null ? "Немає даних" : `${formatBytes(status.memory_used_bytes)} / ${formatBytes(status.memory_max_bytes)}`}</strong>
+                    {memoryPercent !== null && <div className="monitor-memory-track" role="meter" aria-label="Використання пам'яті JVM" aria-valuemin={0} aria-valuemax={100} aria-valuenow={memoryPercent}><span style={{ width: `${memoryPercent}%` }} /></div>}
+                    <small>{memoryPercent === null ? "Очікуємо дані" : `${memoryPercent}% використано`}</small>
+                  </div>
+                </div>
+                <div className="monitor-server-footer">
+                  <span>Uptime: {status?.uptime_seconds == null ? "Немає даних" : formatUptime(status.uptime_seconds)}</span>
+                  <span>Останнє оновлення: {server.last_seen_at ? new Date(server.last_seen_at).toLocaleString(locale) : "Ще не було"}</span>
+                </div>
+                {!status && <div className="monitor-no-data">Плагін ще не передав показники сервера.</div>}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function DashboardHome({ session, onLogout, onSessionUpdate }: { session: SessionData; onLogout: () => void; onSessionUpdate: (session: SessionData) => void }) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [servers, setServers] = useState<ServerData[]>([]);
@@ -1131,11 +1197,20 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
     }
   }
 
+  if (window.location.pathname.replace(/\/$/, "") === "/dashboard/monitoring") {
+    return (
+      <AuthCard title="Моніторинг серверів" subtitle="Поточні показники підключених Paper-серверів.">
+        <MonitoringView servers={servers} locale={locale} refreshError={serversRefreshError} />
+        <a className="secondary-link monitor-back-link" href="/dashboard">Назад до Dashboard</a>
+      </AuthCard>
+    );
+  }
+
   return (
     <AuthCard title={session.account_name} subtitle="Керування профілем і командою акаунта ORVEX.">
       <NoticeView notice={notice} />
       <section className="dashboard-section">
-        <h3>Підключені сервери</h3>
+        <div className="section-heading"><h3>Підключені сервери</h3><a className="text-link" href="/dashboard/monitoring">Відкрити моніторинг →</a></div>
         <div className="field-hint" role="status">
           {serversRefreshError
             ? `Не вдалося оновити стан серверів: ${serversRefreshError}`
@@ -1472,7 +1547,7 @@ function AcceptInvitation({ session }: { session: SessionData }) {
 
 export default function App() {
   const path = window.location.pathname.replace(/\/$/, "") || "/";
-  const shouldRestoreSession = path === "/" || path === "/dashboard" || path === "/auth/login" || path === "/auth/accept-invitation";
+  const shouldRestoreSession = path === "/" || path === "/dashboard" || path === "/dashboard/monitoring" || path === "/auth/login" || path === "/auth/accept-invitation";
   const [session, setSession] = useState<SessionData | null>(null);
   const [restoring, setRestoring] = useState(shouldRestoreSession);
 
@@ -1520,6 +1595,7 @@ export default function App() {
       page = session ? <AcceptInvitation session={session} /> : <LoginForm onLogin={setSession} />;
       break;
     case "/dashboard":
+    case "/dashboard/monitoring":
       page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <LoginForm onLogin={setSession} />;
       break;
     default:
