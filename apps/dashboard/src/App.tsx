@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { localizeApiError, setDocumentLocale } from "./i18n";
 import { startPolling } from "./server-polling";
 import { classifyMspt, classifyTps, memoryUsagePercent } from "./server-monitoring";
+import { buildMetricChart, type HistoryMetric, type MetricHistoryPoint } from "./server-metrics";
 
 const API_BASE = (import.meta.env.VITE_ORVEX_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -680,7 +681,70 @@ function formatUptime(seconds: number): string {
   return days > 0 ? `${days} дн. ${hours} год.` : hours > 0 ? `${hours} год. ${minutes} хв.` : `${minutes} хв.`;
 }
 
-function MonitoringView({ servers, locale, refreshError }: { servers: ServerData[]; locale: "uk" | "en" | "ru"; refreshError: string | null }) {
+function ServerHistoryPanel({ serverId, session, locale }: { serverId: string; session: SessionData; locale: "uk" | "en" | "ru" }) {
+  const [range, setRange] = useState<"24h" | "7d">("24h");
+  const [metric, setMetric] = useState<HistoryMetric>("tps");
+  const [points, setPoints] = useState<MetricHistoryPoint[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => startPolling<MetricHistoryPoint[]>({
+    intervalMs: 60_000,
+    fetchSnapshot: () => protectedRequest<MetricHistoryPoint[]>(
+      `/api/v1/servers/${serverId}/metrics?range=${range}`,
+      session,
+    ),
+    onSnapshot: (snapshot) => {
+      setPoints(snapshot);
+      setError(null);
+    },
+    onError: (reason) => setError(reason instanceof Error ? reason.message : "Не вдалося завантажити історію метрик."),
+  }), [serverId, session.access_token, range]);
+
+  const chart = buildMetricChart(points, metric);
+  const latestLabel = chart.latest === null
+    ? "Немає даних"
+    : metric === "tps"
+      ? `${chart.latest.toFixed(1)} TPS`
+      : metric === "mspt"
+        ? `${chart.latest.toFixed(1)} ms`
+        : `${chart.latest.toFixed(1)}% RAM`;
+  const metricLabel = metric === "tps" ? "TPS" : metric === "mspt" ? "MSPT" : "RAM";
+
+  return (
+    <section className="metric-history" aria-label="Історія метрик">
+      <div className="metric-history-heading">
+        <div><h4>Історія показників</h4><span>{points.length} часових інтервалів · оновлення щохвилини</span></div>
+        <div className="metric-history-controls">
+          <select aria-label="Період історії" value={range} onChange={(event) => setRange(event.target.value as "24h" | "7d")}>
+            <option value="24h">24 години</option>
+            <option value="7d">7 днів</option>
+          </select>
+          <select aria-label="Показник на графіку" value={metric} onChange={(event) => setMetric(event.target.value as HistoryMetric)}>
+            <option value="tps">TPS</option>
+            <option value="mspt">MSPT</option>
+            <option value="memory">RAM</option>
+          </select>
+        </div>
+      </div>
+      {error && <div className="field-hint">{error}</div>}
+      {points.length === 0 ? (
+        <div className="metric-history-empty">Історія з'явиться після отримання нових показників від Paper-плагіна.</div>
+      ) : (
+        <>
+          <div className="metric-history-current"><strong>{latestLabel}</strong><span>{metricLabel} · середнє за інтервал</span></div>
+          <svg className="metric-history-chart" viewBox="0 0 720 180" role="img" aria-label={`Графік ${metricLabel} за ${range === "24h" ? "24 години" : "7 днів"}`}>
+            <line x1="0" y1="179" x2="720" y2="179" className="chart-axis" />
+            <line x1="0" y1="90" x2="720" y2="90" className="chart-gridline" />
+            {chart.coordinates && <polyline points={chart.coordinates} className="chart-series" />}
+          </svg>
+          <div className="metric-history-axis"><span>{new Date(points[0].bucket).toLocaleString(locale)}</span><span>{new Date(points[points.length - 1].bucket).toLocaleString(locale)}</span></div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function MonitoringView({ servers, locale, refreshError, session }: { servers: ServerData[]; locale: "uk" | "en" | "ru"; refreshError: string | null; session: SessionData }) {
   const onlineCount = servers.filter((server) => server.connection_state === "online").length;
   const offlineCount = servers.length - onlineCount;
 
@@ -731,6 +795,7 @@ function MonitoringView({ servers, locale, refreshError }: { servers: ServerData
                     <small>{memoryPercent === null ? "Очікуємо дані" : `${memoryPercent}% використано`}</small>
                   </div>
                 </div>
+                <ServerHistoryPanel serverId={server.id} session={session} locale={locale} />
                 <div className="monitor-server-footer">
                   <span>Uptime: {status?.uptime_seconds == null ? "Немає даних" : formatUptime(status.uptime_seconds)}</span>
                   <span>Останнє оновлення: {server.last_seen_at ? new Date(server.last_seen_at).toLocaleString(locale) : "Ще не було"}</span>
@@ -1200,7 +1265,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   if (window.location.pathname.replace(/\/$/, "") === "/dashboard/monitoring") {
     return (
       <AuthCard title="Моніторинг серверів" subtitle="Поточні показники підключених Paper-серверів.">
-        <MonitoringView servers={servers} locale={locale} refreshError={serversRefreshError} />
+        <MonitoringView servers={servers} locale={locale} refreshError={serversRefreshError} session={session} />
         <a className="secondary-link monitor-back-link" href="/dashboard">Назад до Dashboard</a>
       </AuthCard>
     );
