@@ -186,6 +186,18 @@ status="$(request_status "$TMP_DIR/response.json" \
 expect_status "$status" 200 "server listing"
 jq -e --arg server_id "$server_id" 'any(.[]; .id == $server_id)' \
   "$TMP_DIR/response.json" >/dev/null
+jq -e --arg server_id "$server_id" '
+  first(.[] | select(.id == $server_id)) as $server |
+  ($server.current_status.tps | type == "number") and
+  ($server.current_status.mspt | type == "number") and
+  ($server.current_status.memory_used_bytes | type == "number") and
+  ($server.current_status.memory_max_bytes | type == "number") and
+  ($server.current_status.uptime_seconds | type == "number")
+' "$TMP_DIR/response.json" >/dev/null
+
+status="$(request_status "$TMP_DIR/monitoring.html" "$BASE_URL/dashboard/monitoring")"
+expect_status "$status" 200 "monitoring dashboard route"
+grep -q '<div id="root"></div>' "$TMP_DIR/monitoring.html"
 
 status="$(request_status "$TMP_DIR/response.json" \
   --request DELETE "$BASE_URL/api/v1/servers/$server_id/agent-credential" \
