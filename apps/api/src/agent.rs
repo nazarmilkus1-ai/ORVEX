@@ -1227,6 +1227,15 @@ mod tests {
         assert_eq!(stored_status.0["online_players"], 2);
         assert_eq!(stored_status.0["tps"], 19.8);
 
+        let first_connection_id = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT agent_connection_id FROM servers WHERE id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("first connection ID should be readable")
+        .expect("first connection should be active");
+
         // A second connection takes ownership. The first socket must not
         // overwrite or clear the newer connection state.
         let mut second_request = format!("ws://{address}/api/v1/agent/connect")
@@ -1271,6 +1280,40 @@ mod tests {
         let second_welcome_json: Value =
             serde_json::from_str(&second_welcome).expect("second welcome should be JSON");
         assert_eq!(second_welcome_json["message_type"], "welcome");
+
+        let second_connection_id = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT agent_connection_id FROM servers WHERE id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("second connection ID should be readable")
+        .expect("second connection should be active");
+        assert_ne!(first_connection_id, second_connection_id);
+
+        let stale_status = ServerStatus {
+            online_players: 0,
+            max_players: 20,
+            tps: Some(1.0),
+            mspt: Some(500.0),
+            memory_used_bytes: Some(1),
+            memory_max_bytes: Some(1024),
+            uptime_seconds: Some(1),
+        };
+        assert!(
+            !save_agent_status(&state, server_id, first_connection_id, &stale_status)
+                .await
+                .expect("stale connection status should be safely rejected")
+        );
+        let status_after_stale_write = sqlx::query_scalar::<_, SqlJson<Value>>(
+            "SELECT current_status FROM server_agent_state WHERE server_id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("current status should remain readable");
+        assert_eq!(status_after_stale_write.0["online_players"], 2);
+        assert_eq!(status_after_stale_write.0["tps"], 19.8);
 
         let stale_heartbeat_id = Uuid::new_v4();
         socket
