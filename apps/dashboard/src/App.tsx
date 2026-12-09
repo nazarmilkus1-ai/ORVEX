@@ -651,6 +651,17 @@ type ServerData = {
   current_status: ServerStatusData | null;
 };
 type PairingInfo = { server_id: string; token: string; expires_at: string };
+type ServerCommandData = {
+  id: string;
+  command: string;
+  status: "queued" | "sent" | "running" | "succeeded" | "failed" | "expired";
+  result_message: string | null;
+  created_at: string;
+  dispatched_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  expires_at: string;
+};
 type CreatedServerData = {
   id: string;
   name: string;
@@ -744,7 +755,84 @@ function ServerHistoryPanel({ serverId, session, locale }: { serverId: string; s
   );
 }
 
-function MonitoringView({ servers, locale, refreshError, session }: { servers: ServerData[]; locale: "uk" | "en" | "ru"; refreshError: string | null; session: SessionData }) {
+function ServerCommandPanel({ serverId, session, online }: { serverId: string; session: SessionData; online: boolean }) {
+  const [command, setCommand] = useState("");
+  const [commands, setCommands] = useState<ServerCommandData[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+
+  useEffect(() => startPolling<ServerCommandData[]>({
+    intervalMs: 2_000,
+    fetchSnapshot: () => protectedRequest<ServerCommandData[]>(`/api/v1/servers/${serverId}/commands`, session),
+    onSnapshot: setCommands,
+    onError: (error) => setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося завантажити історію команд." }),
+  }), [serverId, session.access_token]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = command.trim().replace(/^\\//, "");
+    if (!value || !online || busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const created = await protectedRequest<ServerCommandData>(
+        `/api/v1/servers/${serverId}/commands`,
+        session,
+        "POST",
+        { command: value },
+      );
+      setCommands((current) => [created, ...current.filter((item) => item.id !== created.id)].slice(0, 50));
+      setCommand("");
+      setNotice({ kind: "success", message: "Команду додано до черги." });
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося відправити команду." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const statusLabels: Record<ServerCommandData["status"], string> = {
+    queued: "У черзі",
+    sent: "Відправлено",
+    running: "Виконується",
+    succeeded: "Виконано",
+    failed: "Помилка",
+    expired: "Час вичерпано",
+  };
+
+  return (
+    <section className="server-command-panel">
+      <div className="section-heading"><h4>Команди сервера</h4><span>Останні 50 команд</span></div>
+      <form className="server-command-form" onSubmit={submit}>
+        <input
+          aria-label="Команда Minecraft"
+          value={command}
+          onChange={(event) => setCommand(event.target.value)}
+          maxLength={256}
+          placeholder="say Привіт гравцям"
+          disabled={!online || busy}
+        />
+        <button className="primary-button" type="submit" disabled={!online || busy || !command.trim()}>
+          {busy ? "Надсилаємо…" : "Виконати"}
+        </button>
+      </form>
+      {!online && <div className="field-hint">Команди доступні, коли Paper-плагін підключений.</div>}
+      <NoticeView notice={notice} />
+      {commands.length > 0 ? (
+        <div className="server-command-list">
+          {commands.slice(0, 8).map((item) => (
+            <div className="server-command-row" key={item.id}>
+              <div><code>{item.command}</code>{item.result_message && <small>{item.result_message}</small>}</div>
+              <span className={`command-state command-${item.status}`}>{statusLabels[item.status]}</span>
+            </div>
+          ))}
+        </div>
+      ) : <div className="field-hint">Історія команд поки порожня.</div>}
+    </section>
+  );
+}
+
+function MonitoringView({ servers, locale, refreshError, session, canExecuteCommands }: { servers: ServerData[]; locale: "uk" | "en" | "ru"; refreshError: string | null; session: SessionData; canExecuteCommands: boolean }) {
   const onlineCount = servers.filter((server) => server.connection_state === "online").length;
   const offlineCount = servers.length - onlineCount;
 
@@ -796,6 +884,7 @@ function MonitoringView({ servers, locale, refreshError, session }: { servers: S
                   </div>
                 </div>
                 <ServerHistoryPanel serverId={server.id} session={session} locale={locale} />
+                {canExecuteCommands && <ServerCommandPanel serverId={server.id} session={session} online={server.connection_state === "online"} />}
                 <div className="monitor-server-footer">
                   <span>Uptime: {status?.uptime_seconds == null ? "Немає даних" : formatUptime(status.uptime_seconds)}</span>
                   <span>Останнє оновлення: {server.last_seen_at ? new Date(server.last_seen_at).toLocaleString(locale) : "Ще не було"}</span>
@@ -1265,7 +1354,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   if (window.location.pathname.replace(/\/$/, "") === "/dashboard/monitoring") {
     return (
       <AuthCard title="Моніторинг серверів" subtitle="Поточні показники підключених Paper-серверів.">
-        <MonitoringView servers={servers} locale={locale} refreshError={serversRefreshError} session={session} />
+        <MonitoringView servers={servers} locale={locale} refreshError={serversRefreshError} session={session} canExecuteCommands={session.permissions.includes("commands.execute")} />
         <a className="secondary-link monitor-back-link" href="/dashboard">Назад до Dashboard</a>
       </AuthCard>
     );
