@@ -851,7 +851,7 @@ fn valid_moderation_request(
     Some((
         request.action.clone(),
         reason.filter(|value| !value.is_empty()).map(str::to_owned),
-        request.expires_at.clone(),
+        request.expires_at,
     ))
 }
 
@@ -893,7 +893,7 @@ async fn create_moderation_action(
 
     match online {
         Ok(Some(true)) => {}
-        Ok(Some(false)) | Ok(None) => return ApiError::not_found().into_response(),
+        Ok(Some(false) | None) => return ApiError::not_found().into_response(),
         Err(error) => {
             tracing::error!(error = %error, server_id = %server_id, "moderation server availability could not be checked");
             return ApiError::service_unavailable().into_response();
@@ -916,7 +916,7 @@ async fn create_moderation_action(
     .bind(request.player_uuid)
     .bind(&action)
     .bind(&reason)
-    .bind(expires_at.clone())
+    .bind(expires_at)
     .fetch_one(&mut *transaction)
     .await;
 
@@ -1897,6 +1897,7 @@ async fn dispatch_pending_commands(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 async fn dispatch_pending_moderation_actions(
     state: &AgentState,
     socket: &mut WebSocket,
@@ -2058,6 +2059,7 @@ async fn save_agent_moderation_ack(
     Ok(true)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn save_agent_moderation_result(
     state: &AgentState,
     server_id: Uuid,
