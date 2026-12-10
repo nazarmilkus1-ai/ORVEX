@@ -1,6 +1,6 @@
 # Player Moderation Architecture
 
-Status: implementation contract for Issue #5  
+Status: implementation in progress for Issue #5  
 Target: Paper 1.21.4, Java 21, Agent Protocol v1
 
 ## Product boundary
@@ -26,7 +26,7 @@ Moderation actions are structured domain operations. They must never be translat
 
 ## API contract
 
-Proposed routes:
+Implemented API routes:
 
 - `POST /api/v1/servers/{server_id}/moderation-actions`
 - `GET /api/v1/servers/{server_id}/moderation-actions?limit=...`
@@ -37,7 +37,8 @@ Create request fields:
 - `action`: `kick`, `ban`, or `unban`.
 - `player_uuid`: canonical Minecraft UUID.
 - `reason`: required for kick and ban, bounded to 256 Unicode scalar values, control characters rejected. Unban reason is optional but recorded when supplied.
-- `expires_at`: optional UTC timestamp for ban only. Omitted means permanent. Must be in the future and within the supported maximum duration. It is invalid for kick and unban.
+- `expires_at`: optional UTC timestamp for ban only. Omitted means permanent. Must be in the future and no more than 3,650 days ahead. It is invalid for kick and unban.
+- Delivery deadline: each action has a separate five-minute `delivery_expires_at`. It is not the ban expiry. Queued actions past this deadline become `expired`; sent/running actions without a result become `unknown`.
 
 The server ID is taken from the route. Actor and account identity are derived from the authenticated session.
 
@@ -49,7 +50,7 @@ A dedicated `moderation_actions` table stores:
 - target Minecraft UUID and action type;
 - reason and optional expiry;
 - status, bounded result code/message;
-- created, dispatched, started, and completed timestamps.
+- created, delivery deadline, dispatched, started, and completed timestamps.
 
 The initial queued action and `player.moderation.requested` audit event are inserted in one transaction. The terminal result and `player.moderation.completed` (or `player.moderation.failed`) audit event are persisted atomically. Audit records are retained independently of live player-presence cleanup.
 
@@ -57,7 +58,7 @@ Every query is scoped by both account and server. The API never accepts an accou
 
 ## Agent Protocol
 
-The API sends a typed `player.moderation.execute` envelope over the authenticated Agent WebSocket. Payload fields include action ID, action type, player UUID, bounded reason, issue timestamp, and optional expiry.
+The API sends a typed `player.moderation.execute` envelope over the authenticated Agent WebSocket. Payload fields include action ID, action type, player UUID, bounded reason, issue timestamp, optional ban expiry, and the delivery deadline.
 
 The plugin returns a receipt acknowledgement separately from the final result. A receipt acknowledgement means only that the plugin accepted the message for processing. It does not mean the action succeeded.
 
@@ -75,7 +76,7 @@ The Paper plugin persists moderation action IDs in its durable local journal bef
 - A transport acknowledgement is not an execution result.
 - If the plugin cannot persist the pre-dispatch journal record, it must not perform the action.
 
-The implementation must preserve the existing command journal guarantees without conflating command IDs and moderation action IDs.
+The implementation preserves the existing command journal guarantees without conflating command IDs and moderation action IDs. The moderation journal is stored separately in `plugins/ORVEX/moderation-journal.json` and is bounded to 500 records.
 
 ## Paper execution
 
@@ -89,9 +90,9 @@ All Bukkit/Paper mutations run on the server main thread.
 
 ## Dashboard behavior
 
-The server moderation panel is visible only with `players.moderate`. Recent history is visible only with `moderation.read`.
+The server moderation form is visible only with `players.moderate`. Recent history is visible only with `moderation.read`. The Dashboard accepts a UUID, action, reason, and optional ban expiry. Kick and ban require explicit browser confirmation.
 
-Before submitting kick or ban, the Dashboard displays the selected server, player UUID and current username (when present), action, reason, and expiry. The user must confirm the action explicitly. The Dashboard shows queued, running, succeeded, failed, expired, and unknown states distinctly.
+Before submitting an action, the Dashboard displays the selected server, player UUID, action, reason, and expiry for explicit confirmation. The Dashboard shows queued, running, succeeded, failed, expired, and unknown states distinctly.
 
 A player leaving the server between selection and execution is handled by the API/plugin result, not assumed to be a successful kick.
 
