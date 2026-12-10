@@ -8,6 +8,7 @@ ORVEX's proprietary license applies only to ORVEX-owned material. It does not re
 ## Scope
 
 - API and Worker use Cargo normal and build dependency edges for each release package. Development-only dependencies are excluded.
+- Cargo dependency graphs reflect the Linux CI runner target. Target-specific dependencies for other operating systems or architectures are not included; generate and review notices separately for every supported release target.
 - Dashboard uses the production dependency graph reported by npm ls --omit=dev --all.
 - Legal files are copied from the exact resolved package source directories in the build environment. Identical texts are deduplicated within each artifact section.
 - Packages without a discoverable legal text are explicitly marked for manual review. Metadata alone does not satisfy a notice requirement.
