@@ -595,26 +595,36 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                         }
                     }
                     case "ban" -> {
-                        profileBans.addBan(profile, reason, expiresAt, "ORVEX");
-                        Player onlineTarget = Bukkit.getPlayer(playerUuid);
-                        if (onlineTarget != null && onlineTarget.isOnline()) {
-                            onlineTarget.kick(Component.text(reason));
+                        var existingBan = profileBans.getBanEntry(profile);
+                        if (existingBan != null && !"ORVEX".equals(existingBan.getSource())) {
+                            resultCode = "player_banned_by_server";
+                            message = "An existing ban managed outside ORVEX was left unchanged.";
+                        } else {
+                            profileBans.addBan(profile, reason, expiresAt, "ORVEX");
+                            Player onlineTarget = Bukkit.getPlayer(playerUuid);
+                            if (onlineTarget != null && onlineTarget.isOnline()) {
+                                onlineTarget.kick(Component.text(reason));
+                            }
+                            success = true;
+                            resultCode = "player_banned";
+                            message = expiresAt == null
+                                    ? "Player was permanently banned."
+                                    : "Player was banned until " + expiresAt + ".";
                         }
-                        success = true;
-                        resultCode = "player_banned";
-                        message = expiresAt == null
-                                ? "Player was permanently banned."
-                                : "Player was banned until " + expiresAt + ".";
                     }
                     case "unban" -> {
-                        if (!profileBans.isBanned(profile)) {
+                        var existingBan = profileBans.getBanEntry(profile);
+                        if (existingBan == null) {
                             resultCode = "player_not_banned";
                             message = "Player does not have an active profile ban.";
+                        } else if (!"ORVEX".equals(existingBan.getSource())) {
+                            resultCode = "player_ban_not_managed_by_orvex";
+                            message = "The existing ban is managed outside ORVEX and was left unchanged.";
                         } else {
-                            profileBans.pardon(profile);
+                            existingBan.remove();
                             success = true;
                             resultCode = "player_unbanned";
-                            message = "Player ban was removed.";
+                            message = "ORVEX-managed player ban was removed.";
                         }
                     }
                     default -> throw new IllegalArgumentException("Unsupported moderation action");
