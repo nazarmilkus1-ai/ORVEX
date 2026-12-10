@@ -24,11 +24,21 @@ The plugin makes outbound HTTPS and WebSocket connections. No inbound server por
 
 ## Protocol v1 messages
 
-- Plugin → API: `hello`, `heartbeat`, `server.status`
-- API → Plugin: `welcome`, `heartbeat.ack`, `server.status.ack`, `command.execute`
+- Plugin → API: `hello`, `heartbeat`, `server.status`, `server.logs`
+- API → Plugin: `welcome`, `heartbeat.ack`, `server.status.ack`, `server.logs.ack`, `command.execute`
 - Plugin → API: `command.ack`, `command.result`
 
 Heartbeat and status snapshots are sent every 15 seconds. The plugin reports online players, max players, JVM memory and process uptime. TPS/MSPT are included in status snapshots. Remote Minecraft commands are dispatched through Bukkit on the server main thread. The plugin captures command-sender feedback and returns it with the result. Output is limited to 8 KiB and 100 lines per command; excess output is truncated before it is stored in the API or the local command journal. This is not a host shell and does not start operating-system processes.
+
+## Live server logs
+
+The plugin attaches a bounded handler to the Bukkit server logger and sends INFO-and-higher records through the authenticated Agent Protocol WebSocket. It does not read `logs/latest.log` or access arbitrary server files.
+
+- Common player-chat line formats and chat logger names are suppressed. IPv4 addresses and common credential-shaped values are masked before transmission.
+- Filtering is best-effort. Third-party plugins can write arbitrary text to the server logger, so server logs should be treated as sensitive.
+- The in-memory queue holds at most 500 records. Batches contain at most 20 entries, and each message is limited to 512 characters.
+- Each record has a stable event UUID. The plugin retains a batch until the API confirms its PostgreSQL commit, then removes acknowledged records. Repeated batches are safe because the API deduplicates event UUIDs per server.
+- The Dashboard displays the latest 100 records and refreshes every two seconds. API retention is seven days and at most 10,000 records per server.
 
 ## Command delivery guarantees
 
