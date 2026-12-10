@@ -51,7 +51,10 @@ pub fn protected_routes() -> Router<AgentState> {
         .route("/api/v1/servers", get(list_servers).post(create_server))
         .route("/api/v1/servers/{server_id}/metrics", get(server_metrics))
         .route("/api/v1/servers/{server_id}/logs", get(list_server_logs))
-        .route("/api/v1/servers/{server_id}/players", get(list_server_players))
+        .route(
+            "/api/v1/servers/{server_id}/players",
+            get(list_server_players),
+        )
         .route(
             "/api/v1/servers/{server_id}/commands",
             get(list_server_commands).post(create_server_command),
@@ -268,9 +271,10 @@ fn valid_player_snapshot(snapshot: &PlayerSnapshot) -> bool {
     snapshot.players.iter().all(|player| {
         !player.username.is_empty()
             && player.username.len() <= 16
-            && player.username.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || byte == b'_'
-            })
+            && player
+                .username
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
             && ids.insert(player.uuid)
     })
 }
@@ -299,7 +303,10 @@ async fn save_agent_players(
         return Ok(false);
     };
 
-    if cursor.last_player_snapshot_at.is_some_and(|last| observed_at <= last) {
+    if cursor
+        .last_player_snapshot_at
+        .is_some_and(|last| observed_at <= last)
+    {
         transaction.commit().await?;
         return Ok(true);
     }
@@ -1798,11 +1805,13 @@ async fn agent_socket(
                         }
                     }
                     "players.snapshot" => {
-                        let snapshot = match serde_json::from_value::<PlayerSnapshot>(envelope.payload) {
-                            Ok(snapshot) if valid_player_snapshot(&snapshot) => snapshot,
-                            _ => break,
-                        };
-                        match save_agent_players(&state, server_id, connection_id, &snapshot).await {
+                        let snapshot =
+                            match serde_json::from_value::<PlayerSnapshot>(envelope.payload) {
+                                Ok(snapshot) if valid_player_snapshot(&snapshot) => snapshot,
+                                _ => break,
+                            };
+                        match save_agent_players(&state, server_id, connection_id, &snapshot).await
+                        {
                             Ok(true) => {}
                             Ok(false) => break,
                             Err(error) => {
@@ -2011,8 +2020,14 @@ mod tests {
             snapshot_id: Uuid::new_v4(),
             observed_at_ms: Utc::now().timestamp_millis(),
             players: vec![
-                PlayerSnapshotEntry { uuid: duplicate_uuid, username: "Steve".to_owned() },
-                PlayerSnapshotEntry { uuid: duplicate_uuid, username: "Alex".to_owned() },
+                PlayerSnapshotEntry {
+                    uuid: duplicate_uuid,
+                    username: "Steve".to_owned(),
+                },
+                PlayerSnapshotEntry {
+                    uuid: duplicate_uuid,
+                    username: "Alex".to_owned(),
+                },
             ],
         };
         assert!(!valid_player_snapshot(&duplicate));
@@ -2030,10 +2045,12 @@ mod tests {
         let oversized = PlayerSnapshot {
             snapshot_id: Uuid::new_v4(),
             observed_at_ms: Utc::now().timestamp_millis(),
-            players: (0..201).map(|index| PlayerSnapshotEntry {
-                uuid: Uuid::new_v4(),
-                username: format!("Player{index}"),
-            }).collect(),
+            players: (0..201)
+                .map(|index| PlayerSnapshotEntry {
+                    uuid: Uuid::new_v4(),
+                    username: format!("Player{index}"),
+                })
+                .collect(),
         };
         assert!(!valid_player_snapshot(&oversized));
     }
@@ -2405,7 +2422,10 @@ mod tests {
             .expect("empty snapshot acknowledgement should be text");
         let empty_player_ack_json: Value =
             serde_json::from_str(&empty_player_ack).expect("empty snapshot ack should be JSON");
-        assert_eq!(empty_player_ack_json["message_type"], "players.snapshot.ack");
+        assert_eq!(
+            empty_player_ack_json["message_type"],
+            "players.snapshot.ack"
+        );
         let player_online = sqlx::query_scalar::<_, bool>(
             "SELECT online FROM server_players
              WHERE server_id = $1 AND player_uuid = $2",
