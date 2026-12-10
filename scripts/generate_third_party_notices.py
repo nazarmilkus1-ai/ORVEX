@@ -5,7 +5,7 @@ import argparse, hashlib, json, re, subprocess
 from pathlib import Path
 from typing import Any
 
-LEGAL_NAME = re.compile(r"^(LICENSE|LICENCE|COPYING|NOTICE|COPYRIGHT|PATENTS|UNLICENSE|AUTHORS|APACHE-2\\.0|MIT|BSD-3-CLAUSE|ISC|UNICODE-3\\.0|CDLA-PERMISSIVE-2\\.0|ZLIB|0BSD|BSL-1\\.0|CC-BY-4\\.0)([._ -].*)?$", re.I)
+LEGAL_NAME = re.compile(r"^(LICENSE|LICENCE|COPYING|NOTICE|COPYRIGHT|PATENTS|UNLICENSE|AUTHORS|APACHE-2[.]0|MIT|BSD-3-CLAUSE|ISC|UNICODE-3[.]0|CDLA-PERMISSIVE-2[.]0|ZLIB|0BSD|BSL-1[.]0|CC-BY-4[.]0)([._ -].*)?$", re.I)
 
 def read_text(path: Path) -> str | None:
     try:
