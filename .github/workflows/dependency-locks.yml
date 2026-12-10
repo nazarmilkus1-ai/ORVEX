@@ -1,0 +1,117 @@
+name: Generate and verify dependency locks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "apps/**/Cargo.toml"
+      - "crates/**/Cargo.toml"
+      - "apps/dashboard/package.json"
+      - "apps/paper-plugin/**"
+      - ".github/workflows/dependency-locks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dependency-locks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate-and-verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: orvex_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d orvex_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/orvex_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Generate Cargo.lock
+        run: cargo generate-lockfile
+
+      - name: Verify Rust workspace with locked dependencies
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/dashboard/package-lock.json
+
+      - name: Generate Dashboard package-lock.json
+        working-directory: apps/dashboard
+        run: npm install --package-lock-only --include=optional --no-audit --no-fund
+
+      - name: Verify Dashboard with clean locked install
+        working-directory: apps/dashboard
+        run: |
+          npm ci --include=optional --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Generate Gradle locks and SHA-256 verification metadata
+        run: >-
+          gradle -p apps/paper-plugin clean build shadowJar
+          --write-locks
+          --write-verification-metadata sha256
+
+      - name: Verify generated lock state
+        run: |
+          test -s Cargo.lock
+          test -s apps/dashboard/package-lock.json
+          test -s apps/paper-plugin/gradle.lockfile
+          test -s apps/paper-plugin/gradle/verification-metadata.xml
+          git status --short
+
+      - name: Commit generated lock state to the pull request branch
+        if: github.event_name == 'pull_request'
+        env:
+          BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock apps/dashboard/package-lock.json apps/paper-plugin/gradle.lockfile apps/paper-plugin/gradle/verification-metadata.xml
+          if git diff --cached --quiet; then
+            echo "Lockfiles are already up to date."
+            exit 0
+          fi
+          git commit -m "build: lock Rust, npm, and Gradle dependencies"
+          git push origin "HEAD:${BRANCH_NAME}"
