@@ -985,7 +985,15 @@ function ServerModerationPanel({ server, session, online, canModerate, canReadHi
       {canModerate && (
         <form className="server-moderation-form" onSubmit={submit}>
           <label>Дія
-            <select value={action} onChange={(event) => setAction(event.target.value as "kick" | "ban" | "unban")} disabled={!online || busy}>
+            <select
+              value={action}
+              onChange={(event) => {
+                const nextAction = event.target.value as "kick" | "ban" | "unban";
+                setAction(nextAction);
+                if (nextAction !== "ban") setExpiresAt("");
+              }}
+              disabled={!online || busy}
+            >
               <option value="kick">Kick, відключити онлайн-гравця</option>
               <option value="ban">Ban, заблокувати за UUID</option>
               <option value="unban">Unban, зняти блокування</option>
