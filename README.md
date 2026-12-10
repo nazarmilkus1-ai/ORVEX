@@ -63,7 +63,7 @@ ORVEX is a management platform, not a Minecraft hosting provider. It does not cu
 ### Current limits
 
 - The initial integration targets **Paper 1.21.4** and **Java 21**.
-- Log capture reads INFO-and-higher records from the Bukkit server logger. It does not read raw log files or grant host filesystem access.
+- Log capture attaches an INFO-and-higher Log4j2 appender to Paper's root logger. It does not read raw log files or grant host filesystem access.
 - Log filtering is best-effort. Third-party plugins can write sensitive data to their own log messages.
 - Command output is limited to 8 KiB / 100 lines. Terminal command history is retained for seven days, up to 500 records per server.
 - Server logs are retained for seven days, up to 10,000 records per server.
