@@ -1,0 +1,151 @@
+# Paper plugin dependency and artifact audit
+
+Audit date: 2026-12-10  
+Source branch: `chore/reproducible-dependency-locks`  
+Paper Plugin CI run: [48619764444](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48619764444)  
+Workflow artifact ID: `16439587891`  
+Artifact archive SHA-256: `39979942bfdf93c964778d376622f6df315192ad8cda94f52ce5ce61dc55fe19`
+
+## 1. Final shaded JAR
+
+Artifact: `orvex-paper-plugin-0.1.0.jar`  
+Size: 797,053 bytes  
+SHA-256: `84b77cf66b093ecb1b7733e5e683a1e4a7db1ba83cc4241cb071849bbaddf3ce`
+
+The final artifact inspection passed:
+
+- `plugin.yml` is present.
+- `dev/orvex/paper/OrvexPlugin.class` is present.
+- Gson and Adventure plain serializer classes are present.
+- `META-INF/ORVEX-THIRD-PARTY-NOTICES.md` is present.
+- No `org/bukkit`, Brigadier, or BungeeCord Chat classes are packaged.
+- No dependency signature metadata (`.SF`, `.RSA`, `.DSA`, `.EC`) remains in the shaded JAR.
+- The plugin JAR contains 591 class files: 333 under `net/kyori`, 250 under `com/google`, 7 under `dev/orvex`, and one Java module descriptor.
+
+The artifact is a shaded plugin JAR. Paper/Bukkit, Brigadier, and BungeeCord Chat are compile-only dependencies and were not found in the distributable.
+
+## 2. Bundled runtime components
+
+The final JAR contains these third-party runtime libraries:
+
+| Component | Version | License |
+|---|---:|---|
+| Gson | 2.11.0 | Apache-2.0 |
+| Error Prone Annotations | 2.27.0 | Apache-2.0 |
+| Adventure API | 4.17.0 | MIT |
+| Adventure Key | 4.17.0 | MIT |
+| Adventure Text Serializer Plain | 4.17.0 | MIT |
+| Examination API | 1.3.0 | MIT |
+| Examination String | 1.3.0 | MIT |
+
+The JAR now contains the full Apache-2.0 and MIT license texts and copyright notices for these bundled components in `META-INF/ORVEX-THIRD-PARTY-NOTICES.md`.
+
+## 3. Resolved dependency graph
+
+CycloneDX SBOM includes the resolved `compileClasspath` and `runtimeClasspath`, with test configurations excluded. It contains 54 component records. Some artifacts appear at different versions in compile and runtime classpaths, so this count is not a count of unique JARs shipped in the final plugin.
+
+License metadata reported by the SBOM:
+
+- Apache-2.0: 31 component records.
+- MIT: 19 component records.
+- EPL-1.0: 1 component record.
+- No license metadata in the resolved POM/module metadata: 3 component records.
+
+### Apache-2.0 components
+
+- `com.google.auto.service:auto-service-annotations:1.1.1`
+- `com.google.code.findbugs:jsr305:3.0.2`
+- `com.google.code.gson:gson:2.11.0`
+- `com.google.errorprone:error_prone_annotations:2.27.0`
+- `com.google.errorprone:error_prone_annotations:2.28.0`
+- `com.google.guava:failureaccess:1.0.2`
+- `com.google.guava:guava:33.3.1-jre`
+- `com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava`
+- `com.google.j2objc:j2objc-annotations:3.0.0`
+- `com.googlecode.json-simple:json-simple:1.1.1`
+- `it.unimi.dsi:fastutil:8.5.15`
+- `javax.inject:javax.inject:1`
+- `org.apache.commons:commons-lang3:3.12.0`
+- `org.apache.logging.log4j:log4j-api:2.24.3`
+- `org.apache.logging.log4j:log4j-core:2.24.3`
+- `org.apache.maven.resolver:maven-resolver-api:1.9.18`
+- `org.apache.maven.resolver:maven-resolver-impl:1.9.18`
+- `org.apache.maven.resolver:maven-resolver-named-locks:1.9.18`
+- `org.apache.maven.resolver:maven-resolver-spi:1.9.18`
+- `org.apache.maven.resolver:maven-resolver-util:1.9.18`
+- `org.apache.maven:maven-artifact:3.9.6`
+- `org.apache.maven:maven-builder-support:3.9.6`
+- `org.apache.maven:maven-model-builder:3.9.6`
+- `org.apache.maven:maven-model:3.9.6`
+- `org.apache.maven:maven-repository-metadata:3.9.6`
+- `org.apache.maven:maven-resolver-provider:3.9.6`
+- `org.codehaus.plexus:plexus-interpolation:1.26`
+- `org.codehaus.plexus:plexus-utils:3.5.1`
+- `org.jetbrains:annotations:26.0.2`
+- `org.jspecify:jspecify:1.0.0`
+- `org.yaml:snakeyaml:2.2`
+
+### MIT components
+
+- `net.kyori:adventure-api:4.17.0`
+- `net.kyori:adventure-api:4.20.0`
+- `net.kyori:adventure-bom:4.17.0`
+- `net.kyori:adventure-bom:4.20.0`
+- `net.kyori:adventure-key:4.17.0`
+- `net.kyori:adventure-key:4.20.0`
+- `net.kyori:adventure-text-logger-slf4j:4.20.0`
+- `net.kyori:adventure-text-minimessage:4.20.0`
+- `net.kyori:adventure-text-serializer-gson:4.20.0`
+- `net.kyori:adventure-text-serializer-json:4.20.0`
+- `net.kyori:adventure-text-serializer-legacy:4.20.0`
+- `net.kyori:adventure-text-serializer-plain:4.17.0`
+- `net.kyori:adventure-text-serializer-plain:4.20.0`
+- `net.kyori:examination-api:1.3.0`
+- `net.kyori:examination-string:1.3.0`
+- `net.kyori:option:1.1.0`
+- `org.checkerframework:checker-qual:3.43.0`
+- `org.joml:joml:1.10.8`
+- `org.slf4j:slf4j-api:2.0.9`
+
+### EPL-1.0 component
+
+- `org.eclipse.sisu:org.eclipse.sisu.inject:0.9.0.M2`
+
+This component is part of the compile dependency graph and was not found in the shaded JAR.
+
+## 4. Components without license metadata
+
+The SBOM reports no license expression for these three compile-time components:
+
+| Component | Upstream review | Packaging status |
+|---|---|---|
+| `com.mojang:brigadier:1.3.10` | Mojang's upstream repository identifies Brigadier as MIT licensed. | Compile-only; no Brigadier classes in JAR. |
+| `net.md-5:bungeecord-chat:1.20-R0.2-deprecated+build.19` | SpigotMC's BungeeCord parent POM identifies the upstream project license as Modified BSD 3-Clause. The exact deprecated Aikar build has no license declaration in the SBOM, so its precise provenance remains a metadata gap. | Compile-only; no BungeeCord Chat classes in JAR. |
+| `io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT` | Paper-archive states Paper inherits GPL-3.0 from upstream projects, with specified contributors' work under MIT. The API POM itself does not provide a machine-readable license declaration. | Compile-only; no Bukkit/Paper API classes in JAR. |
+
+The Paper API licensing position requires legal review before proprietary commercial distribution. The project-level GPL statement and contributor exceptions do not, by themselves, establish the exact license status of every class in the resolved API artifact or settle whether a plugin linking against it has additional obligations. No legal conclusion is made here.
+
+The Paper API also remains a mutable SNAPSHOT dependency. Its exact immutable artifact and SHA-256 must be established before a reproducible release build.
+
+## 5. Sources reviewed
+
+- Gson 2.11.0 license: https://github.com/google/gson/blob/gson-parent-2.11.0/LICENSE
+- Error Prone upstream license and source headers: https://github.com/google/error-prone
+- Adventure license: https://github.com/PaperMC/adventure/blob/main/5/license.txt
+- Examination license: https://github.com/KyoriPowered/examination/blob/main/license.txt
+- Brigadier repository and MIT license: https://github.com/Mojang/brigadier
+- Paper 1.21.4 archive license statement: https://github.com/PaperMC/Paper-archive/blob/ver/1.21.4/LICENSE.md
+- Paper GPL license text: https://github.com/PaperMC/Paper-archive/blob/ver/1.21.4/licenses/GPL.md
+- BungeeCord parent POM and Modified BSD 3-Clause license: https://github.com/SpigotMC/BungeeCord/blob/master/pom.xml and https://github.com/SpigotMC/BungeeCord/blob/master/LICENSE
+
+## 6. Result and remaining release gates
+
+The final shaded JAR passed structural inspection and now carries the license notices for the runtime libraries that it actually bundles. The SBOM provides the complete resolved compile/runtime inventory.
+
+This is a technical packaging and dependency audit, not a legal clearance. Before a commercial release:
+1. Replace the Paper API SNAPSHOT with an immutable, verifiable artifact.
+2. Obtain a legal review of the Paper API licensing and the proprietary plugin distribution model.
+3. Confirm the exact provenance/license declaration for the deprecated Aikar BungeeCord Chat artifact, or replace it with a current artifact whose metadata is complete.
+4. Regenerate and inspect the SBOM and JAR for the exact release commit.
+
+PR #7 remains Draft and unmerged. No changes were made to `main`; no production deployment was performed.
