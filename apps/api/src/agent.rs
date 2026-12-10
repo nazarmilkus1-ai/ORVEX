@@ -269,6 +269,7 @@ struct PendingModerationAction {
     action: String,
     reason: Option<String>,
     expires_at: Option<DateTime<Utc>>,
+    delivery_expires_at: DateTime<Utc>,
 }
 
 async fn list_server_players(
@@ -1966,7 +1967,7 @@ async fn dispatch_pending_moderation_actions(
     }
 
     let actions = sqlx::query_as::<_, PendingModerationAction>(
-        "SELECT id, player_uuid, action, reason, expires_at
+        "SELECT id, player_uuid, action, reason, expires_at, delivery_expires_at
          FROM moderation_actions
          WHERE server_id = $1 AND status IN ('queued', 'sent', 'running')
            AND delivery_expires_at > NOW()
@@ -2014,7 +2015,8 @@ async fn dispatch_pending_moderation_actions(
                 "player_uuid": action.player_uuid,
                 "reason": action.reason,
                 "issued_at": Utc::now(),
-                "expires_at": action.expires_at
+                "expires_at": action.expires_at,
+                "delivery_expires_at": action.delivery_expires_at
             }),
         )
         .await?;
