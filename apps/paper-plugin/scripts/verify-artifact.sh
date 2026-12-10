@@ -55,7 +55,7 @@ fi
   echo
   echo "Required entries: OK"
   echo "- plugin.yml"
-echo "- META-INF/ORVEX-THIRD-PARTY-NOTICES.md"
+  echo "- META-INF/ORVEX-THIRD-PARTY-NOTICES.md"
   echo "- dev/orvex/paper/OrvexPlugin.class"
   echo "- com/google/gson/Gson.class"
   echo "- net/kyori/adventure/text/serializer/plain/PlainTextComponentSerializer.class"
@@ -64,8 +64,7 @@ echo "- META-INF/ORVEX-THIRD-PARTY-NOTICES.md"
   echo "Dependency signature metadata check: OK"
   echo
   echo "Bundled license/notice files:"
-  if ! 
-grep -Ei '(^|/)(LICENSE|NOTICE)([-_.][^/]*)?$|ORVEX-THIRD-PARTY-NOTICES' "${entries_file}"; then
+  if ! grep -Ei '(^|/)(LICENSE|NOTICE)([-_.][^/]*)?$|ORVEX-THIRD-PARTY-NOTICES' "${entries_file}"; then
     echo "NONE FOUND"
   fi
   echo
