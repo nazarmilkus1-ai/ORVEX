@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Paper plugin
+    name: Build, inventory, and inspect Paper plugin
     runs-on: ubuntu-latest
     steps:
       - name: Download source archive
@@ -36,4 +36,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
-      - run: gradle -p apps/paper-plugin clean build
+      - name: Build plugin and generate CycloneDX SBOM
+        run: gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom
+      - name: Inspect final shaded JAR
+        run: bash apps/paper-plugin/scripts/verify-artifact.sh
+      - name: Upload plugin, SBOM, and inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: orvex-paper-plugin-audit-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            apps/paper-plugin/build/libs/orvex-paper-plugin-*.jar
+            apps/paper-plugin/build/reports/cyclonedx/bom.json
+            apps/paper-plugin/build/reports/cyclonedx-direct/bom.json
+            apps/paper-plugin/build/reports/paper-artifact-inspection.txt
