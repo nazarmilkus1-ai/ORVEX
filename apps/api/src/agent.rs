@@ -313,7 +313,8 @@ fn valid_server_log_batch(batch: &ServerLogBatch) -> bool {
     !batch.entries.is_empty()
         && batch.entries.len() <= 20
         && batch.entries.iter().all(|entry| {
-            let Some(occurred_at) = DateTime::<Utc>::from_timestamp_millis(entry.occurred_at_ms) else {
+            let Some(occurred_at) = DateTime::<Utc>::from_timestamp_millis(entry.occurred_at_ms)
+            else {
                 return false;
             };
             let age = Utc::now() - occurred_at;
@@ -1590,7 +1591,8 @@ async fn agent_socket(
                         }
                     }
                     "server.logs" => {
-                        let batch = match serde_json::from_value::<ServerLogBatch>(envelope.payload) {
+                        let batch = match serde_json::from_value::<ServerLogBatch>(envelope.payload)
+                        {
                             Ok(batch) if valid_server_log_batch(&batch) => batch,
                             _ => break,
                         };
