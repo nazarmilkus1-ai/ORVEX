@@ -91,7 +91,7 @@ jobs:
       # cannot establish a stable checksum for that dependency. See the dependency audit.
       - name: Generate Gradle locks and SHA-256 verification metadata
         run: >-
-          gradle -p apps/paper-plugin clean build shadowJar
+          gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom
           --write-locks
           --write-verification-metadata sha256
 
@@ -101,6 +101,9 @@ jobs:
           test -s apps/dashboard/package-lock.json
           test -s apps/paper-plugin/gradle.lockfile
           test -s apps/paper-plugin/gradle/verification-metadata.xml
+          test -s apps/paper-plugin/build/reports/cyclonedx/bom.json
+          test -s apps/paper-plugin/build/reports/cyclonedx-direct/bom.json
+          bash apps/paper-plugin/scripts/verify-artifact.sh
           git status --short
 
       - name: Commit generated lock state to the pull request branch
