@@ -2794,6 +2794,101 @@ mod tests {
         assert!(!valid_server_log_batch(&control_character));
     }
 
+    #[test]
+    fn moderation_requests_validate_action_reason_and_expiry() {
+        let kick = CreateModerationActionRequest {
+            action: "kick".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Rule violation".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&kick).is_some());
+
+        let permanent_ban = CreateModerationActionRequest {
+            action: "ban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Repeated abuse".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&permanent_ban).is_some());
+
+        let temporary_ban = CreateModerationActionRequest {
+            expires_at: Some(Utc::now() + chrono::Duration::days(7)),
+            ..permanent_ban
+        };
+        assert!(valid_moderation_request(&temporary_ban).is_some());
+
+        let unban = CreateModerationActionRequest {
+            action: "unban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: None,
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&unban).is_some());
+
+        let missing_reason = CreateModerationActionRequest {
+            reason: None,
+            ..kick
+        };
+        assert!(valid_moderation_request(&missing_reason).is_none());
+
+        let empty_reason = CreateModerationActionRequest {
+            action: "ban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("  ".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&empty_reason).is_none());
+
+        let control_reason = CreateModerationActionRequest {
+            action: "kick".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("bad\nreason".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&control_reason).is_none());
+
+        let long_reason = CreateModerationActionRequest {
+            action: "kick".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("x".repeat(257)),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&long_reason).is_none());
+
+        let invalid_expiry_action = CreateModerationActionRequest {
+            action: "kick".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Rule violation".to_owned()),
+            expires_at: Some(Utc::now() + chrono::Duration::days(1)),
+        };
+        assert!(valid_moderation_request(&invalid_expiry_action).is_none());
+
+        let expired_ban = CreateModerationActionRequest {
+            action: "ban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Rule violation".to_owned()),
+            expires_at: Some(Utc::now() - chrono::Duration::seconds(1)),
+        };
+        assert!(valid_moderation_request(&expired_ban).is_none());
+
+        let excessive_ban = CreateModerationActionRequest {
+            action: "ban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Rule violation".to_owned()),
+            expires_at: Some(Utc::now() + chrono::Duration::days(3651)),
+        };
+        assert!(valid_moderation_request(&excessive_ban).is_none());
+
+        let unsupported_action = CreateModerationActionRequest {
+            action: "mute".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Rule violation".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&unsupported_action).is_none());
+    }
+
     #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
     async fn pairing_websocket_handshake_heartbeat_status_and_revocation(pool: PgPool) {
         use futures_util::{SinkExt, StreamExt};
