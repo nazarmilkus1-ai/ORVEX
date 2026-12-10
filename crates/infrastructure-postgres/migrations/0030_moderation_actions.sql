@@ -31,9 +31,6 @@ CREATE TABLE moderation_actions (
     CONSTRAINT moderation_actions_server_account_fk
         FOREIGN KEY (account_id, server_id)
         REFERENCES servers(account_id, id) ON DELETE CASCADE,
-    CONSTRAINT moderation_actions_actor_account_fk
-        FOREIGN KEY (account_id, actor_user_id)
-        REFERENCES account_memberships(account_id, user_id) ON DELETE RESTRICT,
     CONSTRAINT moderation_actions_action_check
         CHECK (action IN ('kick', 'ban', 'unban')),
     CONSTRAINT moderation_actions_status_check
