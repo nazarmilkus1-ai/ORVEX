@@ -6,6 +6,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.bukkit.Bukkit;
 import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -49,10 +54,11 @@ import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
 import java.util.regex.Pattern;
 
-public final class OrvexPlugin extends JavaPlugin {
+public final class OrvexPlugin extends JavaPlugin implements Listener {
     private static final int PROTOCOL_VERSION = 1;
     private static final int MAX_LOG_QUEUE = 500;
     private static final int MAX_LOG_BATCH = 20;
+    private static final int MAX_PLAYER_SNAPSHOT_SIZE = 200;
     private static final Pattern CHAT_LINE = Pattern.compile("^(?:\\[[^\\]]+\\]\\s*)?(?:<[^>]{1,16}>|[A-Za-z0-9_]{1,16}:)\\s.*$");
     private static final Pattern IPV4 = Pattern.compile("(?<![\\w])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\w])");
     private static final Pattern SECRET = Pattern.compile("(?i)(token|password|secret|credential|authorization|api[_-]?key)(\\s*[:=]\\s*)([^\\s,;]+)");
@@ -66,6 +72,7 @@ public final class OrvexPlugin extends JavaPlugin {
     private Appender serverLogAppender;
     private LoggerContext serverLogContext;
     private BukkitTask logTask;
+    private BukkitTask playerSnapshotTask;
     private JsonObject pendingLogBatch;
     private List<String> pendingLogEventIds = List.of();
     private long lastLogBatchSentAt;
@@ -84,6 +91,7 @@ public final class OrvexPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        getServer().getPluginManager().registerEvents(this, this);
         apiBase = getConfig().getString("api-url", "").trim().replaceAll("/+$", "");
         serverId = getConfig().getString("server-id", "").trim();
         credential = getConfig().getString("credential", "").trim();
@@ -223,6 +231,7 @@ public final class OrvexPlugin extends JavaPlugin {
         capabilities.add("server.status");
         capabilities.add("commands.execute");
         capabilities.add("server.logs");
+        capabilities.add("players.snapshot");
         payload.add("capabilities", capabilities);
         sendEnvelope(webSocket, "hello", payload);
     }
@@ -254,6 +263,7 @@ public final class OrvexPlugin extends JavaPlugin {
                     20L,
                     20L
             );
+            sendPlayerSnapshot();
         });
     }
 
@@ -266,6 +276,10 @@ public final class OrvexPlugin extends JavaPlugin {
         if (logTask != null) {
             logTask.cancel();
             logTask = null;
+        }
+        if (playerSnapshotTask != null) {
+            playerSnapshotTask.cancel();
+            playerSnapshotTask = null;
         }
     }
 
@@ -303,6 +317,15 @@ public final class OrvexPlugin extends JavaPlugin {
                 return;
             }
 
+            if ("players.snapshot.ack".equals(messageType)) {
+                if (!welcomeReceived || !payload.has("snapshot_id")) {
+                    rejectProtocolMessage(webSocket, "invalid player snapshot acknowledgement");
+                    return;
+                }
+                UUID.fromString(payload.get("snapshot_id").getAsString());
+                return;
+            }
+
             if ("server.logs.ack".equals(messageType)) {
                 if (!welcomeReceived || !payload.has("batch_id")) {
                     rejectProtocolMessage(webSocket, "invalid server logs acknowledgement");
@@ -332,7 +355,8 @@ public final class OrvexPlugin extends JavaPlugin {
             }
 
             if (!welcomeReceived || !("heartbeat.ack".equals(messageType)
-                    || "server.status.ack".equals(messageType))) {
+                    || "server.status.ack".equals(messageType)
+                    || "players.snapshot.ack".equals(messageType))) {
                 rejectProtocolMessage(webSocket, "unexpected server message");
             }
         } catch (RuntimeException exception) {
@@ -760,6 +784,56 @@ public final class OrvexPlugin extends JavaPlugin {
             String message
     ) { }
 
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        schedulePlayerSnapshot();
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        schedulePlayerSnapshot();
+    }
+
+    private void schedulePlayerSnapshot() {
+        if (stopping || !welcomeReceived) {
+            return;
+        }
+        if (playerSnapshotTask != null) {
+            return;
+        }
+        playerSnapshotTask = getServer().getScheduler().runTaskLater(this, () -> {
+            playerSnapshotTask = null;
+            sendPlayerSnapshot();
+        }, 1L);
+    }
+
+    private void sendPlayerSnapshot() {
+        WebSocket current = socket;
+        if (current == null || stopping || !welcomeReceived) {
+            return;
+        }
+
+        var onlinePlayers = Bukkit.getOnlinePlayers();
+        if (onlinePlayers.size() > MAX_PLAYER_SNAPSHOT_SIZE) {
+            getLogger().warning("Player snapshot skipped because the online player count exceeds the protocol limit.");
+            return;
+        }
+
+        JsonArray players = new JsonArray();
+        for (Player player : onlinePlayers) {
+            JsonObject item = new JsonObject();
+            item.addProperty("uuid", player.getUniqueId().toString());
+            item.addProperty("username", player.getName());
+            players.add(item);
+        }
+
+        JsonObject snapshot = new JsonObject();
+        snapshot.addProperty("snapshot_id", UUID.randomUUID().toString());
+        snapshot.addProperty("observed_at_ms", System.currentTimeMillis());
+        snapshot.add("players", players);
+        sendEnvelope(current, "players.snapshot", snapshot);
+    }
+
     private void sendHeartbeatAndStatus() {
         WebSocket current = socket;
         if (current == null || stopping || !welcomeReceived) {
@@ -785,6 +859,7 @@ public final class OrvexPlugin extends JavaPlugin {
         status.addProperty("uptime_seconds",
                 java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime() / 1000L);
         sendEnvelope(current, "server.status", status);
+        sendPlayerSnapshot();
     }
 
     private void sendEnvelope(WebSocket webSocket, String type, JsonObject payload) {

@@ -280,3 +280,12 @@ This is an automated PostgreSQL-backed API integration test. The Container Build
 - The endpoint requires `servers.read`, returns averages and sample counts, and responds with not found for servers outside the active account.
 - The dashboard refreshes historical data every 60 seconds. Current status continues to refresh every 10 seconds.
 - The staging smoke test verifies that a real Paper plugin status update appears in the historical metrics endpoint.
+
+
+## Live player directory
+
+- `GET /api/v1/servers/{server_id}/players`: returns the current online players for a server. Requires the `players.read` permission. The account scope comes from the authenticated session, never from a client-supplied account ID.
+- Agent Protocol v1 accepts `players.snapshot` after the authenticated hello/welcome handshake. A snapshot includes a unique `snapshot_id`, `observed_at_ms`, and up to 200 players containing only a Minecraft UUID and username.
+- The API validates usernames, rejects duplicate UUIDs and stale timestamps, and serializes writes against the active server connection. Acknowledgements are sent only after the transaction commits. Repeated or stale snapshots are acknowledged without overwriting newer presence.
+- Players omitted from a newer complete snapshot are marked offline. Connection replacement, heartbeat timeout, disconnect, and credential revocation also mark the corresponding players offline.
+- Presence records for offline players are pruned after 30 days. The feature does not store IP addresses, chat, inventory, or location.

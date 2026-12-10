@@ -457,3 +457,18 @@ button, input { font: inherit; }
   .server-log-row code { grid-column: 3; }
   .server-log-message { grid-column: 1 / -1; }
 }
+
+
+.server-players-panel { display: grid; gap: 10px; margin-top: 16px; padding: 15px; border: 1px solid var(--line); border-radius: 12px; background: rgba(3, 12, 8, 0.22); }
+.server-players-panel h4 { margin: 0; color: #dcebe2; font-size: 12px; }
+.server-players-panel .section-heading span { color: var(--muted); font-size: 10px; }
+.server-player-list { display: grid; max-height: 320px; overflow: auto; }
+.server-player-row { display: grid; grid-template-columns: minmax(100px, 0.7fr) minmax(180px, 1.6fr) 70px; align-items: center; gap: 10px; padding: 8px; border-bottom: 1px solid rgba(181, 220, 201, 0.08); font: 10px/1.5 "DM Mono", monospace; }
+.server-player-header { color: var(--muted); font-size: 9px; text-transform: uppercase; }
+.server-player-row strong { color: #dcebe2; font: 600 11px/1.4 "Plus Jakarta Sans", sans-serif; }
+.server-player-row code { color: #9eb8a8; overflow-wrap: anywhere; }
+.player-online-state { color: #a8d7bc; font-weight: 700; }
+@media (max-width: 640px) {
+  .server-player-row { grid-template-columns: minmax(90px, 1fr) minmax(0, 1.5fr); }
+  .server-player-row > :last-child { grid-column: 1 / -1; }
+}
