@@ -107,6 +107,7 @@ jobs:
           test -s apps/paper-plugin/gradle.lockfile
           test -s apps/paper-plugin/gradle/verification-metadata.xml
           test -s docs/legal/THIRD_PARTY_NOTICES.md
+          if grep -q 'TEMPORARY PLACEHOLDER' docs/legal/THIRD_PARTY_NOTICES.md; then echo 'Third-party notices were not generated.'; exit 1; fi
           python - <<'PY'
           import xml.etree.ElementTree as ET
           path = "apps/paper-plugin/gradle/verification-metadata.xml"
