@@ -102,7 +102,7 @@ A player leaving the server between selection and execution is handled by the AP
 - Agent: active-connection fencing, receipt vs result semantics, redelivery, duplicate IDs, stale messages, and reconnect behavior.
 - Paper: online kick, offline kick failure, permanent ban, temporary ban, unban, main-thread execution, and duplicate action handling.
 - Dashboard: role-based visibility, explicit confirmation, reason validation, and every action state.
-- Full Rust, Dashboard, Paper Plugin, and staging Container Build checks must pass before the feature is considered complete.
+- Full Rust, Dashboard, Paper Plugin, and staging Container Build checks must pass before the feature is considered complete. The staging smoke test must exercise the real Paper plugin, including moderation operations.
 
 ## Current validation
 
