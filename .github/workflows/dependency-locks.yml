@@ -135,4 +135,4 @@ jobs:
             exit 0
           fi
           git commit -m "build: generate third-party distribution notices"
-          git push origin "HEAD:\${BRANCH_NAME}"
+          git push origin "HEAD:${BRANCH_NAME}"
