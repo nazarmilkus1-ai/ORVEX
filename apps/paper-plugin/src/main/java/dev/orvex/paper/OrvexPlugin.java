@@ -42,7 +42,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Level as Log4jLevel;
 import org.apache.logging.log4j.core.Appender;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.LoggerContext;
@@ -640,12 +639,12 @@ public final class OrvexPlugin extends JavaPlugin {
                     return;
                 }
                 org.apache.logging.log4j.Level eventLevel = event.getLevel();
-                if (eventLevel == null || eventLevel.intLevel() > Log4jLevel.INFO.intLevel()) {
+                if (eventLevel == null || eventLevel.intLevel() > org.apache.logging.log4j.Level.INFO.intLevel()) {
                     return;
                 }
-                String level = eventLevel.intLevel() <= Log4jLevel.ERROR.intLevel()
+                String level = eventLevel.intLevel() <= org.apache.logging.log4j.Level.ERROR.intLevel()
                         ? "ERROR"
-                        : eventLevel.intLevel() <= Log4jLevel.WARN.intLevel()
+                        : eventLevel.intLevel() <= org.apache.logging.log4j.Level.WARN.intLevel()
                             ? "WARN"
                             : "INFO";
                 captureServerLog(
@@ -659,7 +658,7 @@ public final class OrvexPlugin extends JavaPlugin {
         serverLogAppender.start();
         var configuration = serverLogContext.getConfiguration();
         configuration.addAppender(serverLogAppender);
-        configuration.getRootLogger().addAppender(serverLogAppender, Log4jLevel.INFO, null);
+        configuration.getRootLogger().addAppender(serverLogAppender, org.apache.logging.log4j.Level.INFO, null);
         serverLogContext.updateLoggers();
     }
 
