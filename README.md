@@ -260,4 +260,8 @@ Before submitting a change:
 
 ## License
 
-No license has been selected yet. ORVEX is intended to become open source, but until a license is added, do not assume the code is available for unrestricted reuse, modification, or redistribution.
+ORVEX is distributed under the **ORVEX Proprietary License**. All rights are reserved by the Copyright Holder, except for the limited permission to run unmodified object-code components described in [LICENSE](LICENSE).
+
+Viewing this public repository does not grant permission to copy, modify, redistribute, or create derivative works from the source code. Third-party components remain subject to their respective licenses.
+
+The license file currently contains placeholders for the legal Copyright Holder and contact email. Those details must be completed before relying on this text for distribution or enforcement.
