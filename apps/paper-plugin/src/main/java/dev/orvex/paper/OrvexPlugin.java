@@ -26,7 +26,9 @@ import java.nio.file.StandardOpenOption;
 import java.nio.channels.FileChannel;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,14 +41,32 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.SimpleFormatter;
+import java.util.regex.Pattern;
 
 public final class OrvexPlugin extends JavaPlugin {
     private static final int PROTOCOL_VERSION = 1;
+    private static final int MAX_LOG_QUEUE = 500;
+    private static final int MAX_LOG_BATCH = 20;
+    private static final Pattern CHAT_LINE = Pattern.compile("^(?:\\[[^\\]]+\\]\\s*)?(?:<[^>]{1,16}>|[A-Za-z0-9_]{1,16}:)\\s.*$");
+    private static final Pattern IPV4 = Pattern.compile("(?<![\\w])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\w])");
+    private static final Pattern SECRET = Pattern.compile("(?i)(token|password|secret|credential|authorization|api[_-]?key)(\\s*[:=]\\s*)([^\\s,;]+)");
 
     private final Gson gson = new Gson();
     private final AtomicBoolean connecting = new AtomicBoolean(false);
     private final Map<String, CommandRecord> commandJournal = new LinkedHashMap<>();
+    private final ArrayDeque<ServerLogEntry> logQueue = new ArrayDeque<>();
+    private final Object logQueueLock = new Object();
+    private final SimpleFormatter logFormatter = new SimpleFormatter();
     private Path commandJournalPath;
+    private Handler serverLogHandler;
+    private BukkitTask logTask;
+    private JsonObject pendingLogBatch;
+    private List<String> pendingLogEventIds = List.of();
+    private long lastLogBatchSentAt;
 
     private HttpClient httpClient;
     private String apiBase;
@@ -67,6 +87,7 @@ public final class OrvexPlugin extends JavaPlugin {
         credential = getConfig().getString("credential", "").trim();
         String pairingToken = getConfig().getString("pairing-token", "").trim();
         restrictConfigFile();
+        installLogCapture();
         commandJournalPath = getDataFolder().toPath().resolve("command-journal.json");
         if (!loadCommandJournal()) {
             getLogger().severe("Command journal could not be loaded safely. Remote command execution is disabled.");
@@ -199,6 +220,7 @@ public final class OrvexPlugin extends JavaPlugin {
         capabilities.add("heartbeat");
         capabilities.add("server.status");
         capabilities.add("commands.execute");
+        capabilities.add("server.logs");
         payload.add("capabilities", capabilities);
         sendEnvelope(webSocket, "hello", payload);
     }
@@ -221,6 +243,15 @@ public final class OrvexPlugin extends JavaPlugin {
                     intervalTicks,
                     intervalTicks
             );
+            if (logTask != null) {
+                logTask.cancel();
+            }
+            logTask = getServer().getScheduler().runTaskTimerAsynchronously(
+                    this,
+                    this::sendPendingLogs,
+                    20L,
+                    20L
+            );
         });
     }
 
@@ -229,6 +260,10 @@ public final class OrvexPlugin extends JavaPlugin {
         if (heartbeatTask != null) {
             heartbeatTask.cancel();
             heartbeatTask = null;
+        }
+        if (logTask != null) {
+            logTask.cancel();
+            logTask = null;
         }
     }
 
@@ -263,6 +298,27 @@ public final class OrvexPlugin extends JavaPlugin {
                 reconnectAttempts = 0;
                 getLogger().info("ORVEX protocol handshake completed.");
                 startHeartbeat(interval);
+                return;
+            }
+
+            if ("server.logs.ack".equals(messageType)) {
+                if (!welcomeReceived || !payload.has("batch_id")) {
+                    rejectProtocolMessage(webSocket, "invalid server logs acknowledgement");
+                    return;
+                }
+                String batchId = payload.get("batch_id").getAsString();
+                synchronized (logQueueLock) {
+                    if (pendingLogBatch == null
+                            || !pendingLogBatch.get("batch_id").getAsString().equals(batchId)) {
+                        rejectProtocolMessage(webSocket, "unexpected server logs acknowledgement");
+                        return;
+                    }
+                    Set<String> acknowledged = new HashSet<>(pendingLogEventIds);
+                    logQueue.removeIf(entry -> acknowledged.contains(entry.eventId()));
+                    pendingLogBatch = null;
+                    pendingLogEventIds = List.of();
+                    lastLogBatchSentAt = 0L;
+                }
                 return;
             }
 
@@ -573,6 +629,135 @@ public final class OrvexPlugin extends JavaPlugin {
         webSocket.sendClose(1002, reason);
     }
 
+    private void installLogCapture() {
+        serverLogHandler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                captureServerLog(record);
+            }
+
+            @Override
+            public void flush() { }
+
+            @Override
+            public void close() { }
+        };
+        Bukkit.getLogger().addHandler(serverLogHandler);
+    }
+
+    private void captureServerLog(LogRecord record) {
+        if (record == null || record.getLevel().intValue() < Level.INFO.intValue()) {
+            return;
+        }
+        String logger = record.getLoggerName() == null ? "MinecraftServer" : record.getLoggerName();
+        String normalizedLogger = logger.toLowerCase(java.util.Locale.ROOT);
+        if (normalizedLogger.contains("chat") || normalizedLogger.startsWith("dev.orvex.paper")) {
+            return;
+        }
+
+        String message;
+        try {
+            message = logFormatter.formatMessage(record);
+        } catch (RuntimeException exception) {
+            return;
+        }
+        if (message == null || message.isBlank() || CHAT_LINE.matcher(message).matches()
+                || message.contains("[Not Secure]")) {
+            return;
+        }
+
+        message = SECRET.matcher(message).replaceAll("$1$2[REDACTED]");
+        message = IPV4.matcher(message).replaceAll("[IP REDACTED]");
+        message = sanitizeLogText(message, 512);
+        logger = sanitizeLogText(logger, 128);
+        if (message.isBlank() || logger.isBlank()) {
+            return;
+        }
+
+        String level = record.getLevel().intValue() >= Level.SEVERE.intValue()
+                ? "ERROR"
+                : record.getLevel().intValue() >= Level.WARNING.intValue()
+                    ? "WARN"
+                    : record.getLevel().intValue() >= Level.INFO.intValue()
+                        ? "INFO"
+                        : "DEBUG";
+        ServerLogEntry entry = new ServerLogEntry(
+                UUID.randomUUID().toString(),
+                record.getMillis(),
+                level,
+                logger,
+                message
+        );
+        synchronized (logQueueLock) {
+            while (logQueue.size() >= MAX_LOG_QUEUE) {
+                logQueue.removeFirst();
+            }
+            logQueue.addLast(entry);
+        }
+    }
+
+    private static String sanitizeLogText(String value, int maxLength) {
+        StringBuilder sanitized = new StringBuilder(Math.min(value.length(), maxLength));
+        for (int index = 0; index < value.length() && sanitized.length() < maxLength; index++) {
+            char character = value.charAt(index);
+            if (!Character.isISOControl(character) || character == '\\n' || character == '\\r' || character == '\\t') {
+                sanitized.append(character);
+            }
+        }
+        return sanitized.toString();
+    }
+
+    private void sendPendingLogs() {
+        WebSocket current = socket;
+        if (current == null || stopping || !welcomeReceived) {
+            return;
+        }
+
+        JsonObject batch;
+        synchronized (logQueueLock) {
+            long now = System.currentTimeMillis();
+            if (pendingLogBatch == null) {
+                if (logQueue.isEmpty()) {
+                    return;
+                }
+                String batchId = UUID.randomUUID().toString();
+                JsonArray entries = new JsonArray();
+                List<String> eventIds = new ArrayList<>();
+                int count = 0;
+                for (ServerLogEntry entry : logQueue) {
+                    if (count++ >= MAX_LOG_BATCH) {
+                        break;
+                    }
+                    JsonObject item = new JsonObject();
+                    item.addProperty("event_id", entry.eventId());
+                    item.addProperty("occurred_at_ms", entry.occurredAtMillis());
+                    item.addProperty("level", entry.level());
+                    item.addProperty("logger", entry.logger());
+                    item.addProperty("message", entry.message());
+                    entries.add(item);
+                    eventIds.add(entry.eventId());
+                }
+                pendingLogBatch = new JsonObject();
+                pendingLogBatch.addProperty("batch_id", batchId);
+                pendingLogBatch.add("entries", entries);
+                pendingLogEventIds = List.copyOf(eventIds);
+            } else if (now - lastLogBatchSentAt < 5_000L) {
+                return;
+            }
+            batch = pendingLogBatch.deepCopy();
+            lastLogBatchSentAt = now;
+        }
+        sendEnvelope(current, "server.logs", batch);
+    }
+
+    private record ServerLogEntry(
+            String eventId,
+            long occurredAtMillis,
+            String level,
+            String logger,
+            String message
+    ) { }
+
     private void sendHeartbeatAndStatus() {
         WebSocket current = socket;
         if (current == null || stopping || !welcomeReceived) {
@@ -651,6 +836,10 @@ public final class OrvexPlugin extends JavaPlugin {
         socket = null;
         if (current != null) {
             current.sendClose(WebSocket.NORMAL_CLOSURE, "plugin disabled");
+        }
+        if (serverLogHandler != null) {
+            Bukkit.getLogger().removeHandler(serverLogHandler);
+            serverLogHandler = null;
         }
     }
 
