@@ -122,7 +122,7 @@ jobs:
         with:
           gradle-version: "8.10.2"
       - name: Build ORVEX Paper plugin
-        run: gradle -p apps/paper-plugin clean build
+        run: gradle -p apps/paper-plugin clean build shadowJar
       - name: Download Paper 1.21.4 server
         run: |
           builds="$(curl --fail --silent --show-error \
@@ -179,6 +179,7 @@ jobs:
         env:
           ORVEX_PAPER_JAR: ${{ runner.temp }}/paper-1.21.4.jar
           ORVEX_PLUGIN_JAR: ${{ github.workspace }}/apps/paper-plugin/build/libs/orvex-paper-plugin-0.1.0.jar
+          ORVEX_SMOKE_ORIGIN: https://staging.invalid
         run: bash smoke-test.sh
       - name: Stop staging stack
         if: always()
