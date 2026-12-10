@@ -45,7 +45,7 @@ def cargo_inventory(path: Path) -> tuple[list[tuple[str, str, str]], int]:
             workspace_count += 1
             continue
         license_text = package.get("license") or (
-            f"LICENSE FILE: {package['license_file']}" if package.get("license_file") else None
+            f"LICENSE FILE: {Path(package['license_file']).name}" if package.get("license_file") else None
         )
         rows.append((
             package.get("name", "unknown"),
