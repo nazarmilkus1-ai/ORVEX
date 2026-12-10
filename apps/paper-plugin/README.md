@@ -51,6 +51,6 @@ The plugin attaches a bounded handler to the Bukkit server logger and sends INFO
 
 These rules provide at-most-once dispatch per command ID across reconnects and plugin restarts. They intentionally prefer an explicit unknown result over automatically repeating a command whose outcome cannot be established.
 
-The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. The plugin loads Gson through Paper plugin libraries and attempts to restrict the config file to owner read/write on POSIX filesystems. Keep the entire server directory private and back it up securely.
+The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. Gson and the Adventure plain-text serializer are bundled into the plugin JAR, so Paper does not need to download these runtime libraries during startup. The plugin attempts to restrict the config file to owner read/write on POSIX filesystems. Keep the entire server directory private and back it up securely.
 
 If the credential is revoked from the Dashboard, the current connection is closed by the API and the plugin must be paired again with a new token.
