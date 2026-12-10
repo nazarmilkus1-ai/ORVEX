@@ -2613,9 +2613,14 @@ mod tests {
             }],
         };
         assert!(
-            !save_agent_players(&state, server_id, first_connection_id, &stale_connection_snapshot)
-                .await
-                .expect("replaced connection player snapshot should be fenced")
+            !save_agent_players(
+                &state,
+                server_id,
+                first_connection_id,
+                &stale_connection_snapshot
+            )
+            .await
+            .expect("replaced connection player snapshot should be fenced")
         );
         assert!(
             save_agent_players(&state, server_id, second_connection_id, &reconnect_snapshot)
