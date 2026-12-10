@@ -61,6 +61,7 @@ import java.util.regex.Pattern;
 
 public final class OrvexPlugin extends JavaPlugin implements Listener {
     private static final int PROTOCOL_VERSION = 1;
+    private static final String MODERATION_BAN_SOURCE = "ORVEX";
     private static final int MAX_LOG_QUEUE = 500;
     private static final int MAX_LOG_BATCH = 20;
     private static final int MAX_PLAYER_SNAPSHOT_SIZE = 200;
@@ -596,11 +597,11 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                     }
                     case "ban" -> {
                         var existingBan = profileBans.getBanEntry(profile);
-                        if (existingBan != null && !"ORVEX".equals(existingBan.getSource())) {
+                        if (existingBan != null && !MODERATION_BAN_SOURCE.equals(existingBan.getSource())) {
                             resultCode = "player_banned_by_server";
                             message = "An existing ban managed outside ORVEX was left unchanged.";
                         } else {
-                            profileBans.addBan(profile, reason, expiresAt, "ORVEX");
+                            profileBans.addBan(profile, reason, expiresAt, MODERATION_BAN_SOURCE);
                             Player onlineTarget = Bukkit.getPlayer(playerUuid);
                             if (onlineTarget != null && onlineTarget.isOnline()) {
                                 onlineTarget.kick(Component.text(reason));
