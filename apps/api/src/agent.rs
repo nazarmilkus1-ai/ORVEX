@@ -2321,6 +2321,91 @@ mod tests {
         .expect("server metric history should be persisted");
         assert_eq!(sample_count, 1);
 
+        let player_snapshot_id = Uuid::new_v4();
+        let player_uuid = Uuid::new_v4();
+        let observed_at_ms = Utc::now().timestamp_millis();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": player_snapshot_id,
+                    "message_type": "players.snapshot",
+                    "payload": {
+                        "snapshot_id": player_snapshot_id,
+                        "observed_at_ms": observed_at_ms,
+                        "players": [{"uuid": player_uuid, "username": "TestPlayer"}]
+                    }
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("player snapshot should be sent");
+        let player_ack = socket
+            .next()
+            .await
+            .expect("player snapshot acknowledgement should arrive")
+            .expect("player snapshot acknowledgement frame should be valid")
+            .into_text()
+            .expect("player snapshot acknowledgement should be text");
+        let player_ack_json: Value =
+            serde_json::from_str(&player_ack).expect("player snapshot ack should be JSON");
+        assert_eq!(player_ack_json["message_type"], "players.snapshot.ack");
+        assert_eq!(
+            player_ack_json["correlation_id"].as_str(),
+            Some(player_snapshot_id.to_string().as_str())
+        );
+
+        let stored_player = sqlx::query_as::<_, (String, bool)>(
+            "SELECT username, online FROM server_players
+             WHERE server_id = $1 AND player_uuid = $2",
+        )
+        .bind(server_id)
+        .bind(player_uuid)
+        .fetch_one(&pool)
+        .await
+        .expect("player presence should be persisted");
+        assert_eq!(stored_player, ("TestPlayer".to_owned(), true));
+
+        let empty_snapshot_id = Uuid::new_v4();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": empty_snapshot_id,
+                    "message_type": "players.snapshot",
+                    "payload": {
+                        "snapshot_id": empty_snapshot_id,
+                        "observed_at_ms": observed_at_ms + 1,
+                        "players": []
+                    }
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("empty player snapshot should be sent");
+        let empty_player_ack = socket
+            .next()
+            .await
+            .expect("empty snapshot acknowledgement should arrive")
+            .expect("empty snapshot acknowledgement frame should be valid")
+            .into_text()
+            .expect("empty snapshot acknowledgement should be text");
+        let empty_player_ack_json: Value =
+            serde_json::from_str(&empty_player_ack).expect("empty snapshot ack should be JSON");
+        assert_eq!(empty_player_ack_json["message_type"], "players.snapshot.ack");
+        let player_online = sqlx::query_scalar::<_, bool>(
+            "SELECT online FROM server_players
+             WHERE server_id = $1 AND player_uuid = $2",
+        )
+        .bind(server_id)
+        .bind(player_uuid)
+        .fetch_one(&pool)
+        .await
+        .expect("player presence state should be readable");
+        assert!(!player_online);
+
         let log_batch_id = Uuid::new_v4();
         let log_event_id = Uuid::new_v4();
         socket
