@@ -338,20 +338,19 @@ async fn save_agent_logs(
     batch: &ServerLogBatch,
 ) -> Result<bool, sqlx::Error> {
     let mut transaction = state.pool.begin().await?;
-    let active = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(
-            SELECT 1 FROM servers
-            WHERE id = $1 AND agent_connection_id = $2
-        )",
+    let account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM servers
+         WHERE id = $1 AND agent_connection_id = $2
+         FOR UPDATE",
     )
     .bind(server_id)
     .bind(connection_id)
-    .fetch_one(&mut *transaction)
+    .fetch_optional(&mut *transaction)
     .await?;
 
-    if !active {
+    let Some(account_id) = account_id else {
         return Ok(false);
-    }
+    };
 
     for entry in &batch.entries {
         let occurred_at = DateTime::<Utc>::from_timestamp_millis(entry.occurred_at_ms)
@@ -360,18 +359,16 @@ async fn save_agent_logs(
             "INSERT INTO server_logs (
                 event_id, account_id, server_id, occurred_at, level, logger, message
              )
-             SELECT $1, account_id, id, $2, $3, $4, $5
-             FROM servers
-             WHERE id = $6 AND agent_connection_id = $7
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (server_id, event_id) DO NOTHING",
         )
         .bind(entry.event_id)
+        .bind(account_id)
+        .bind(server_id)
         .bind(occurred_at)
         .bind(&entry.level)
         .bind(&entry.logger)
         .bind(&entry.message)
-        .bind(server_id)
-        .bind(connection_id)
         .execute(&mut *transaction)
         .await?;
     }
