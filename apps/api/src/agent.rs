@@ -236,9 +236,9 @@ fn valid_server_command(command: &str) -> Option<String> {
 fn valid_command_output(output: &str) -> bool {
     output.len() <= 8192
         && output.lines().count() <= 100
-        && !output.chars().any(|character| {
-            character.is_control() && !matches!(character, '\n' | '\r' | '\t')
-        })
+        && !output
+            .chars()
+            .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
 }
 
 async fn create_server_command(
@@ -1588,7 +1588,9 @@ mod tests {
         assert!(valid_command_output("first line\nsecond line"));
         assert!(valid_command_output(&"x".repeat(8192)));
         assert!(!valid_command_output(&"x".repeat(8193)));
-        assert!(!valid_command_output(&(0..101).map(|_| "line").collect::<Vec<_>>().join("\n")));
+        assert!(!valid_command_output(
+            &(0..101).map(|_| "line").collect::<Vec<_>>().join("\n")
+        ));
         assert!(!valid_command_output("unsafe\u{0007}output"));
     }
 
