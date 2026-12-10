@@ -123,7 +123,7 @@ The current CI configuration confirms that dependency resolution is not yet repr
 
 ### Additional release-relevant observations
 
-- The Paper API dependency is declared as `1.21.4-R0.1-SNAPSHOT`. Snapshot coordinates are mutable; the resolved timestamped artifact and checksum must be recorded for a reproducible release.
+- The Paper API dependency remains `1.21.4-R0.1-SNAPSHOT`. The resolved timestamped build is `1.21.4-R0.1-20250925.065901-231`. Its JAR, .module, and POM are pinned in `apps/paper-plugin/gradle/paper-api-checksums.sha256`; CI refreshes the dependency, checks all three hashes, then builds offline. The exact module/version is a narrow Gradle trusted-artifact exception because the snapshot is changing. This pins content, not publisher identity.
 - The Dashboard declares version ranges for React, React DOM, TypeScript, Vite, and the React Vite plugin. Exact resolution is absent until an npm lockfile is committed.
 - The Gradle build shades Gson and Adventure Plain Serializer. Their complete transitive runtime dependency graph and the final shaded JAR must be inventoried.
 - The Gradle Shadow plugin is build-time tooling. Its transitive dependencies still belong in the build-tooling inventory, even if they are not shipped in the plugin JAR.
@@ -160,9 +160,13 @@ Verified in GitHub Actions run 48612571730:
 
 A follow-up strict Gradle dependency-verification check in run 48613386080 failed specifically for the Paper API JAR and Gradle module metadata. The generated `verification-metadata.xml` does not contain checksum entries for this dependency. The declared dependency remains `io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT`, and Gradle reports it as a changing module. The Gradle lock state also warns that this dependency can change over time.
 
-This is an explicit unresolved reproducibility and supply-chain verification gap. Do not treat the Paper API snapshot as checksum-verified or fully reproducible. Before a release, replace it with an immutable supported artifact/version or otherwise establish a verifiable, immutable dependency source and rerun the full build. Do not add a broad trusted-artifact exception merely to make strict verification pass.
+The Paper API SNAPSHOT is not covered by a normal Gradle checksum entry. A narrow `trusted-artifacts` rule applies only to `io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT`. Before each CI build, `verify-paper-api-checksums.sh` checks the cached JAR, .module, and POM against committed SHA-256 values. The subsequent build runs offline. If PaperMC changes the SNAPSHOT contents, the checksum guard fails and requires deliberate review. This is a content pin, not publisher authentication.
 
-The dependency-lock workflow now documents this exception and does not claim that the Paper API snapshot is covered by SHA-256 verification. Rust and Dashboard lock-based checks are green. The Paper plugin builds, but its mutable Paper API dependency remains a release-readiness issue.
+Paper Plugin CI run 48628114524 passed. It verified all three Paper API checksums, built the shaded JAR twice offline, compared it byte-for-byte, inspected it, and uploaded the final artifact. The reproducible JAR SHA-256 is `843c8033b0fb91266fae60b709ac20f0aae526f9d242d17f675bcc1eadf04a44`.
+
+The latest distributable SBOM is runtime-only and contains 8 components. Seven JAR components have no machine-readable license expression; their licenses were manually reviewed and the full license texts are bundled in `META-INF/ORVEX-THIRD-PARTY-NOTICES.md`. The earlier full compile/runtime SBOM contained 54 component records: 31 Apache-2.0, 19 MIT, 1 EPL-1.0, and 3 without license metadata.
+
+Dependency-lock workflow run 48628114472 passed: Rust locked checks, Dashboard `npm ci`/typecheck/tests/build, Paper API checksum guard, Gradle lock generation, and final artifact inspection. The separate Container Build workflow is still running its staging readiness checks at the time of this update.
 
 PR #7 remains Draft and unmerged. No changes were made to `main`, and no production deployment was performed.
 
