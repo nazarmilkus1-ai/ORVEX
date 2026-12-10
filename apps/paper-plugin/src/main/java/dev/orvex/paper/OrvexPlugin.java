@@ -308,16 +308,14 @@ public final class OrvexPlugin extends JavaPlugin {
                 }
                 String batchId = payload.get("batch_id").getAsString();
                 synchronized (logQueueLock) {
-                    if (pendingLogBatch == null
-                            || !pendingLogBatch.get("batch_id").getAsString().equals(batchId)) {
-                        rejectProtocolMessage(webSocket, "unexpected server logs acknowledgement");
-                        return;
+                    if (pendingLogBatch != null
+                            && pendingLogBatch.get("batch_id").getAsString().equals(batchId)) {
+                        Set<String> acknowledged = new HashSet<>(pendingLogEventIds);
+                        logQueue.removeIf(entry -> acknowledged.contains(entry.eventId()));
+                        pendingLogBatch = null;
+                        pendingLogEventIds = List.of();
+                        lastLogBatchSentAt = 0L;
                     }
-                    Set<String> acknowledged = new HashSet<>(pendingLogEventIds);
-                    logQueue.removeIf(entry -> acknowledged.contains(entry.eventId()));
-                    pendingLogBatch = null;
-                    pendingLogEventIds = List.of();
-                    lastLogBatchSentAt = 0L;
                 }
                 return;
             }
