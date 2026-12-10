@@ -13,8 +13,8 @@ repositories {
 }
 
 dependencies {
-    // Pin the timestamped artifact instead of the mutable -SNAPSHOT alias.
-    compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-20250925.065901-231")
+    // Keep the Maven SNAPSHOT coordinate; verification-metadata.xml pins the resolved timestamped artifact by SHA-256.
+    compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
     compileOnly("org.apache.logging.log4j:log4j-core:2.24.3")
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("net.kyori:adventure-text-serializer-plain:4.17.0")
