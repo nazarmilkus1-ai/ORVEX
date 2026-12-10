@@ -1,0 +1,111 @@
+# ORVEX Third-Party Dependency License Audit
+
+**Audit date:** 2026-12-10  
+**Status:** Preliminary. Direct dependency review started; transitive dependency inventory is not yet complete.  
+**Repository license:** ORVEX Proprietary License 1.0 applies only to material owned or controlled by the Copyright Holder. Third-party components remain under their own licenses.
+
+## Executive result
+
+No copyleft or source-disclosure license has been identified among the direct dependencies whose license metadata was checked during this preliminary review.
+
+This is not a complete compliance clearance. The repository currently has no `Cargo.lock`, `apps/dashboard/package-lock.json`, or Gradle dependency lockfile. Cargo and npm use version ranges, and the Paper API uses a snapshot version. Without resolved dependency graphs, the complete transitive dependency set and the exact versions shipped in each artifact cannot be established.
+
+Do not treat the absence of a detected copyleft license in this preliminary sample as proof that every dependency is compatible.
+
+## Rust workspace
+
+Declared direct dependencies are in the root workspace and these manifests:
+
+- `apps/api/Cargo.toml`
+- `apps/worker/Cargo.toml`
+- `crates/application/Cargo.toml`
+- `crates/domain/Cargo.toml`
+- `crates/infrastructure-postgres/Cargo.toml`
+
+### Direct packages with license metadata checked
+
+| Package | Declared version range | Reported license | Review |
+|---|---:|---|---|
+| `argon2` | `0.5` | MIT OR Apache-2.0 | Permissive |
+| `aes-gcm` | `0.10` | MIT OR Apache-2.0 | Permissive |
+| `axum` | `0.8` | MIT | Permissive |
+| `sqlx` | `0.8` | MIT OR Apache-2.0 | Permissive |
+| `totp-rs` | `6` | MIT | Permissive |
+| `tokio-tungstenite` | `0.26` | MIT | Permissive |
+
+### Direct packages still requiring exact-version metadata verification
+
+`base64`, `jsonwebtoken`, `hmac`, `rand_core`, `sha2`, `chrono`, `serde`, `serde_json`, `tokio`, `tracing`, `tracing-subscriber`, `tower-http`, `uuid`, `reqwest`, `url`, `async-trait`, `lettre`, and `futures-util`.
+
+The version requirements in Cargo manifests are not exact resolved versions. Their licenses must be checked against the versions in the eventual `Cargo.lock`.
+
+## Dashboard
+
+Manifest: `apps/dashboard/package.json`.
+
+| Package | Declared version | Reported license | Review |
+|---|---:|---|---|
+| `react` | `^19.2.0` | MIT | Permissive |
+| `react-dom` | `^19.2.0` | MIT | Permissive |
+| `@types/react` | `^19.2.0` | MIT | Permissive |
+| `@types/react-dom` | `^19.2.0` | MIT | Permissive |
+| `@vitejs/plugin-react` | `^5.1.1` | MIT | Permissive |
+
+Still requiring exact-version and transitive verification: `typescript`, `vite`, `rollup`, `@rollup/rollup-linux-x64-gnu`, and all transitive npm packages.
+
+The dashboard manifest has no committed npm lockfile. The dependency tree can change between installs while the version ranges remain unchanged.
+
+## Paper plugin and build tooling
+
+Manifest: `apps/paper-plugin/build.gradle.kts`.
+
+| Component | Declared version | Reported license | Usage |
+|---|---:|---|---|
+| `com.gradleup.shadow` | `8.3.6` | Apache-2.0 | Build-time plugin |
+| `io.papermc.paper:paper-api` | `1.21.4-R0.1-SNAPSHOT` | Exact artifact metadata not yet verified | `compileOnly` |
+| `org.apache.logging.log4j:log4j-core` | `2.24.3` | Apache-2.0 | `compileOnly` |
+| `com.google.code.gson:gson` | `2.11.0` | Apache-2.0 | `implementation`, included in plugin runtime dependency set |
+| `net.kyori:adventure-text-serializer-plain` | `4.17.0` | MIT | `implementation`, included in plugin runtime dependency set |
+
+The Shadow plugin's own runtime dependencies also require inventory. The Adventure serializer's transitive runtime dependencies must be checked because they are part of the plugin dependency graph. Paper API and Log4j are compile-only in this manifest and are expected from the server runtime, but their licenses and relevant API terms still need documentation.
+
+No Gradle dependency lockfile is committed. The Paper API snapshot is mutable, so the exact resolved artifact must be pinned or recorded before release.
+
+## Repository findings
+
+- There is one root proprietary `LICENSE`; no third-party `NOTICE` or dependency-license inventory existed at the time of this audit.
+- No vendored dependency directory was identified in the repository tree reviewed.
+- Rust and npm dependency resolution is not reproducible from committed lockfiles because those lockfiles are absent.
+- The plugin uses Shadow packaging. The final JAR must be scanned, not just the Gradle declarations, to establish which third-party classes and license texts are shipped.
+- The dashboard production bundle must also be scanned after a deterministic install/build.
+- The ORVEX proprietary license must not be applied to third-party code. Preserve the copyright and license notices required by each dependency.
+
+## Required actions before release
+
+1. Generate and commit `Cargo.lock` and `apps/dashboard/package-lock.json`.
+2. Enable Gradle dependency locking and record the resolved Paper snapshot artifact.
+3. Resolve every production and build-time dependency, including transitive dependencies.
+4. Run license inventory tools against the resolved dependency graphs and final distributable artifacts.
+5. Review any non-standard, source-available, copyleft, commercial, or custom-licensed component individually.
+6. Add a generated `THIRD_PARTY_NOTICES.md` containing the exact versions, copyright notices, license texts or links, and required attribution for distributed components.
+7. Repeat the inventory whenever dependencies or packaging configuration change.
+
+## Sources checked in this preliminary pass
+
+- [argon2 0.5.1, Docs.rs](https://docs.rs/crate/argon2/0.5.1)
+- [aes-gcm, Docs.rs](https://docs.rs/aes-gcm/latest/aes_gcm/)
+- [axum, Docs.rs](https://docs.rs/crate/axum/latest)
+- [SQLx, Docs.rs](https://docs.rs/crate/sqlx/latest)
+- [totp-rs 6.0.0, Docs.rs](https://docs.rs/crate/totp-rs/latest/source/LICENSE)
+- [tokio-tungstenite, Docs.rs](https://docs.rs/crate/tokio-tungstenite/latest/source/Cargo.toml.orig)
+- [React, npm](https://www.npmjs.com/package/react)
+- [React DOM, npm](https://www.npmjs.com/package/react-dom)
+- [@types/react, npm](https://www.npmjs.com/package/@types/react)
+- [@types/react-dom, npm](https://www.npmjs.com/package/@types/react-dom)
+- [@vitejs/plugin-react, npm](https://www.npmjs.com/package/@vitejs/plugin-react)
+- [Gson 2.11.0, Maven Central](https://central.sonatype.com/artifact/com.google.code.gson/gson/2.11.0)
+- [Adventure text serializer, Maven Central](https://central.sonatype.com/artifact/net.kyori/adventure-text-serializer-plain/4.17.0)
+- [Log4j Core 2.24.3, Maven Central](https://central.sonatype.com/artifact/org.apache.logging.log4j/log4j-core/2.24.3)
+- [Shadow Gradle Plugin 8.3.6, Maven Central](https://central.sonatype.com/artifact/com.gradleup.shadow/shadow-gradle-plugin/8.3.6)
+
+This document records the state of the review, not legal advice or a final release clearance.
