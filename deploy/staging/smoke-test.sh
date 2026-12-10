@@ -361,6 +361,9 @@ if [[ "$ban_completed" != true ]]; then
 fi
 
 grep -qi "$MODERATION_UUID" "$PAPER_DIR/banned-players.json"
+jq -e --arg uuid "$MODERATION_UUID" '
+  any(.[]; (.uuid | ascii_downcase) == ($uuid | ascii_downcase) and .source == "ORVEX")
+' "$PAPER_DIR/banned-players.json" >/dev/null
 
 status="$(request_status "$TMP_DIR/response.json" \
   --request POST "$BASE_URL/api/v1/servers/$server_id/moderation-actions" \
