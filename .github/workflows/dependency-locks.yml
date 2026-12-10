@@ -93,6 +93,9 @@ jobs:
           --write-locks
           --write-verification-metadata sha256
 
+      - name: Verify Gradle build using committed lock state
+        run: gradle -p apps/paper-plugin clean build shadowJar --dependency-verification=strict
+
       - name: Verify generated lock state
         run: |
           test -s Cargo.lock
