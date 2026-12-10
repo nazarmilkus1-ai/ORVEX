@@ -11,7 +11,7 @@ This is a proprietary, source-visible license. Public availability of this repos
 
 "Licensee" means the individual or legal entity receiving or using the Software under this License.
 
-"Copyright Holder" means [COPYRIGHT HOLDER], or the legal successor or assignee of the relevant rights.
+"Copyright Holder" means Милькус Назар Андрійович, or the legal successor or assignee of the relevant rights.
 
 2. OWNERSHIP
 
@@ -43,9 +43,11 @@ Nothing in this section prohibits an act that applicable law expressly permits a
 
 5. SOURCE CODE AVAILABILITY
 
-A public repository, website, package, or other publicly accessible location may allow people to view or download a copy of the Software. That access alone does not grant any license or permission beyond rights that cannot be excluded by applicable law.
+A public repository, website, package, or other publicly accessible location may allow people to view or download a copy of the Software. That access alone does not grant permission to use, modify, redistribute, or create derivative works, except for rights that cannot be excluded by applicable law or rights expressly granted by the platform through which the Software is made available.
 
-In particular, public visibility of source code does not authorize copying, modification, redistribution, or creation of derivative works.
+For a public GitHub repository, GitHub's Terms of Service grant GitHub users certain rights to view and fork repository content through GitHub functionality. This License does not remove or override those platform-level rights. A GitHub fork does not grant a separate right to use, modify, redistribute, or commercially exploit the Software outside the rights provided by GitHub's Terms of Service and this License.
+
+In particular, public visibility of source code does not grant a general permission to copy, modify, redistribute, or create derivative works outside those limited platform-level rights and applicable statutory exceptions.
 
 6. THIRD-PARTY MATERIAL
 
