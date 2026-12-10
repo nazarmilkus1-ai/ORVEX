@@ -269,7 +269,9 @@ status="$(request_status "$TMP_DIR/response.json" \
   "$BASE_URL/api/v1/servers/$server_id/commands/$command_id" \
   --header "Authorization: Bearer $access_token")"
 expect_status "$status" 200 "server command result"
-jq -e '.status == "succeeded" and .result_message != null' "$TMP_DIR/response.json" >/dev/null
+jq -e '.status == "succeeded" and .result_message != null and
+  (.result_output | type == "string" and contains("ORVEX staging command test")) and
+  (.output_truncated == false)' "$TMP_DIR/response.json" >/dev/null
 
 status="$(request_status "$TMP_DIR/monitoring.html" "$BASE_URL/dashboard/monitoring")"
 expect_status "$status" 200 "monitoring dashboard route"
