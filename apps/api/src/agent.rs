@@ -3105,10 +3105,7 @@ mod tests {
             moderation_execute_json["payload"]["action_id"],
             moderation_action_id.to_string()
         );
-        assert_eq!(
-            moderation_execute_json["payload"]["action"],
-            "ban"
-        );
+        assert_eq!(moderation_execute_json["payload"]["action"], "ban");
         assert!(moderation_execute_json["payload"]["delivery_expires_at"].is_string());
 
         let moderation_ack_id = Uuid::new_v4();
