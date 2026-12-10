@@ -15,7 +15,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: dependency-locks-\${{ github.event.pull_request.number || github.ref }}
+  group: dependency-locks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   generate-and-verify:
@@ -43,9 +43,9 @@ jobs:
         env:
           GIT_DEFAULT_HASH: sha256
         with:
-          ref: \${{ github.event.pull_request.head.ref || github.ref_name }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
           fetch-depth: 0
-          token: \${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -124,7 +124,7 @@ jobs:
       - name: Commit generated lock state and notices to the pull request branch
         if: github.event_name == 'pull_request'
         env:
-          BRANCH_NAME: \${{ github.event.pull_request.head.ref }}
+          BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
