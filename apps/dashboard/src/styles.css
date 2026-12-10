@@ -429,6 +429,11 @@ button, input { font: inherit; }
 .command-succeeded { color: #a8f0c2; }
 .command-failed, .command-expired { color: #ffaaaa; }
 .command-unknown { color: #e9c27d; }
+.command-main { display: grid; min-width: 0; gap: 5px; }
+.command-output { margin-top: 5px; color: #b8cbc0; font-size: 10px; }
+.command-output summary { width: fit-content; color: #a8e8c0; cursor: pointer; }
+.command-output pre { max-height: 220px; overflow: auto; margin: 7px 0 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; color: #d5e4db; background: rgba(0, 0, 0, 0.22); font: 10px/1.55 "DM Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.command-output small { display: block; margin-top: 6px; color: var(--muted); }
 @media (max-width: 560px) {
   .server-command-form { grid-template-columns: 1fr; }
 }
