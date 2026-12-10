@@ -109,3 +109,32 @@ No Gradle dependency lockfile is committed. The Paper API snapshot is mutable, s
 - [Shadow Gradle Plugin 8.3.6, Maven Central](https://central.sonatype.com/artifact/com.gradleup.shadow/shadow-gradle-plugin/8.3.6)
 
 This document records the state of the review, not legal advice or a final release clearance.
+
+## CI and reproducibility review (2026-12-10)
+
+The current CI configuration confirms that dependency resolution is not yet reproducible:
+
+| Area | Current CI behavior | Finding |
+|---|---|---|
+| Rust | Runs `cargo clippy` and `cargo test` without `--locked` | CI does not enforce a committed resolution graph. No root `Cargo.lock` exists. |
+| Dashboard | Runs `npm install --include=optional` | No `package-lock.json` exists, and CI does not use `npm ci`. |
+| Paper plugin | Runs Gradle 8.10.2 and resolves dependencies during each build | No Gradle wrapper, dependency lock state, or dependency verification metadata is committed. |
+| Container build | Builds API, Worker, and Dashboard images from the source tree | The build is not tied to a committed npm/Rust lockfile set. |
+
+### Additional release-relevant observations
+
+- The Paper API dependency is declared as `1.21.4-R0.1-SNAPSHOT`. Snapshot coordinates are mutable; the resolved timestamped artifact and checksum must be recorded for a reproducible release.
+- The Dashboard declares version ranges for React, React DOM, TypeScript, Vite, and the React Vite plugin. Exact resolution is absent until an npm lockfile is committed.
+- The Gradle build shades Gson and Adventure Plain Serializer. Their complete transitive runtime dependency graph and the final shaded JAR must be inventoried.
+- The Gradle Shadow plugin is build-time tooling. Its transitive dependencies still belong in the build-tooling inventory, even if they are not shipped in the plugin JAR.
+- The root README currently invites focused pull requests. The contribution policy was explicitly deferred by the project owner. This is a documentation/policy mismatch to revisit when that decision is reopened; this audit does not change the contribution policy.
+
+### Safe next steps
+
+1. Generate lockfiles using the repository's actual toolchains, not hand-written or guessed dependency versions.
+2. Commit the generated Rust and npm lockfiles, then change CI to `cargo --locked` and `npm ci`.
+3. Enable Gradle dependency locking and generate lock state by resolving the actual configurations used by the plugin build.
+4. Pin or record the exact Paper API snapshot artifact and checksum used for the release build.
+5. Re-run all CI workflows and scan the exact distributable artifacts before marking the license audit complete.
+
+No lockfiles were fabricated during this review. The audit remains preliminary until these steps have run against the actual dependency resolver and produced verifiable lock state.
