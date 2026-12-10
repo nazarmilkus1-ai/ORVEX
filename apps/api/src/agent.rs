@@ -2335,9 +2335,18 @@ async fn agent_socket(
                             break;
                         }
                         if let Err(error) = dispatch_pending_moderation_actions(
-                            &state, &mut socket, server_id, connection_id,
-                        ).await {
-                            tracing::error!(error = %error, server_id = %server_id, "queued moderation actions could not be dispatched");
+                            &state,
+                            &mut socket,
+                            server_id,
+                            connection_id,
+                        )
+                        .await
+                        {
+                            tracing::error!(
+                                error = %error,
+                                server_id = %server_id,
+                                "queued moderation actions could not be dispatched"
+                            );
                             break;
                         }
                     }
