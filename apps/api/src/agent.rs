@@ -3187,6 +3187,25 @@ mod tests {
             ))
             .await
             .expect("moderation receipt acknowledgement should be sent");
+
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let status = sqlx::query_scalar::<_, String>(
+                    "SELECT status FROM moderation_actions WHERE id = $1",
+                )
+                .bind(moderation_action_id)
+                .fetch_one(&pool)
+                .await
+                .expect("moderation receipt state should be readable");
+                if status == "running" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("moderation receipt should be persisted before final result");
+
         let moderation_result_id = Uuid::new_v4();
         socket
             .send(tokio_tungstenite::tungstenite::Message::Text(
@@ -3207,6 +3226,24 @@ mod tests {
             ))
             .await
             .expect("moderation final result should be sent");
+
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let status = sqlx::query_scalar::<_, String>(
+                    "SELECT status FROM moderation_actions WHERE id = $1",
+                )
+                .bind(moderation_action_id)
+                .fetch_one(&pool)
+                .await
+                .expect("moderation final state should be readable");
+                if status == "succeeded" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("moderation final result should be persisted");
 
         let stored_moderation = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
             "SELECT status, result_code, result_message
