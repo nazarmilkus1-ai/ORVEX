@@ -5,3 +5,4 @@ api-version: '1.21'
 description: Secure Paper server connection for the ORVEX platform
 libraries:
   - com.google.code.gson:gson:2.11.0
+  - net.kyori:adventure-text-serializer-plain:4.17.0
