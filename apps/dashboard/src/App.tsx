@@ -656,6 +656,8 @@ type ServerCommandData = {
   command: string;
   status: "queued" | "sent" | "running" | "succeeded" | "failed" | "expired" | "unknown";
   result_message: string | null;
+  result_output: string | null;
+  output_truncated: boolean;
   created_at: string;
   dispatched_at: string | null;
   started_at: string | null;
@@ -823,7 +825,8 @@ function ServerCommandPanel({ serverId, session, online }: { serverId: string; s
         <div className="server-command-list">
           {commands.slice(0, 8).map((item) => (
             <div className="server-command-row" key={item.id}>
-              <div><code>{item.command}</code>{item.result_message && <small>{item.result_message}</small>}</div>
+              <div className="command-main"><code>{item.command}</code>{item.result_message && <small>{item.result_message}</small>}
+                {item.result_output && <details className="command-output"><summary>Вивід команди</summary><pre>{item.result_output}</pre>{item.output_truncated && <small>Вивід обрізано через ліміт 8 КіБ або 100 рядків.</small>}</details>}</div>
               <span className={`command-state command-${item.status}`}>{statusLabels[item.status]}</span>
             </div>
           ))}
