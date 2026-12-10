@@ -472,3 +472,22 @@ button, input { font: inherit; }
   .server-player-row { grid-template-columns: minmax(90px, 1fr) minmax(0, 1.5fr); }
   .server-player-row > :last-child { grid-column: 1 / -1; }
 }
+
+
+.server-moderation-panel { display: grid; gap: 10px; margin-top: 16px; padding: 15px; border: 1px solid var(--line); border-radius: 12px; background: rgba(3, 12, 8, 0.22); }
+.server-moderation-panel h4 { margin: 0; color: #dcebe2; font-size: 12px; }
+.server-moderation-panel .section-heading span { color: var(--muted); font-size: 10px; }
+.server-moderation-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.server-moderation-form label { display: grid; gap: 5px; color: var(--muted); font-size: 10px; }
+.server-moderation-form input, .server-moderation-form select { min-width: 0; min-height: 42px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; color: #edf8f1; background: rgba(3, 12, 8, 0.55); font: inherit; font-size: 11px; }
+.server-moderation-form input:focus, .server-moderation-form select:focus { outline: 2px solid rgba(155, 228, 189, .3); border-color: rgba(155, 228, 189, .55); }
+.server-moderation-form .primary-button { min-height: 42px; align-self: end; }
+.server-moderation-list { display: grid; gap: 7px; }
+.server-moderation-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.server-moderation-row > div { display: grid; min-width: 0; gap: 4px; }
+.server-moderation-row strong { overflow-wrap: anywhere; color: #dcebe2; font-size: 10px; }
+.server-moderation-row small, .server-moderation-row time { color: var(--muted); font-size: 9px; }
+.server-moderation-row time { margin-top: 2px; }
+@media (max-width: 560px) {
+  .server-moderation-form { grid-template-columns: 1fr; }
+}
