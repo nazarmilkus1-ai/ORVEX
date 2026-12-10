@@ -28,7 +28,7 @@ The plugin makes outbound HTTPS and WebSocket connections. No inbound server por
 - API → Plugin: `welcome`, `heartbeat.ack`, `server.status.ack`, `command.execute`
 - Plugin → API: `command.ack`, `command.result`
 
-Heartbeat and status snapshots are sent every 15 seconds. The plugin reports online players, max players, JVM memory and process uptime. TPS/MSPT are included in status snapshots. Remote Minecraft commands are dispatched through Bukkit on the server main thread. The plugin reports whether Paper accepted the command for dispatch. This is not a host shell and does not start operating-system processes.
+Heartbeat and status snapshots are sent every 15 seconds. The plugin reports online players, max players, JVM memory and process uptime. TPS/MSPT are included in status snapshots. Remote Minecraft commands are dispatched through Bukkit on the server main thread. The plugin captures command-sender feedback and returns it with the result. Output is limited to 8 KiB and 100 lines per command; excess output is truncated before it is stored in the API or the local command journal. This is not a host shell and does not start operating-system processes.
 
 ## Command delivery guarantees
 
