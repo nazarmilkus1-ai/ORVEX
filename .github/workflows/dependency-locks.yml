@@ -97,11 +97,11 @@ jobs:
           with open(path, encoding="utf-8") as stream:
               content = stream.read()
           pattern = re.compile(
-              r'(?ms)^\\s*<component group="io\\.papermc\\.paper" name="paper-api" version="[^"]+">.*?^\\s*</component>\\s*'
+              r'(?ms)^\s*<component group="io\.papermc\.paper" name="paper-api" version="[^"]+">.*?^\s*</component>\s*'
           )
           content, count = pattern.subn("", content)
           assert count == 1, f"Expected one existing Paper API component entry, found {count}"
-          with open(path, "w", encoding="utf-8", newline="\\n") as stream:
+          with open(path, "w", encoding="utf-8", newline="\n") as stream:
               stream.write(content)
           PY
 
