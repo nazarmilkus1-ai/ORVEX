@@ -63,8 +63,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/dashboard/package-lock.json
 
       - name: Generate Dashboard package-lock.json
         working-directory: apps/dashboard
