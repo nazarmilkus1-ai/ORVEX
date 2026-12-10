@@ -672,6 +672,13 @@ type ServerLogData = {
   logger: string;
   message: string;
 };
+type ServerPlayerData = {
+  player_uuid: string;
+  username: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  online: boolean;
+};
 type CreatedServerData = {
   id: string;
   name: string;
@@ -877,7 +884,7 @@ function ServerLogsPanel({ serverId, session }: { serverId: string; session: Ses
   );
 }
 
-function MonitoringView({ servers, locale, refreshError, session, canExecuteCommands, canReadLogs }: { servers: ServerData[]; locale: "uk" | "en" | "ru"; refreshError: string | null; session: SessionData; canExecuteCommands: boolean; canReadLogs: boolean }) {
+function MonitoringView({ servers, locale, refreshError, session, canExecuteCommands, canReadLogs, canReadPlayers }: { servers: ServerData[]; locale: "uk" | "en" | "ru"; refreshError: string | null; session: SessionData; canExecuteCommands: boolean; canReadLogs: boolean; canReadPlayers: boolean }) {
   const onlineCount = servers.filter((server) => server.connection_state === "online").length;
   const offlineCount = servers.length - onlineCount;
 
@@ -929,6 +936,7 @@ function MonitoringView({ servers, locale, refreshError, session, canExecuteComm
                   </div>
                 </div>
                 <ServerHistoryPanel serverId={server.id} session={session} locale={locale} />
+                {canReadPlayers && <ServerPlayersPanel server={server} session={session} locale={locale} />}
                 {canReadLogs && <ServerLogsPanel serverId={server.id} session={session} />}
                 {canExecuteCommands && <ServerCommandPanel serverId={server.id} session={session} online={server.connection_state === "online"} />}
                 <div className="monitor-server-footer">
@@ -1400,7 +1408,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   if (window.location.pathname.replace(/\/$/, "") === "/dashboard/monitoring") {
     return (
       <AuthCard title="Моніторинг серверів" subtitle="Поточні показники підключених Paper-серверів.">
-        <MonitoringView servers={servers} locale={locale} refreshError={serversRefreshError} session={session} canExecuteCommands={session.permissions.includes("commands.execute")} canReadLogs={session.permissions.includes("logs.read")} />
+        <MonitoringView servers={servers} locale={locale} refreshError={serversRefreshError} session={session} canExecuteCommands={session.permissions.includes("commands.execute")} canReadLogs={session.permissions.includes("logs.read")} canReadPlayers={session.permissions.includes("players.read")} />
         <a className="secondary-link monitor-back-link" href="/dashboard">Назад до Dashboard</a>
       </AuthCard>
     );
