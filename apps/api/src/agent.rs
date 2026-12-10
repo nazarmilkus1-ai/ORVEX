@@ -3059,6 +3059,69 @@ mod tests {
             .expect("moderation response should include an action ID");
         assert_eq!(moderation_json["status"], "queued");
 
+        let forbidden_history = list_moderation_actions(
+            State(state.clone()),
+            axum::Extension(AuthClaims {
+                sub: user_id.to_string(),
+                account_id,
+                session_id: Uuid::new_v4(),
+                exp: usize::MAX,
+                iss: "orvex-test".to_owned(),
+                aud: "orvex-test".to_owned(),
+                permissions: vec!["players.moderate".to_owned()],
+            }),
+            Path(server_id),
+            Query(ModerationActionsQuery { limit: Some(10) }),
+        )
+        .await;
+        assert_eq!(forbidden_history.status(), StatusCode::FORBIDDEN);
+
+        let history_response = list_moderation_actions(
+            State(state.clone()),
+            axum::Extension(AuthClaims {
+                sub: user_id.to_string(),
+                account_id,
+                session_id: Uuid::new_v4(),
+                exp: usize::MAX,
+                iss: "orvex-test".to_owned(),
+                aud: "orvex-test".to_owned(),
+                permissions: vec!["moderation.read".to_owned()],
+            }),
+            Path(server_id),
+            Query(ModerationActionsQuery { limit: Some(10) }),
+        )
+        .await;
+        assert_eq!(history_response.status(), StatusCode::OK);
+        let history_body = axum::body::to_bytes(history_response.into_body(), 16 * 1024)
+            .await
+            .expect("moderation history body should be readable");
+        let history_json: Value =
+            serde_json::from_slice(&history_body).expect("moderation history should be JSON");
+        assert_eq!(history_json.as_array().map(Vec::len), Some(1));
+        assert_eq!(history_json[0]["id"], moderation_action_id.to_string());
+
+        let cross_account_response = create_moderation_action(
+            State(state.clone()),
+            axum::Extension(AuthClaims {
+                sub: user_id.to_string(),
+                account_id: Uuid::new_v4(),
+                session_id: Uuid::new_v4(),
+                exp: usize::MAX,
+                iss: "orvex-test".to_owned(),
+                aud: "orvex-test".to_owned(),
+                permissions: vec!["players.moderate".to_owned()],
+            }),
+            Path(server_id),
+            Json(CreateModerationActionRequest {
+                action: "kick".to_owned(),
+                player_uuid: Uuid::new_v4(),
+                reason: Some("Cross-account isolation test".to_owned()),
+                expires_at: None,
+            }),
+        )
+        .await;
+        assert_eq!(cross_account_response.status(), StatusCode::NOT_FOUND);
+
         let heartbeat_id = Uuid::new_v4();
         socket
             .send(tokio_tungstenite::tungstenite::Message::Text(
