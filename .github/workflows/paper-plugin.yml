@@ -43,7 +43,7 @@ jobs:
       - name: Build plugin twice and verify byte-for-byte reproducibility
         run: |
           set -euo pipefail
-          gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom --offline
+          gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom
           artifact="apps/paper-plugin/build/libs/orvex-paper-plugin-0.1.0.jar"
           test -s "${artifact}"
           cp "${artifact}" /tmp/orvex-paper-plugin-first.jar
