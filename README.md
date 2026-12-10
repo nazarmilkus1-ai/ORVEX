@@ -264,4 +264,4 @@ ORVEX is distributed under the **ORVEX Proprietary License**. All rights are res
 
 Viewing this public repository does not grant permission to copy, modify, redistribute, or create derivative works from the source code. Third-party components remain subject to their respective licenses.
 
-The license file currently contains placeholders for the legal Copyright Holder and contact email. Those details must be completed before relying on this text for distribution or enforcement.
+The Copyright Holder and licensing contact are identified in [LICENSE](LICENSE). The repository is public and source-visible. GitHub's Terms of Service still permit users to view and fork public repositories through GitHub functionality. The proprietary license does not grant broader rights to use, modify, redistribute, or commercially exploit ORVEX.
