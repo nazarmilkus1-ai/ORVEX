@@ -6,7 +6,7 @@ ORVEX is an open-source-oriented project in development that aims to give Minecr
 
 The long-term goal is to make everyday server operations manageable from one dashboard, with granular team permissions, audit history, automation, backups, and optional modules.
 
-> **Project status: early development.** The account and authorization foundation, Agent Protocol v1, Paper pairing, live monitoring, historical metrics, and permission-checked remote Minecraft commands are implemented. Command delivery retries with the same command ID and uses a durable plugin-side journal to prevent duplicate dispatch after reconnects or restarts. Paper command feedback is captured with an 8 KiB / 100-line per-command limit, persisted for seven days (up to 500 terminal records per server), and displayed in the Dashboard. CI runs a temporary Paper 1.21.4 server against the API and PostgreSQL. ORVEX is not production-ready; external deployment, SMTP delivery, provider OAuth credentials, and long-running load validation remain outstanding.
+> **Project status: early development.** The account and authorization foundation, Agent Protocol v1, Paper pairing, live monitoring, historical metrics, permission-checked remote commands, and bounded live server logs are implemented. Command delivery retries with the same command ID and uses a durable plugin-side journal to prevent duplicate dispatch after reconnects or restarts. Paper command feedback is captured with an 8 KiB / 100-line per-command limit, persisted for seven days (up to 500 terminal records per server), and displayed in the Dashboard. Server logs arrive through the authenticated Agent WebSocket, require the `logs.read` permission, and are retained for seven days (up to 10,000 records per server). CI runs a temporary Paper 1.21.4 server against the API and PostgreSQL. ORVEX is not production-ready; external deployment, SMTP delivery, provider OAuth credentials, and long-running load validation remain outstanding.
 
 [![Rust CI](https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/rust.yml/badge.svg)](https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/rust.yml)
 [![Dashboard CI](https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/dashboard.yml/badge.svg)](https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/dashboard.yml)
@@ -43,7 +43,8 @@ The repository contains working foundations and an initial server-connection ver
 | Web dashboard | React/TypeScript dashboard with account management, roles, sessions, audit views, server list and pairing-token controls |
 | Localization | Dashboard supports Ukrainian, English and Russian |
 | Server pairing | Single-use, 10-minute pairing tokens and server-specific credentials implemented |
-| Agent Gateway | Authenticated WebSocket connection, protocol handshake, heartbeat, connection fencing and live status snapshots implemented |
+| Agent Gateway | Authenticated WebSocket connection, protocol handshake, heartbeat, connection fencing, live status snapshots and bounded log ingestion implemented |
+| Live server logs | Implemented: WebSocket ingestion, PostgreSQL retention, `logs.read` authorization and Dashboard history refreshed every two seconds |
 | Paper plugin | Initial Java 21 plugin for Paper 1.21.4; outbound connection, pairing, heartbeat and status reporting implemented |
 | Remote Minecraft commands | Implemented: permission-checked queue, Paper/Bukkit dispatch, durable plugin-side deduplication journal, retry/reconciliation, explicit unknown outcomes and bounded command feedback capture |
 | Historical monitoring | Implemented: 24-hour and 7-day TPS/MSPT/RAM history with PostgreSQL aggregation |
@@ -67,7 +68,7 @@ The plugin does not require an inbound port to be opened on the Minecraft server
 
 ### What is not available yet
 
-The current plugin does not provide continuous live console/log streaming, player moderation, backups, file operations, plugin installation, world management, or scheduled automation. Command feedback is captured only for commands submitted through ORVEX. These other capabilities remain planned.
+The current log view captures INFO-and-higher records from the Bukkit server logger. It does not read raw log files or provide host-file access, and filtering of chat-like messages from third-party plugins is best-effort. Player moderation, backups, file operations, plugin installation, world management, and scheduled automation remain planned.
 
 A successful CI build confirms that the code compiles and automated checks pass. It does not prove that a deployed ORVEX environment or a live Paper server integration is operational.
 
@@ -218,7 +219,7 @@ For security issues, do not publish working exploit details in a public issue. C
 
 The next engineering milestones are expected to be:
 
-1. Add continuous live console/log streaming with bounded retention and account-scoped access.
+1. Expand server-log coverage and filtering while preserving bounded retention and account-scoped access.
 2. Build player lookup and moderation workflows with explicit permissions and audit events.
 3. Add real-world operational recovery and load tests for command execution.
 4. Add reliable deployment, email delivery, operational monitoring and security review.
