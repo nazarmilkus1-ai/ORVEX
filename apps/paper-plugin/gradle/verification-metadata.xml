@@ -3,6 +3,9 @@
    <configuration>
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust group="io.papermc.paper" name="paper-api" version="1.21.4-R0.1-SNAPSHOT" reason="Verified by the exact SHA-256 guard in scripts/verify-paper-api-checksums.sh before offline builds."/>
+      </trusted-artifacts>
    </configuration>
    <components>
       <component group="aopalliance" name="aopalliance" version="1.0">
