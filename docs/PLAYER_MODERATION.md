@@ -104,6 +104,15 @@ A player leaving the server between selection and execution is handled by the AP
 - Dashboard: role-based visibility, explicit confirmation, reason validation, and every action state.
 - Full Rust, Dashboard, Paper Plugin, and staging Container Build checks must pass before the feature is considered complete.
 
+## Current validation
+
+- Rust CI passed: formatting, strict Clippy, and the full workspace test suite.
+- PostgreSQL-backed API integration coverage verifies action creation, permission checks, account isolation, WebSocket delivery, receipt acknowledgement, final result persistence, and audit records.
+- Dashboard CI passed.
+- Paper Plugin CI passed.
+- Container Build is still running.
+- Staging functional verification has not yet been completed.
+
 ## Release boundary
 
 This architecture document does not authorize production deployment. The feature remains behind explicit account permissions and is not enabled by deploying to a live server.
