@@ -36,16 +36,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
+      - name: Resolve and verify Paper API checksums
+        run: |
+          gradle -p apps/paper-plugin resolveCompileClasspathArtifacts --refresh-dependencies
+          bash apps/paper-plugin/scripts/verify-paper-api-checksums.sh
       - name: Build plugin twice and verify byte-for-byte reproducibility
         run: |
           set -euo pipefail
-          gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom
+          gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom --offline
           artifact="apps/paper-plugin/build/libs/orvex-paper-plugin-0.1.0.jar"
           test -s "${artifact}"
           cp "${artifact}" /tmp/orvex-paper-plugin-first.jar
           first_sha="$(sha256sum /tmp/orvex-paper-plugin-first.jar | awk '{print $1}')"
 
-          gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom
+          gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom --offline
           cmp --silent /tmp/orvex-paper-plugin-first.jar "${artifact}"
           second_sha="$(sha256sum "${artifact}" | awk '{print $1}')"
           echo "Reproducible Paper plugin SHA-256: ${second_sha}"
