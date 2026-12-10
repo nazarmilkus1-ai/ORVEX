@@ -63,11 +63,13 @@ tasks.withType<org.gradle.api.tasks.bundling.AbstractArchiveTask>().configureEac
 }
 
 
-// Resolve compile-time APIs before the dedicated Paper API checksum guard runs.
-tasks.register("resolveCompileClasspathArtifacts") {
+// Resolve both compile-time APIs and shaded runtime libraries before offline builds.
+tasks.register("resolveBuildClasspathArtifacts") {
     doLast {
-        configurations.compileClasspath.get().files.sortedBy { it.name }.forEach {
-            println("Resolved compileClasspath artifact: ${it.name}")
+        listOf(configurations.compileClasspath.get(), configurations.runtimeClasspath.get()).forEach { configuration ->
+            configuration.files.sortedBy { it.name }.forEach {
+                println("Resolved ${configuration.name} artifact: ${it.name}")
+            }
         }
     }
 }
