@@ -5,7 +5,7 @@ import argparse, hashlib, json, re, subprocess
 from pathlib import Path
 from typing import Any
 
-LEGAL_NAME = re.compile(r"^(LICENSE|LICENCE|COPYING|NOTICE|COPYRIGHT|PATENTS|UNLICENSE)([._ -].*)?$", re.I)
+LEGAL_NAME = re.compile(r"^(LICENSE|LICENCE|COPYING|NOTICE|COPYRIGHT|PATENTS|UNLICENSE|AUTHORS)([._ -].*)?$", re.I)
 
 def read_text(path: Path) -> str | None:
     try:
@@ -20,7 +20,7 @@ def legal_files(root: Path, explicit: str | None = None):
     if explicit:
         candidates.add((root / explicit).resolve())
     try:
-        candidates.update(p.resolve() for p in root.iterdir() if p.is_file() and LEGAL_NAME.match(p.name))
+        candidates.update(p.resolve() for p in root.rglob("*") if p.is_file() and LEGAL_NAME.match(p.name) and not any(part in {".git", "target"} for part in p.parts))
     except OSError:
         pass
     return [(p, text) for p in sorted(candidates) if (text := read_text(p))]
