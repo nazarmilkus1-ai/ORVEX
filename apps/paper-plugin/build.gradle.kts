@@ -39,3 +39,7 @@ tasks.jar {
 tasks.shadowJar {
     archiveClassifier.set("")
 }
+
+dependencyLocking {
+    lockAllConfigurations()
+}
