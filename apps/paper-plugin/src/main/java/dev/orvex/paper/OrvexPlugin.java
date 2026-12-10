@@ -328,6 +328,15 @@ public final class OrvexPlugin extends JavaPlugin {
 
     private boolean persistCommandJournalLocked() {
         try {
+            while (commandJournal.size() > 500) {
+                String removable = commandJournal.entrySet().stream()
+                        .filter(entry -> !"started".equals(entry.getValue().state))
+                        .map(Map.Entry::getKey)
+                        .findFirst()
+                        .orElse(null);
+                if (removable == null) break;
+                commandJournal.remove(removable);
+            }
             JsonArray entries = new JsonArray();
             for (Map.Entry<String, CommandRecord> entry : commandJournal.entrySet()) {
                 JsonObject item = new JsonObject();
