@@ -132,6 +132,8 @@ The first Paper plugin release targets Paper 1.21.4 and Java 21. It reports serv
 
 The dedicated `/dashboard/monitoring` route displays live metrics for every server the account can read. Data refreshes every 10 seconds without overlapping requests.
 
+Users with the `logs.read` permission also see the server log panel. It displays the latest 100 records and refreshes every two seconds. The API retains up to seven days and 10,000 records per server.
+
 - Connection state, Paper and Minecraft versions, and last agent update.
 - TPS, MSPT, online/max players, JVM memory used/maximum, and server uptime.
 - TPS health: 18 or higher is healthy, 15–17.9 is degraded, below 15 is critical.
