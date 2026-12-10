@@ -850,7 +850,7 @@ function ServerLogsPanel({ serverId, session }: { serverId: string; session: Ses
 
   useEffect(() => startPolling<ServerLogData[]>({
     intervalMs: 2_000,
-    fetchSnapshot: () => protectedRequest<ServerLogData[]>(\`/api/v1/servers/\${serverId}/logs?limit=100\`, session),
+    fetchSnapshot: () => protectedRequest<ServerLogData[]>(`/api/v1/servers/${serverId}/logs?limit=100`, session),
     onSnapshot: setLogs,
     onError: (pollError) => setError(pollError instanceof Error ? pollError.message : "Не вдалося завантажити логи сервера."),
   }), [serverId, session.access_token]);
@@ -864,7 +864,7 @@ function ServerLogsPanel({ serverId, session }: { serverId: string; session: Ses
           {[...logs].reverse().map((entry) => (
             <div className="server-log-row" key={entry.event_id}>
               <time>{new Date(entry.occurred_at).toLocaleTimeString()}</time>
-              <span className={\`server-log-level log-\${entry.level.toLowerCase()}\`}>{entry.level}</span>
+              <span className={`server-log-level log-${entry.level.toLowerCase()}`}>{entry.level}</span>
               <code>{entry.logger}</code>
               <span className="server-log-message">{entry.message}</span>
             </div>
