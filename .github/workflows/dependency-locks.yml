@@ -42,6 +42,8 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/orvex_test
     steps:
       - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
         with:
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
           fetch-depth: 0
