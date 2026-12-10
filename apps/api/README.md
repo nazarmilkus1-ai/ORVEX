@@ -255,10 +255,11 @@ This is an automated PostgreSQL-backed API integration test. The Container Build
 - `POST /api/v1/servers/{server_id}/commands` requires `commands.execute` and accepts a single command string up to 256 characters. The target server must have a fresh online connection.
 - `GET /api/v1/servers/{server_id}/commands` returns the latest 50 command records. `GET /api/v1/servers/{server_id}/commands/{command_id}` returns one account-scoped command and its execution state.
 - Commands are stored in PostgreSQL with a 60-second deadline and an audit event. The Agent Gateway dispatches queued commands to the currently fenced Paper connection.
-- Agent messages are `command.execute`, `command.ack`, and `command.result`. The API distinguishes queued, sent, running, succeeded, failed and expired states.
+- Agent messages are `command.execute`, `command.ack`, and `command.result`. The API distinguishes queued, sent, running, succeeded, failed, expired and unknown states. Command results may include bounded plain-text output (up to 8 KiB and 100 lines), stored as `result_output` with an `output_truncated` flag.
 - A Paper command acknowledgement means the plugin accepted the request for dispatch. A successful result means Bukkit accepted the command for dispatch; it is not proof that every command-specific side effect completed.
 - Commands run through Paper's Bukkit console sender on the server main thread. The plugin does not expose the host operating system shell or arbitrary process execution.
-- Delivery is at-most-once: the API marks a command as sent before writing it to the WebSocket. A connection loss after dispatch can leave the command without a result until its deadline, rather than risk replaying a command with duplicate side effects.
+- The API retries unfinished deliveries every 10 seconds with the same command UUID until the original 60-second deadline. The Paper plugin's durable journal prevents a repeated UUID from dispatching twice and returns the saved result. If the plugin restarts after recording `started` but before persisting completion, the result is `unknown` and the command is never replayed.
+- Terminal command history is account-scoped and pruned on command creation: records older than seven days and records beyond the latest 500 terminal commands per server are deleted.
 
 ## Historical server metrics
 
