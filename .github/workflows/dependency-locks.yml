@@ -93,7 +93,7 @@ jobs:
           bash apps/paper-plugin/scripts/verify-paper-api-checksums.sh
 
       - name: Generate Gradle locks
-        run: gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom --offline --write-locks
+        run: gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom --write-locks
 
       - name: Verify generated lock state
         run: |
