@@ -2586,6 +2586,76 @@ mod tests {
         .expect("second connection ID should be readable")
         .expect("second connection should be active");
         assert_ne!(first_connection_id, second_connection_id);
+        let snapshot_cursor = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
+            "SELECT last_player_snapshot_at FROM servers WHERE id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("new connection should reset the player snapshot cursor");
+        assert!(snapshot_cursor.is_none());
+
+        let reconnect_snapshot_time = Utc::now().timestamp_millis();
+        let reconnect_snapshot = PlayerSnapshot {
+            snapshot_id: Uuid::new_v4(),
+            observed_at_ms: reconnect_snapshot_time,
+            players: vec![PlayerSnapshotEntry {
+                uuid: player_uuid,
+                username: "ReconnectPlayer".to_owned(),
+            }],
+        };
+        let stale_connection_snapshot = PlayerSnapshot {
+            snapshot_id: Uuid::new_v4(),
+            observed_at_ms: reconnect_snapshot_time + 1,
+            players: vec![PlayerSnapshotEntry {
+                uuid: Uuid::new_v4(),
+                username: "StaleSocket".to_owned(),
+            }],
+        };
+        assert!(
+            !save_agent_players(&state, server_id, first_connection_id, &stale_connection_snapshot)
+                .await
+                .expect("replaced connection player snapshot should be fenced")
+        );
+        assert!(
+            save_agent_players(&state, server_id, second_connection_id, &reconnect_snapshot)
+                .await
+                .expect("new connection player snapshot should be saved")
+        );
+        let reconnected_player = sqlx::query_as::<_, (bool, String, Uuid)>(
+            "SELECT online, username, connection_id FROM server_players
+             WHERE server_id = $1 AND player_uuid = $2",
+        )
+        .bind(server_id)
+        .bind(player_uuid)
+        .fetch_one(&pool)
+        .await
+        .expect("reconnected player presence should be readable");
+        assert_eq!(
+            reconnected_player,
+            (true, "ReconnectPlayer".to_owned(), second_connection_id)
+        );
+
+        let older_snapshot = PlayerSnapshot {
+            snapshot_id: Uuid::new_v4(),
+            observed_at_ms: reconnect_snapshot_time - 1,
+            players: Vec::new(),
+        };
+        assert!(
+            save_agent_players(&state, server_id, second_connection_id, &older_snapshot)
+                .await
+                .expect("stale snapshot should be safely acknowledged")
+        );
+        let player_after_stale_snapshot = sqlx::query_scalar::<_, bool>(
+            "SELECT online FROM server_players
+             WHERE server_id = $1 AND player_uuid = $2",
+        )
+        .bind(server_id)
+        .bind(player_uuid)
+        .fetch_one(&pool)
+        .await
+        .expect("player presence should remain readable");
+        assert!(player_after_stale_snapshot);
 
         let stale_status = ServerStatus {
             online_players: 0,
