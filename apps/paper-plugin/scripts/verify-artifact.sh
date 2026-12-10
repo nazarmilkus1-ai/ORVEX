@@ -33,7 +33,7 @@ require_entry "dev/orvex/paper/OrvexPlugin.class"
 require_entry "com/google/gson/Gson.class"
 require_entry "net/kyori/adventure/text/serializer/plain/PlainTextComponentSerializer.class"
 
-if grep -Eq '^org/bukkit/' "${entries_file}"; then
+if grep -Eq '^org/bukkit/' "${entries_file}" || grep -Eq '^io/papermc/paper/' "${entries_file}"; then
   echo "Paper/Bukkit API classes were packaged into the plugin JAR." >&2
   exit 1
 fi
@@ -60,7 +60,7 @@ fi
   echo "- com/google/gson/Gson.class"
   echo "- net/kyori/adventure/text/serializer/plain/PlainTextComponentSerializer.class"
   echo
-  echo "Server API packaging check: OK (no org/bukkit classes)"
+  echo "Server API packaging check: OK (no org/bukkit or io/papermc/paper classes)"
   echo "Dependency signature metadata check: OK"
   echo
   echo "Bundled license/notice files:"
