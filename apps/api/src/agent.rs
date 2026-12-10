@@ -51,6 +51,7 @@ pub fn protected_routes() -> Router<AgentState> {
         .route("/api/v1/servers", get(list_servers).post(create_server))
         .route("/api/v1/servers/{server_id}/metrics", get(server_metrics))
         .route("/api/v1/servers/{server_id}/logs", get(list_server_logs))
+        .route("/api/v1/servers/{server_id}/players", get(list_server_players))
         .route(
             "/api/v1/servers/{server_id}/commands",
             get(list_server_commands).post(create_server_command),
@@ -159,6 +160,34 @@ struct ServerLogsQuery {
     limit: Option<i64>,
 }
 
+#[derive(Deserialize)]
+struct PlayerSnapshot {
+    snapshot_id: Uuid,
+    observed_at_ms: i64,
+    players: Vec<PlayerSnapshotEntry>,
+}
+
+#[derive(Deserialize)]
+struct PlayerSnapshotEntry {
+    uuid: Uuid,
+    username: String,
+}
+
+#[derive(Serialize, FromRow)]
+struct ServerPlayer {
+    player_uuid: Uuid,
+    username: String,
+    first_seen_at: DateTime<Utc>,
+    last_seen_at: DateTime<Utc>,
+    online: bool,
+}
+
+#[derive(FromRow)]
+struct PlayerSnapshotCursor {
+    account_id: Uuid,
+    last_player_snapshot_at: Option<DateTime<Utc>>,
+}
+
 #[derive(Serialize, FromRow)]
 struct ServerLog {
     id: i64,
@@ -188,6 +217,149 @@ struct ServerCommand {
 struct PendingCommand {
     id: Uuid,
     command: String,
+}
+
+async fn list_server_players(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Path(server_id): Path<Uuid>,
+) -> Response {
+    if !has_permission(&claims, "players.read") {
+        return auth::forbidden();
+    }
+
+    let players = sqlx::query_as::<_, ServerPlayer>(
+        "SELECT p.player_uuid, p.username, p.first_seen_at, p.last_seen_at, p.online
+         FROM server_players p
+         JOIN servers s ON s.id = p.server_id AND s.account_id = p.account_id
+         WHERE p.server_id = $1 AND p.account_id = $2
+           AND p.online = TRUE
+           AND s.connection_state = 'online'
+           AND s.last_seen_at >= NOW() - INTERVAL '45 seconds'
+         ORDER BY p.username COLLATE \"C\" ASC",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .fetch_all(&state.pool)
+    .await;
+
+    match players {
+        Ok(players) => Json(players).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server players could not be loaded");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+fn valid_player_snapshot(snapshot: &PlayerSnapshot) -> bool {
+    if snapshot.players.len() > 200 {
+        return false;
+    }
+    let Some(observed_at) = DateTime::<Utc>::from_timestamp_millis(snapshot.observed_at_ms) else {
+        return false;
+    };
+    let age = Utc::now() - observed_at;
+    if age.num_seconds() > 120 || age.num_seconds() < -60 {
+        return false;
+    }
+
+    let mut ids = std::collections::HashSet::with_capacity(snapshot.players.len());
+    snapshot.players.iter().all(|player| {
+        !player.username.is_empty()
+            && player.username.len() <= 16
+            && player.username.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || byte == b'_'
+            })
+            && ids.insert(player.uuid)
+    })
+}
+
+async fn save_agent_players(
+    state: &AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+    snapshot: &PlayerSnapshot,
+) -> Result<bool, sqlx::Error> {
+    let observed_at = DateTime::<Utc>::from_timestamp_millis(snapshot.observed_at_ms)
+        .expect("validated player snapshot timestamp");
+    let mut transaction = state.pool.begin().await?;
+    let cursor = sqlx::query_as::<_, PlayerSnapshotCursor>(
+        "SELECT account_id, last_player_snapshot_at
+         FROM servers
+         WHERE id = $1 AND agent_connection_id = $2
+         FOR UPDATE",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+
+    let Some(cursor) = cursor else {
+        return Ok(false);
+    };
+
+    if cursor.last_player_snapshot_at.is_some_and(|last| observed_at <= last) {
+        transaction.commit().await?;
+        return Ok(true);
+    }
+
+    let player_ids: Vec<Uuid> = snapshot.players.iter().map(|player| player.uuid).collect();
+    for player in &snapshot.players {
+        sqlx::query(
+            "INSERT INTO server_players (
+                server_id, account_id, player_uuid, username,
+                first_seen_at, last_seen_at, online, connection_id, last_snapshot_id
+             )
+             VALUES ($1, $2, $3, $4, $5, $5, TRUE, $6, $7)
+             ON CONFLICT (server_id, player_uuid) DO UPDATE
+             SET username = EXCLUDED.username,
+                 first_seen_at = CASE
+                     WHEN server_players.online THEN server_players.first_seen_at
+                     ELSE EXCLUDED.first_seen_at
+                 END,
+                 last_seen_at = EXCLUDED.last_seen_at,
+                 online = TRUE,
+                 connection_id = EXCLUDED.connection_id,
+                 last_snapshot_id = EXCLUDED.last_snapshot_id,
+                 updated_at = NOW()",
+        )
+        .bind(server_id)
+        .bind(cursor.account_id)
+        .bind(player.uuid)
+        .bind(&player.username)
+        .bind(observed_at)
+        .bind(connection_id)
+        .bind(snapshot.snapshot_id)
+        .execute(&mut *transaction)
+        .await?;
+    }
+
+    sqlx::query(
+        "UPDATE server_players
+         SET online = FALSE, updated_at = NOW()
+         WHERE server_id = $1 AND online = TRUE
+           AND NOT (player_uuid = ANY($2))",
+    )
+    .bind(server_id)
+    .bind(&player_ids)
+    .execute(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "UPDATE servers
+         SET last_player_snapshot_at = $3, last_player_snapshot_id = $4
+         WHERE id = $1 AND agent_connection_id = $2",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .bind(observed_at)
+    .bind(snapshot.snapshot_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(true)
 }
 
 async fn list_server_logs(
@@ -895,6 +1067,19 @@ async fn disconnect_agent(
     }
 
     if let Err(error) = sqlx::query(
+        "UPDATE server_players SET online = FALSE, updated_at = NOW()
+         WHERE server_id = $1 AND account_id = $2 AND online = TRUE",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "server players could not be marked offline after credential revocation");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    if let Err(error) = sqlx::query(
         "UPDATE server_pairing_tokens
          SET consumed_at = NOW()
          WHERE server_id = $1 AND consumed_at IS NULL",
@@ -1483,6 +1668,17 @@ async fn agent_socket(
                 {
                     tracing::warn!(error = %error, server_id = %server_id, "agent stale state could not be saved");
                 }
+                if let Err(error) = sqlx::query(
+                    "UPDATE server_players SET online = FALSE, updated_at = NOW()
+                     WHERE server_id = $1 AND connection_id = $2 AND online = TRUE",
+                )
+                .bind(server_id)
+                .bind(connection_id)
+                .execute(&state.pool)
+                .await
+                {
+                    tracing::warn!(error = %error, server_id = %server_id, "stale server players could not be marked offline");
+                }
                 break;
             }
         };
@@ -1587,6 +1783,31 @@ async fn agent_socket(
                                 .await
                         {
                             tracing::error!(error = %error, server_id = %server_id, "queued server commands could not be dispatched");
+                            break;
+                        }
+                    }
+                    "players.snapshot" => {
+                        let snapshot = match serde_json::from_value::<PlayerSnapshot>(envelope.payload) {
+                            Ok(snapshot) if valid_player_snapshot(&snapshot) => snapshot,
+                            _ => break,
+                        };
+                        match save_agent_players(&state, server_id, connection_id, &snapshot).await {
+                            Ok(true) => {}
+                            Ok(false) => break,
+                            Err(error) => {
+                                tracing::error!(error = %error, server_id = %server_id, "player snapshot could not be persisted");
+                                break;
+                            }
+                        }
+                        if send_agent_message(
+                            &mut socket,
+                            "players.snapshot.ack",
+                            Some(snapshot.snapshot_id),
+                            json!({"snapshot_id": snapshot.snapshot_id}),
+                        )
+                        .await
+                        .is_err()
+                        {
                             break;
                         }
                     }
@@ -1744,12 +1965,67 @@ async fn agent_socket(
     {
         tracing::warn!(error = %error, server_id = %server_id, "agent disconnect state could not be saved");
     }
+    if let Err(error) = sqlx::query(
+        "UPDATE server_players SET online = FALSE, updated_at = NOW()
+         WHERE server_id = $1 AND connection_id = $2 AND online = TRUE",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .execute(&state.pool)
+    .await
+    {
+        tracing::warn!(error = %error, server_id = %server_id, "disconnected server players could not be marked offline");
+    }
     tracing::info!(server_id = %server_id, "Paper agent disconnected");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_snapshots_are_bounded_and_validated() {
+        let valid = PlayerSnapshot {
+            snapshot_id: Uuid::new_v4(),
+            observed_at_ms: Utc::now().timestamp_millis(),
+            players: vec![PlayerSnapshotEntry {
+                uuid: Uuid::new_v4(),
+                username: "Steve_123".to_owned(),
+            }],
+        };
+        assert!(valid_player_snapshot(&valid));
+
+        let duplicate_uuid = Uuid::new_v4();
+        let duplicate = PlayerSnapshot {
+            snapshot_id: Uuid::new_v4(),
+            observed_at_ms: Utc::now().timestamp_millis(),
+            players: vec![
+                PlayerSnapshotEntry { uuid: duplicate_uuid, username: "Steve".to_owned() },
+                PlayerSnapshotEntry { uuid: duplicate_uuid, username: "Alex".to_owned() },
+            ],
+        };
+        assert!(!valid_player_snapshot(&duplicate));
+
+        let invalid_name = PlayerSnapshot {
+            snapshot_id: Uuid::new_v4(),
+            observed_at_ms: Utc::now().timestamp_millis(),
+            players: vec![PlayerSnapshotEntry {
+                uuid: Uuid::new_v4(),
+                username: "Bad Name".to_owned(),
+            }],
+        };
+        assert!(!valid_player_snapshot(&invalid_name));
+
+        let oversized = PlayerSnapshot {
+            snapshot_id: Uuid::new_v4(),
+            observed_at_ms: Utc::now().timestamp_millis(),
+            players: (0..201).map(|index| PlayerSnapshotEntry {
+                uuid: Uuid::new_v4(),
+                username: format!("Player{index}"),
+            }).collect(),
+        };
+        assert!(!valid_player_snapshot(&oversized));
+    }
 
     #[test]
     fn server_commands_are_normalized_and_bounded() {
