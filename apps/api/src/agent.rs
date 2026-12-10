@@ -1902,7 +1902,11 @@ async fn dispatch_pending_moderation_actions(
     server_id: Uuid,
     connection_id: Uuid,
 ) -> Result<(), String> {
-    let mut transaction = state.pool.begin().await.map_err(|error| error.to_string())?;
+    let mut transaction = state
+        .pool
+        .begin()
+        .await
+        .map_err(|error| error.to_string())?;
 
     let expired = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, String)>(
         "UPDATE moderation_actions
@@ -1995,7 +1999,10 @@ async fn dispatch_pending_moderation_actions(
         .map_err(|error| error.to_string())?;
     }
 
-    transaction.commit().await.map_err(|error| error.to_string())?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| error.to_string())?;
     for action in actions {
         send_agent_message(
             socket,
@@ -2086,7 +2093,10 @@ async fn save_agent_moderation_result(
     let Some((account_id, actor_user_id, status, player_uuid, action_type)) = action else {
         return Ok(false);
     };
-    if matches!(status.as_str(), "succeeded" | "failed" | "expired" | "unknown") {
+    if matches!(
+        status.as_str(),
+        "succeeded" | "failed" | "expired" | "unknown"
+    ) {
         transaction.commit().await?;
         return Ok(true);
     }
@@ -2279,8 +2289,13 @@ async fn agent_socket(
                             break;
                         }
                         if let Err(error) = dispatch_pending_moderation_actions(
-                            &state, &mut socket, server_id, connection_id,
-                        ).await {
+                            &state,
+                            &mut socket,
+                            server_id,
+                            connection_id,
+                        )
+                        .await
+                        {
                             tracing::error!(error = %error, server_id = %server_id, "queued moderation actions could not be dispatched");
                             break;
                         }
@@ -2378,11 +2393,17 @@ async fn agent_socket(
                         }
                     }
                     "player.moderation.ack" => {
-                        let Some(action_id) = envelope.payload.get("action_id")
+                        let Some(action_id) = envelope
+                            .payload
+                            .get("action_id")
                             .and_then(Value::as_str)
                             .and_then(|value| Uuid::parse_str(value).ok())
-                        else { break; };
-                        match save_agent_moderation_ack(&state, server_id, connection_id, action_id).await {
+                        else {
+                            break;
+                        };
+                        match save_agent_moderation_ack(&state, server_id, connection_id, action_id)
+                            .await
+                        {
                             Ok(true) => {}
                             Ok(false) => break,
                             Err(error) => {
@@ -2392,28 +2413,57 @@ async fn agent_socket(
                         }
                     }
                     "player.moderation.result" => {
-                        let Some(action_id) = envelope.payload.get("action_id")
+                        let Some(action_id) = envelope
+                            .payload
+                            .get("action_id")
                             .and_then(Value::as_str)
                             .and_then(|value| Uuid::parse_str(value).ok())
-                        else { break; };
-                        let Some(success) = envelope.payload.get("success").and_then(Value::as_bool)
-                        else { break; };
-                        let outcome_unknown = envelope.payload.get("outcome_unknown")
-                            .and_then(Value::as_bool).unwrap_or(false);
-                        let result_code = envelope.payload.get("result_code")
-                            .and_then(Value::as_str).unwrap_or("");
-                        let message = envelope.payload.get("message")
-                            .and_then(Value::as_str).unwrap_or("");
-                        if result_code.is_empty() || result_code.len() > 64
-                            || !result_code.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+                        else {
+                            break;
+                        };
+                        let Some(success) =
+                            envelope.payload.get("success").and_then(Value::as_bool)
+                        else {
+                            break;
+                        };
+                        let outcome_unknown = envelope
+                            .payload
+                            .get("outcome_unknown")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let result_code = envelope
+                            .payload
+                            .get("result_code")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let message = envelope
+                            .payload
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        if result_code.is_empty()
+                            || result_code.len() > 64
+                            || !result_code.bytes().all(|byte| {
+                                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
+                            })
                             || message.len() > 512
                             || message.chars().any(char::is_control)
                             || (outcome_unknown && success)
-                        { break; }
+                        {
+                            break;
+                        }
                         match save_agent_moderation_result(
-                            &state, server_id, connection_id, action_id,
-                            success, outcome_unknown, result_code, message,
-                        ).await {
+                            &state,
+                            server_id,
+                            connection_id,
+                            action_id,
+                            success,
+                            outcome_unknown,
+                            result_code,
+                            message,
+                        )
+                        .await
+                        {
                             Ok(true) => {}
                             Ok(false) => break,
                             Err(error) => {
