@@ -28,12 +28,18 @@ require_entry() {
 }
 
 require_entry "plugin.yml"
+require_entry "META-INF/ORVEX-THIRD-PARTY-NOTICES.md"
 require_entry "dev/orvex/paper/OrvexPlugin.class"
 require_entry "com/google/gson/Gson.class"
 require_entry "net/kyori/adventure/text/serializer/plain/PlainTextComponentSerializer.class"
 
 if grep -Eq '^org/bukkit/' "${entries_file}"; then
   echo "Paper/Bukkit API classes were packaged into the plugin JAR." >&2
+  exit 1
+fi
+
+if grep -Eq '^com/mojang/brigadier/' "${entries_file}" || grep -Eq '^net/md_5/bungee/api/chat/' "${entries_file}"; then
+  echo "Compile-only Minecraft command/chat API classes were packaged into the plugin JAR." >&2
   exit 1
 fi
 
@@ -49,6 +55,7 @@ fi
   echo
   echo "Required entries: OK"
   echo "- plugin.yml"
+echo "- META-INF/ORVEX-THIRD-PARTY-NOTICES.md"
   echo "- dev/orvex/paper/OrvexPlugin.class"
   echo "- com/google/gson/Gson.class"
   echo "- net/kyori/adventure/text/serializer/plain/PlainTextComponentSerializer.class"
@@ -57,7 +64,8 @@ fi
   echo "Dependency signature metadata check: OK"
   echo
   echo "Bundled license/notice files:"
-  if ! grep -Ei '(^|/)(LICENSE|NOTICE)([-_.][^/]*)?$' "${entries_file}"; then
+  if ! 
+grep -Ei '(^|/)(LICENSE|NOTICE)([-_.][^/]*)?$|ORVEX-THIRD-PARTY-NOTICES' "${entries_file}"; then
     echo "NONE FOUND"
   fi
   echo
