@@ -165,3 +165,25 @@ This is an explicit unresolved reproducibility and supply-chain verification gap
 The dependency-lock workflow now documents this exception and does not claim that the Paper API snapshot is covered by SHA-256 verification. Rust and Dashboard lock-based checks are green. The Paper plugin builds, but its mutable Paper API dependency remains a release-readiness issue.
 
 PR #7 remains Draft and unmerged. No changes were made to `main`, and no production deployment was performed.
+
+
+## Paper plugin SBOM and artifact inspection pipeline (2026-12-10)
+
+Added CycloneDX Gradle plugin `org.cyclonedx.bom:3.6.1` to the Paper plugin build. The official plugin documentation states that it generates a CycloneDX SBOM from Gradle's resolved direct and transitive dependency graph. The Paper plugin Direct SBOM is configured to include `runtimeClasspath` and `compileClasspath`, while excluding test configurations and failing when dependencies cannot be resolved.
+
+Added `apps/paper-plugin/scripts/verify-artifact.sh`. It checks the single shaded plugin JAR for:
+- `plugin.yml` and the declared plugin main class;
+- bundled Gson and Adventure plain serializer classes;
+- absence of packaged Bukkit/Paper API classes;
+- absence of stale dependency signature files;
+- SHA-256 digest and an inventory of embedded LICENSE/NOTICE entries.
+
+Updated Paper Plugin CI to build the shaded JAR, generate CycloneDX JSON SBOM files, inspect the final JAR, and upload the JAR, SBOMs, and inspection report as a 30-day workflow artifact.
+
+The dependency-lock workflow successfully regenerated Gradle SHA-256 verification metadata for CycloneDX 3.6.1 after the first Paper CI attempt correctly rejected the plugin marker POM as not yet present in the verification metadata. The subsequent dependency-lock workflow run 48617552277 completed successfully. The metadata now contains checksums for CycloneDX plugin artifacts.
+
+### Audit status
+
+The pipeline is in place, but the final JAR and generated SBOM have not yet been inspected. Do not mark the transitive license audit complete until the Paper Plugin CI succeeds, its uploaded artifact is retrieved, and every SBOM component's declared license plus every bundled LICENSE/NOTICE file is reviewed. Missing or ambiguous license metadata must remain explicitly unresolved, not guessed.
+
+The mutable Paper API SNAPSHOT limitation described above remains open.
