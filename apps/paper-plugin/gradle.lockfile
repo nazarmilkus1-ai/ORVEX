@@ -56,4 +56,4 @@ org.joml:joml:1.10.8=compileClasspath
 org.jspecify:jspecify:1.0.0=compileClasspath
 org.slf4j:slf4j-api:2.0.9=compileClasspath
 org.yaml:snakeyaml:2.2=compileClasspath
-empty=annotationProcessor,shadow,testAnnotationProcessor
+empty=annotationProcessor,cyclonedxBom,shadow,testAnnotationProcessor
