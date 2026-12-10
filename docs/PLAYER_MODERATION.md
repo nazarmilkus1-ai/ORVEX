@@ -110,8 +110,8 @@ A player leaving the server between selection and execution is handled by the AP
 - PostgreSQL-backed API integration coverage verifies action creation, permission checks, account isolation, WebSocket delivery, receipt acknowledgement, final result persistence, and audit records.
 - Dashboard CI passed.
 - Paper Plugin CI passed.
-- Container Build passed on the preceding PR revision, including disposable Compose startup, API/Dashboard readiness, migrations, identity lifecycle, and a real Paper 1.21.4 plugin connection.
-- The staging smoke test now includes end-to-end UUID ban and unban requests through the API, Agent WebSocket, Paper plugin, local ban list, and moderation history. This new moderation-specific test is awaiting CI execution.
+- Container Build passed on the latest PR head. Disposable Compose startup, API/Dashboard readiness, database migrations, identity lifecycle, and the real Paper 1.21.4 integration all passed.
+- The latest staging smoke test passed end to end. It issued UUID ban and unban requests through the API, Agent WebSocket, and Paper plugin, verified the local Paper ban list, and checked moderation history.
 - A live-player kick is not yet covered by the staging smoke test because it requires a connected test client. Kick behavior remains covered by API validation and plugin-level execution paths, but full live-player verification is outstanding.
 
 ## Release boundary
