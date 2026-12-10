@@ -13,7 +13,7 @@ repositories {
 }
 
 dependencies {
-    // Keep the Maven SNAPSHOT coordinate; verification-metadata.xml pins the resolved timestamped artifact by SHA-256.
+    // The changing SNAPSHOT is checked against exact cached artifact hashes before offline builds.
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
     compileOnly("org.apache.logging.log4j:log4j-core:2.24.3")
     implementation("com.google.code.gson:gson:2.11.0")
@@ -60,4 +60,14 @@ tasks.cyclonedxDirectBom {
 tasks.withType<org.gradle.api.tasks.bundling.AbstractArchiveTask>().configureEach {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
+}
+
+
+// Resolve compile-time APIs before the dedicated Paper API checksum guard runs.
+tasks.register("resolveCompileClasspathArtifacts") {
+    doLast {
+        configurations.compileClasspath.get().files.sortedBy { it.name }.forEach {
+            println("Resolved compileClasspath artifact: ${it.name}")
+        }
+    }
 }
