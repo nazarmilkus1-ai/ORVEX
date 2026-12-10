@@ -362,3 +362,12 @@ The dependency-lock workflow now generates docs/legal/THIRD_PARTY_NOTICES.md fro
 The API and Worker container images install the generated notice at /usr/share/doc/orvex/THIRD_PARTY_NOTICES.md. The Dashboard image serves it as /THIRD_PARTY_NOTICES.md. The Paper plugin retains its separately embedded META-INF/ORVEX-THIRD-PARTY-NOTICES.md.
 
 Container base-image and operating-system packages remain outside this application-dependency notice. Debian/Alpine packages, nginx, ca-certificates, curl, and the Rust/Node build toolchains still need a separate image SBOM and license review. The generated notices are a distribution aid, not a legal clearance.
+
+
+### Target-specific r-efi packages
+
+r-efi@5.3.0 and r-efi@7.2.0 remain in Cargo.lock and therefore appear in the metadata inventory. They do not appear in the API or Worker production dependency graphs resolved for the Linux CI runner, so they are not included in the current Linux artifact notices. This is a target-scoped result, not a conclusion that their licenses were reviewed for every platform. If ORVEX adds Windows, UEFI, or another target that resolves these packages, generate that target's dependency graph and include the exact archive notices before distributing it.
+
+### crc-catalog 2.5.0 notice files
+
+crc-catalog@2.5.0 declares MIT OR Apache-2.0. Its packaged license files use SPDX names under LICENSES/ (Apache-2.0.txt and MIT.txt), rather than the common LICENSE-* naming convention. The notice generator now recognizes these SPDX-named files and includes both in the generated API/Worker notices. The package's upstream source is https://github.com/akhilles/crc-catalog. The generated report records the package/version association for each included text.
