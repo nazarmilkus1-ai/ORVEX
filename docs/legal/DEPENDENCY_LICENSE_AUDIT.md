@@ -301,3 +301,50 @@ No missing license metadata was found in these three generated inventories. That
 5. Obtain legal review for any license whose conditions interact with the proprietary distribution model.
 
 The metadata inventory is generated and committed in the PR branch. The broader third-party compliance review remains open.
+
+
+## Manual triage of non-standard license metadata (2026-12-10)
+
+This is a preliminary interpretation of the SPDX metadata and upstream license descriptions. It does not replace checking the exact source archive for every resolved version.
+
+### Unicode-3.0
+
+The Unicode License v3 is an OSI-approved permissive license. Its notice requires the copyright and permission notice to accompany copies of the relevant data/software or appear in associated documentation. Include the exact upstream notice for the ICU/Unicode packages where their code or data is distributed.
+
+Sources:
+- [OSI: Unicode License v3](https://opensource.org/license/unicode-3.0)
+- [Unicode Consortium licensing FAQ](https://www.unicode.org/faq/unicode_license.html)
+
+### CDLA-Permissive-2.0
+
+The two resolved `webpki-roots` versions report CDLA-Permissive-2.0. Upstream describes the package as containing trusted CA root data derived from CCADB. Section 2.1 of CDLA-Permissive-2.0 requires the agreement text to be made available when sharing the data. The CDLA FAQ explains that version 2.0 deliberately does not impose the old version 1.0 attribution-notice requirement. Keep the complete agreement text in the applicable third-party notices if the data is distributed.
+
+Sources:
+- [webpki-roots upstream repository](https://github.com/rustls/webpki-roots)
+- [CDLA-Permissive-2.0 FAQ](https://cdla.dev/faq-resources/faq/)
+- [SPDX: CDLA-Permissive-2.0](https://spdx.org/licenses/CDLA-Permissive-2.0.html)
+
+### CC-BY-4.0 in the Dashboard lockfile
+
+`caniuse-lite@1.0.30001832` reports CC-BY-4.0 and is marked `dev: true` in `package-lock.json`. The license requires appropriate credit, a link to the license, and an indication of changes when licensed material is shared. The lockfile classification indicates a development dependency; it does not prove whether any of its data is copied into the production bundle. Check the actual Dashboard build output before deciding whether its attribution belongs in the shipped notices.
+
+Sources:
+- [caniuse-lite upstream LICENSE](https://github.com/browserslist/caniuse-lite/blob/main/LICENSE)
+- [Creative Commons Attribution 4.0 legal code](https://creativecommons.org/licenses/by/4.0/legalcode.en)
+
+### Combined and alternative expressions
+
+- `ring@0.17.14` reports `Apache-2.0 AND ISC`. Its upstream source tree contains separate license files for Apache-derived code and ISC-licensed code, including `LICENSE`, `LICENSE-BoringSSL`, and `LICENSE-other-bits`. Preserve the applicable notices from the exact crate archive.
+- `matchit@0.8.4` reports `MIT AND BSD-3-Clause`. Preserve both applicable license notices.
+- `r-efi@5.3.0` and `r-efi@7.2.0` report `MIT OR Apache-2.0 OR LGPL-2.1-or-later`. The `OR` expression describes alternatives, so the LGPL option does not by itself establish that the project must distribute under LGPL. Verify that the exact crate archives provide the MIT and/or Apache alternatives and select one explicitly in the notices/compliance record.
+- `source-map-js@1.3.0` and `caniuse-lite@1.0.30001832` are both marked `dev: true` in the npm lockfile. Their inclusion in a distributable artifact must be determined from the final build output, not from the lockfile alone.
+
+Sources:
+- [ring 0.17.14 license files](https://docs.rs/crate/ring/0.17.14/source/LICENSE)
+- [SPDX: MIT](https://spdx.org/licenses/MIT.html)
+- [SPDX: BSD-3-Clause](https://spdx.org/licenses/BSD-3-Clause)
+- [SPDX: ISC](https://spdx.org/licenses/ISC)
+
+### Triage result
+
+No immediate copyleft blocker is established by these metadata expressions alone. The remaining work is to inspect the exact source archives, identify which components are shipped in each API/Worker/Dashboard artifact, and generate notices containing the required license texts and copyright statements. Do not treat this triage as legal approval of the proprietary distribution model.
