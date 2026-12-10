@@ -87,13 +87,29 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      # The Paper API is currently a mutable SNAPSHOT. Gradle verification metadata
-      # cannot establish a stable checksum for that dependency. See the dependency audit.
+      # Remove the stale Paper API checksum entry so Gradle can regenerate it
+      # from the exact timestamped snapshot artifact resolved in this build.
+      - name: Prepare Paper API checksum refresh
+        run: |
+          python - <<'PY'
+          import re
+          path = "apps/paper-plugin/gradle/verification-metadata.xml"
+          with open(path, encoding="utf-8") as stream:
+              content = stream.read()
+          pattern = re.compile(
+              r'(?ms)^\\s*<component group="io\\.papermc\\.paper" name="paper-api" version="[^"]+">.*?^\\s*</component>\\s*'
+          )
+          content, count = pattern.subn("", content)
+          assert count == 1, f"Expected one existing Paper API component entry, found {count}"
+          with open(path, "w", encoding="utf-8", newline="\\n") as stream:
+              stream.write(content)
+          PY
+
       - name: Generate Gradle locks and SHA-256 verification metadata
         run: >-
           gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom
-          --update-locks io.papermc.paper:paper-api
           --write-locks
+          --write-verification-metadata sha256
 
       - name: Verify generated lock state
         run: |
