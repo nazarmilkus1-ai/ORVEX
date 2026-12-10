@@ -47,10 +47,10 @@ dependencyLocking {
 }
 
 
-// Include both runtime-shaded libraries and server-provided compile-time APIs.
-// Test-only dependencies are excluded from the distributable component inventory.
+// The distributable SBOM covers the shaded runtime graph. Compile-only server APIs
+// are documented separately because they are provided by the Paper server, not bundled.
 tasks.cyclonedxDirectBom {
-    includeConfigs = listOf("runtimeClasspath", "compileClasspath")
+    includeConfigs = listOf("runtimeClasspath")
     skipConfigs = listOf("(?i).*test.*")
     failOnUnresolvedDependencies = true
 }
