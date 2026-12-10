@@ -57,6 +57,7 @@ ORVEX is a management platform, not a Minecraft hosting provider. It does not cu
 | Remote commands | Permission-checked command queue, durable deduplication journal, retries and execution outcomes |
 | Command feedback | Bounded output capture, up to 8 KiB and 100 lines per command |
 | Server logs | Authenticated ingestion, `logs.read` permission, seven-day retention and Dashboard history |
+| Live player directory | Account-scoped current presence, `players.read` permission, connection fencing and Dashboard table |
 | Dashboard | React/TypeScript interface for accounts, roles, sessions, audit events and server management |
 | Localization | Ukrainian, English and Russian |
 
@@ -88,7 +89,7 @@ flowchart LR
 3. The owner configures the Paper plugin with the API URL and pairing token.
 4. The plugin exchanges the token for a server-specific credential.
 5. The plugin opens an outbound WebSocket connection to the Agent Gateway.
-6. The API authenticates the connection and accepts heartbeat, status, log, and supported command messages.
+6. The API authenticates the connection and accepts heartbeat, status, player snapshots, log, and supported command messages.
 
 The plugin does not require an inbound port on the Minecraft server for ORVEX connectivity. Use HTTPS/WSS in deployed environments. Plain HTTP is intended for localhost development.
 
@@ -230,7 +231,7 @@ The next milestones focus on making the existing server-management flow dependab
 
 - [ ] Complete and stabilize end-to-end staging verification.
 - [ ] Improve operational visibility, diagnostics, and recovery tooling.
-- [ ] Add player lookup and moderation workflows with explicit permissions and audit events.
+- [ ] Add player moderation workflows with explicit permissions and audit events.
 - [ ] Design and implement backup workflows.
 - [ ] Expand the module system and integrations.
 - [ ] Complete deployment hardening and a security review.
