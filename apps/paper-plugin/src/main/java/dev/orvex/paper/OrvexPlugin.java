@@ -5,10 +5,15 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.bukkit.Bukkit;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.plugin.java.JavaPlugin;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,7 +26,9 @@ import java.nio.file.StandardOpenOption;
 import java.nio.channels.FileChannel;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.nio.file.attribute.PosixFilePermission;
 import java.time.Duration;
@@ -293,6 +300,8 @@ public final class OrvexPlugin extends JavaPlugin {
                                 item.get("state").getAsString(),
                                 item.has("success") && !item.get("success").isJsonNull() ? item.get("success").getAsBoolean() : null,
                                 item.has("message") && !item.get("message").isJsonNull() ? item.get("message").getAsString() : null,
+                                item.has("output") && !item.get("output").isJsonNull() ? item.get("output").getAsString() : null,
+                                item.has("output_truncated") && item.get("output_truncated").getAsBoolean(),
                                 item.get("updated_at").getAsLong()));
                     }
                 }
@@ -303,6 +312,7 @@ public final class OrvexPlugin extends JavaPlugin {
                     if ("started".equals(entry.getValue().state)) {
                         entry.setValue(new CommandRecord("unknown", false,
                                 "Execution outcome unknown after plugin restart. Command was not replayed.",
+                                entry.getValue().output, entry.getValue().outputTruncated,
                                 System.currentTimeMillis()));
                     }
                 }
@@ -327,6 +337,9 @@ public final class OrvexPlugin extends JavaPlugin {
                 else item.addProperty("success", entry.getValue().success);
                 if (entry.getValue().message == null) item.add("message", null);
                 else item.addProperty("message", entry.getValue().message);
+                if (entry.getValue().output == null) item.add("output", null);
+                else item.addProperty("output", entry.getValue().output);
+                item.addProperty("output_truncated", entry.getValue().outputTruncated);
                 item.addProperty("updated_at", entry.getValue().updatedAt);
                 entries.add(item);
             }
@@ -387,7 +400,7 @@ public final class OrvexPlugin extends JavaPlugin {
                 previous = commandJournal.get(commandId);
                 if (previous == null) {
                     commandJournal.put(commandId, new CommandRecord("started", null, null,
-                            System.currentTimeMillis()));
+                            null, false, System.currentTimeMillis()));
                     if (!persistCommandJournalLocked()) {
                         commandJournal.remove(commandId);
                         rejectProtocolMessage(webSocket, "command journal write failed");
@@ -404,7 +417,8 @@ public final class OrvexPlugin extends JavaPlugin {
                 CommandRecord replay = previous;
                 if ("started".equals(replay.state)) {
                     replay = new CommandRecord("unknown", false,
-                            "Execution outcome unknown. Command was not replayed.", System.currentTimeMillis());
+                            "Execution outcome unknown. Command was not replayed.",
+                            replay.output, replay.outputTruncated, System.currentTimeMillis());
                     synchronized (commandJournal) {
                         commandJournal.put(commandId, replay);
                         if (!persistCommandJournalLocked()) {
@@ -416,15 +430,17 @@ public final class OrvexPlugin extends JavaPlugin {
                 if ("completed".equals(replay.state) || "unknown".equals(replay.state)) {
                     sendCommandResult(webSocket, commandId, Boolean.TRUE.equals(replay.success),
                             replay.message == null ? "Previous command result unavailable." : replay.message,
-                            "unknown".equals(replay.state));
+                            replay.output, replay.outputTruncated, "unknown".equals(replay.state));
                 }
                 return;
             }
 
             boolean accepted;
             String message;
+            CommandOutput output = new CommandOutput();
+            ConsoleCommandSender capturingSender = capturingConsoleSender(output);
             try {
-                accepted = Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command);
+                accepted = Bukkit.dispatchCommand(capturingSender, command);
                 message = accepted ? "Command dispatched by Paper." : "Paper did not find or accept the command.";
             } catch (RuntimeException exception) {
                 accepted = false;
@@ -433,32 +449,114 @@ public final class OrvexPlugin extends JavaPlugin {
             }
 
             CommandRecord completed = new CommandRecord("completed", accepted, message,
-                    System.currentTimeMillis());
+                    output.value(), output.truncated(), System.currentTimeMillis());
             synchronized (commandJournal) {
                 commandJournal.put(commandId, completed);
                 if (!persistCommandJournalLocked()) {
                     // The durable 'started' marker remains. Never execute this ID again.
                     commandJournal.put(commandId, new CommandRecord("unknown", false,
                             "Execution outcome unknown because the result could not be persisted.",
-                            System.currentTimeMillis()));
+                            output.value(), output.truncated(), System.currentTimeMillis()));
                     persistCommandJournalLocked();
                     return;
                 }
             }
-            sendCommandResult(webSocket, commandId, accepted, message, false);
+            sendCommandResult(webSocket, commandId, accepted, message,
+                    output.value(), output.truncated(), false);
         });
     }
 
-    private void sendCommandResult(WebSocket webSocket, String commandId, boolean success, String message, boolean outcomeUnknown) {
+    private void sendCommandResult(WebSocket webSocket, String commandId, boolean success, String message,
+            String output, boolean outputTruncated, boolean outcomeUnknown) {
         JsonObject result = new JsonObject();
         result.addProperty("command_id", commandId);
         result.addProperty("success", success);
         result.addProperty("message", message);
+        if (output == null || output.isEmpty()) result.add("output", null);
+        else result.addProperty("output", output);
+        result.addProperty("output_truncated", outputTruncated);
         result.addProperty("outcome_unknown", outcomeUnknown);
         sendEnvelope(webSocket, "command.result", result);
     }
 
-    private record CommandRecord(String state, Boolean success, String message, long updatedAt) {
+    private ConsoleCommandSender capturingConsoleSender(CommandOutput output) {
+        ConsoleCommandSender delegate = Bukkit.getConsoleSender();
+        return (ConsoleCommandSender) Proxy.newProxyInstance(
+                ConsoleCommandSender.class.getClassLoader(),
+                new Class<?>[] {ConsoleCommandSender.class},
+                (proxy, method, arguments) -> {
+                    if ("sendMessage".equals(method.getName()) && arguments != null) {
+                        for (Object argument : arguments) {
+                            if (argument instanceof String message) {
+                                output.append(message);
+                            } else if (argument instanceof String[] messages) {
+                                for (String message : messages) output.append(message);
+                            } else if (argument instanceof Component component) {
+                                output.append(PlainTextComponentSerializer.plainText().serialize(component));
+                            } else if (argument instanceof Component[] components) {
+                                for (Component component : components) {
+                                    output.append(PlainTextComponentSerializer.plainText().serialize(component));
+                                }
+                            }
+                        }
+                    }
+                    try {
+                        return method.invoke(delegate, arguments);
+                    } catch (InvocationTargetException exception) {
+                        throw exception.getCause();
+                    }
+                });
+    }
+
+    private record CommandRecord(String state, Boolean success, String message,
+            String output, boolean outputTruncated, long updatedAt) {
+    }
+
+    private static final class CommandOutput {
+        private static final int MAX_BYTES = 8192;
+        private static final int MAX_LINES = 100;
+        private final StringBuilder value = new StringBuilder();
+        private int bytes;
+        private int lines = 1;
+        private boolean truncated;
+
+        synchronized void append(String message) {
+            if (message == null || message.isEmpty()) return;
+            for (int offset = 0; offset < message.length();) {
+                int codePoint = message.codePointAt(offset);
+                offset += Character.charCount(codePoint);
+                if (codePoint == '\r') continue;
+                if (Character.isISOControl(codePoint) && codePoint != '\n' && codePoint != '\t') continue;
+                if (codePoint == '\n' && lines >= MAX_LINES) {
+                    truncated = true;
+                    return;
+                }
+                int size = new String(Character.toChars(codePoint)).getBytes(StandardCharsets.UTF_8).length;
+                if (bytes + size > MAX_BYTES) {
+                    truncated = true;
+                    return;
+                }
+                value.appendCodePoint(codePoint);
+                bytes += size;
+                if (codePoint == '\n') lines++;
+            }
+            if (value.length() > 0 && value.charAt(value.length() - 1) != '\n') {
+                if (bytes < MAX_BYTES && lines < MAX_LINES) {
+                    value.append('\n');
+                    bytes++;
+                } else {
+                    truncated = true;
+                }
+            }
+        }
+
+        synchronized String value() {
+            return value.toString().stripTrailing();
+        }
+
+        synchronized boolean truncated() {
+            return truncated;
+        }
     }
 
     private void rejectProtocolMessage(WebSocket webSocket, String reason) {
