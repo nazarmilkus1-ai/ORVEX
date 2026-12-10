@@ -89,7 +89,7 @@ jobs:
 
       - name: Resolve and verify Paper API checksums
         run: |
-          gradle -p apps/paper-plugin resolveCompileClasspathArtifacts --refresh-dependencies
+          gradle -p apps/paper-plugin resolveBuildClasspathArtifacts --refresh-dependencies
           bash apps/paper-plugin/scripts/verify-paper-api-checksums.sh
 
       - name: Generate Gradle locks
