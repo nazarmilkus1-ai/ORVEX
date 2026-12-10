@@ -2931,6 +2931,39 @@ mod tests {
             Some(hello_id.to_string().as_str())
         );
 
+        let moderation_claims = AuthClaims {
+            sub: user_id.to_string(),
+            account_id,
+            session_id: Uuid::new_v4(),
+            exp: usize::MAX,
+            iss: "orvex-test".to_owned(),
+            aud: "orvex-test".to_owned(),
+            permissions: vec!["players.moderate".to_owned()],
+        };
+        let moderation_response = create_moderation_action(
+            State(state.clone()),
+            axum::Extension(moderation_claims),
+            Path(server_id),
+            Json(CreateModerationActionRequest {
+                action: "ban".to_owned(),
+                player_uuid: Uuid::new_v4(),
+                reason: Some("Integration test moderation".to_owned()),
+                expires_at: None,
+            }),
+        )
+        .await;
+        assert_eq!(moderation_response.status(), StatusCode::ACCEPTED);
+        let moderation_body = axum::body::to_bytes(moderation_response.into_body(), 16 * 1024)
+            .await
+            .expect("moderation response body should be readable");
+        let moderation_json: Value =
+            serde_json::from_slice(&moderation_body).expect("moderation response should be JSON");
+        let moderation_action_id = moderation_json["id"]
+            .as_str()
+            .and_then(|value| Uuid::parse_str(value).ok())
+            .expect("moderation response should include an action ID");
+        assert_eq!(moderation_json["status"], "queued");
+
         let heartbeat_id = Uuid::new_v4();
         socket
             .send(tokio_tungstenite::tungstenite::Message::Text(
@@ -2959,6 +2992,92 @@ mod tests {
             heartbeat_json["correlation_id"].as_str(),
             Some(heartbeat_id.to_string().as_str())
         );
+
+        let moderation_execute = socket
+            .next()
+            .await
+            .expect("moderation action should be dispatched")
+            .expect("moderation dispatch frame should be valid")
+            .into_text()
+            .expect("moderation dispatch should be text");
+        let moderation_execute_json: Value =
+            serde_json::from_str(&moderation_execute).expect("moderation dispatch should be JSON");
+        assert_eq!(
+            moderation_execute_json["message_type"],
+            "player.moderation.execute"
+        );
+        assert_eq!(
+            moderation_execute_json["payload"]["action_id"],
+            moderation_action_id.to_string()
+        );
+        assert_eq!(
+            moderation_execute_json["payload"]["action"],
+            "ban"
+        );
+        assert!(moderation_execute_json["payload"]["delivery_expires_at"].is_string());
+
+        let moderation_ack_id = Uuid::new_v4();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": moderation_ack_id,
+                    "message_type": "player.moderation.ack",
+                    "payload": {"action_id": moderation_action_id}
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("moderation receipt acknowledgement should be sent");
+        let moderation_result_id = Uuid::new_v4();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": moderation_result_id,
+                    "message_type": "player.moderation.result",
+                    "payload": {
+                        "action_id": moderation_action_id,
+                        "success": true,
+                        "outcome_unknown": false,
+                        "result_code": "ban_applied",
+                        "message": "Player ban was applied."
+                    }
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("moderation final result should be sent");
+
+        let stored_moderation = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
+            "SELECT status, result_code, result_message
+             FROM moderation_actions WHERE id = $1",
+        )
+        .bind(moderation_action_id)
+        .fetch_one(&pool)
+        .await
+        .expect("moderation result should be persisted");
+        assert_eq!(
+            stored_moderation,
+            (
+                "succeeded".to_owned(),
+                Some("ban_applied".to_owned()),
+                Some("Player ban was applied.".to_owned())
+            )
+        );
+        let moderation_audit_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM account_audit_events
+             WHERE account_id = $1 AND target_id = $2
+               AND action IN ('player.moderation.requested', 'player.moderation.completed')",
+        )
+        .bind(account_id)
+        .bind(moderation_action_id.to_string())
+        .fetch_one(&pool)
+        .await
+        .expect("moderation audit events should be persisted");
+        assert_eq!(moderation_audit_count, 2);
 
         let status_id = Uuid::new_v4();
         socket
