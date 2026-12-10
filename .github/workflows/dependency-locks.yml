@@ -1,5 +1,4 @@
 name: Generate and verify dependency locks
-
 on:
   pull_request:
     branches: [main]
@@ -13,14 +12,11 @@ on:
       - "docs/legal/**"
       - ".github/workflows/dependency-locks.yml"
   workflow_dispatch:
-
 permissions:
   contents: write
-
 concurrency:
-  group: dependency-locks-${{ github.event.pull_request.number || github.ref }}
+  group: dependency-locks-\${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
-
 jobs:
   generate-and-verify:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
@@ -47,31 +43,25 @@ jobs:
         env:
           GIT_DEFAULT_HASH: sha256
         with:
-          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          ref: \${{ github.event.pull_request.head.ref || github.ref_name }}
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
-
+          token: \${{ secrets.GITHUB_TOKEN }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
       - name: Generate Cargo.lock
         run: cargo generate-lockfile
-
       - name: Verify Rust workspace with locked dependencies
         run: |
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-
       - name: Generate Dashboard package-lock.json
         working-directory: apps/dashboard
         run: npm install --package-lock-only --include=optional --no-audit --no-fund
-
       - name: Verify Dashboard with clean locked install
         working-directory: apps/dashboard
         run: |
@@ -79,24 +69,29 @@ jobs:
           npm run typecheck
           npm test
           npm run build
-
+          npm ls --omit=dev --all --json > "$RUNNER_TEMP/npm-production-tree.json"
+      - name: Generate distributable third-party notices
+        run: |
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/cargo-metadata.json"
+          python scripts/generate_third_party_notices.py \
+            --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json" \
+            --npm-lock apps/dashboard/package-lock.json \
+            --npm-tree "$RUNNER_TEMP/npm-production-tree.json" \
+            --dashboard-root apps/dashboard \
+            --output docs/legal/THIRD_PARTY_NOTICES.md
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
-
       - name: Resolve and verify Paper API checksums
         run: |
           gradle -p apps/paper-plugin resolveBuildClasspathArtifacts --refresh-dependencies
           bash apps/paper-plugin/scripts/verify-paper-api-checksums.sh
-
       - name: Generate Gradle locks
         run: gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom --write-locks
-
       - name: Generate resolved dependency license inventory
         run: |
           cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/cargo-metadata.json"
@@ -105,13 +100,13 @@ jobs:
             --npm-lock apps/dashboard/package-lock.json \
             --gradle-sbom apps/paper-plugin/build/reports/cyclonedx/bom.json \
             --output docs/legal/DEPENDENCY_LICENSE_INVENTORY.md
-
-      - name: Verify generated lock state
+      - name: Verify generated lock state and notices
         run: |
           test -s Cargo.lock
           test -s apps/dashboard/package-lock.json
           test -s apps/paper-plugin/gradle.lockfile
           test -s apps/paper-plugin/gradle/verification-metadata.xml
+          test -s docs/legal/THIRD_PARTY_NOTICES.md
           python - <<'PY'
           import xml.etree.ElementTree as ET
           path = "apps/paper-plugin/gradle/verification-metadata.xml"
@@ -126,18 +121,17 @@ jobs:
           test -s apps/paper-plugin/build/reports/cyclonedx-direct/bom.json
           bash apps/paper-plugin/scripts/verify-artifact.sh
           git status --short
-
-      - name: Commit generated lock state to the pull request branch
+      - name: Commit generated lock state and notices to the pull request branch
         if: github.event_name == 'pull_request'
         env:
-          BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
+          BRANCH_NAME: \${{ github.event.pull_request.head.ref }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Cargo.lock apps/dashboard/package-lock.json apps/paper-plugin/gradle.lockfile apps/paper-plugin/gradle/verification-metadata.xml docs/legal/DEPENDENCY_LICENSE_INVENTORY.md
+          git add Cargo.lock apps/dashboard/package-lock.json apps/paper-plugin/gradle.lockfile apps/paper-plugin/gradle/verification-metadata.xml docs/legal/DEPENDENCY_LICENSE_INVENTORY.md docs/legal/THIRD_PARTY_NOTICES.md scripts/generate_third_party_notices.py
           if git diff --cached --quiet; then
-            echo "Lockfiles are already up to date."
+            echo "Lockfiles and notices are already up to date."
             exit 0
           fi
-          git commit -m "build: lock Rust, npm, and Gradle dependencies"
-          git push origin "HEAD:${BRANCH_NAME}"
+          git commit -m "build: generate third-party distribution notices"
+          git push origin "HEAD:\${BRANCH_NAME}"
