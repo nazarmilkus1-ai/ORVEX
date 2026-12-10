@@ -241,6 +241,7 @@ fn valid_command_output(output: &str) -> bool {
             .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
 }
 
+#[allow(clippy::too_many_lines)]
 async fn create_server_command(
     State(state): State<AgentState>,
     axum::Extension(claims): axum::Extension<AuthClaims>,
@@ -297,8 +298,7 @@ async fn create_server_command(
     )
     .bind(command_id)
     .bind(claims.account_id)
-    .bind(server_id)
-    .bind(user_id)
+    .bind(server_id)    .bind(user_id)
     .bind(&command)
     .fetch_one(&mut *transaction)
     .await;
@@ -597,8 +597,7 @@ async fn list_servers(
                 s.minecraft_version, s.java_version, s.protocol_version,
                 a.capabilities, a.current_status
          FROM servers s
-         LEFT JOIN server_agent_state a ON a.server_id = s.id
-         WHERE s.account_id = $1
+         LEFT JOIN server_agent_state a ON a.server_id = s.id         WHERE s.account_id = $1
          ORDER BY s.created_at DESC, s.id DESC",
     )
     .bind(claims.account_id)
@@ -897,8 +896,7 @@ async fn pair_agent(State(state): State<AgentState>, Json(request): Json<PairReq
 }
 
 fn bearer_credential(headers: &HeaderMap) -> Option<&str> {
-    let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
-    let credential = value.strip_prefix("Bearer ")?;
+    let value = headers.get(AUTHORIZATION)?.to_str().ok()?;    let credential = value.strip_prefix("Bearer ")?;
     if credential.len() != 64 || !credential.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
@@ -1197,8 +1195,7 @@ async fn save_agent_status(
 }
 
 async fn dispatch_pending_commands(
-    state: &AgentState,
-    socket: &mut WebSocket,
+    state: &AgentState,    socket: &mut WebSocket,
     server_id: Uuid,
     connection_id: Uuid,
 ) -> Result<(), String> {
@@ -1497,8 +1494,7 @@ async fn agent_socket(
                             .payload
                             .get("output_truncated")
                             .and_then(Value::as_bool)
-                            .unwrap_or(false);
-                        if !valid_command_output(output) {
+                            .unwrap_or(false);                        if !valid_command_output(output) {
                             break;
                         }
                         let updated = sqlx::query(
@@ -1797,8 +1793,7 @@ mod tests {
             Some(status_id.to_string().as_str())
         );
 
-        let stored_status = sqlx::query_scalar::<_, SqlJson<Value>>(
-            "SELECT current_status FROM server_agent_state WHERE server_id = $1",
+        let stored_status = sqlx::query_scalar::<_, SqlJson<Value>>(            "SELECT current_status FROM server_agent_state WHERE server_id = $1",
         )
         .bind(server_id)
         .fetch_one(&pool)
@@ -2097,8 +2092,7 @@ mod tests {
     fn agent_protocol_is_versioned() {
         assert_eq!(PROTOCOL_VERSION, 1);
         assert_eq!(PAIRING_TOKEN_TTL_MINUTES, 10);
-        assert_eq!(MAX_AGENT_MESSAGE_BYTES, 64 * 1024);
-    }
+        assert_eq!(MAX_AGENT_MESSAGE_BYTES, 64 * 1024);    }
 
     #[test]
     fn agent_envelope_accepts_valid_protocol_v1_messages() {
