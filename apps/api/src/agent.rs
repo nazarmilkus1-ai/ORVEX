@@ -841,9 +841,9 @@ fn valid_moderation_request(
     if request.action != "ban" && request.expires_at.is_some() {
         return None;
     }
-    if let Some(expires_at) = request.expires_at {
+    if let Some(expires_at) = request.expires_at.as_ref() {
         let now = Utc::now();
-        if expires_at <= now || expires_at > now + chrono::Duration::days(3650) {
+        if expires_at <= &now || expires_at > &(now + chrono::Duration::days(3650)) {
             return None;
         }
     }
@@ -851,7 +851,7 @@ fn valid_moderation_request(
     Some((
         request.action.clone(),
         reason.filter(|value| !value.is_empty()).map(str::to_owned),
-        request.expires_at,
+        request.expires_at.clone(),
     ))
 }
 
@@ -916,7 +916,7 @@ async fn create_moderation_action(
     .bind(request.player_uuid)
     .bind(&action)
     .bind(&reason)
-    .bind(expires_at)
+    .bind(expires_at.clone())
     .fetch_one(&mut *transaction)
     .await;
 
