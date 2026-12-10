@@ -1772,6 +1772,55 @@ mod tests {
         assert!(!valid_command_output("unsafe\u{0007}output"));
     }
 
+    #[test]
+    fn server_log_batches_are_bounded_and_validated() {
+        let entry = || ServerLogInput {
+            event_id: Uuid::new_v4(),
+            occurred_at_ms: Utc::now().timestamp_millis(),
+            level: "INFO".to_owned(),
+            logger: "MinecraftServer".to_owned(),
+            message: "server started".to_owned(),
+        };
+        let valid = ServerLogBatch {
+            batch_id: Uuid::new_v4(),
+            entries: vec![entry()],
+        };
+        assert!(valid_server_log_batch(&valid));
+
+        let oversized_batch = ServerLogBatch {
+            batch_id: Uuid::new_v4(),
+            entries: (0..21).map(|_| entry()).collect(),
+        };
+        assert!(!valid_server_log_batch(&oversized_batch));
+
+        let oversized_message = ServerLogBatch {
+            batch_id: Uuid::new_v4(),
+            entries: vec![ServerLogInput {
+                message: "x".repeat(2049),
+                ..entry()
+            }],
+        };
+        assert!(!valid_server_log_batch(&oversized_message));
+
+        let invalid_level = ServerLogBatch {
+            batch_id: Uuid::new_v4(),
+            entries: vec![ServerLogInput {
+                level: "TRACE".to_owned(),
+                ..entry()
+            }],
+        };
+        assert!(!valid_server_log_batch(&invalid_level));
+
+        let control_character = ServerLogBatch {
+            batch_id: Uuid::new_v4(),
+            entries: vec![ServerLogInput {
+                message: "unsafe\u{0007}log".to_owned(),
+                ..entry()
+            }],
+        };
+        assert!(!valid_server_log_batch(&control_character));
+    }
+
     #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
     async fn pairing_websocket_handshake_heartbeat_status_and_revocation(pool: PgPool) {
         use futures_util::{SinkExt, StreamExt};
