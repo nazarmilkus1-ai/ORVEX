@@ -233,6 +233,14 @@ fn valid_server_command(command: &str) -> Option<String> {
     Some(normalized.to_owned())
 }
 
+fn valid_command_output(output: &str) -> bool {
+    output.len() <= 8192
+        && output.lines().count() <= 100
+        && !output.chars().any(|character| {
+            character.is_control() && !matches!(character, '\n' | '\r' | '\t')
+        })
+}
+
 async fn create_server_command(
     State(state): State<AgentState>,
     axum::Extension(claims): axum::Extension<AuthClaims>,
@@ -1490,12 +1498,7 @@ async fn agent_socket(
                             .get("output_truncated")
                             .and_then(Value::as_bool)
                             .unwrap_or(false);
-                        if output.len() > 8192
-                            || output.chars().filter(|character| *character == '\n').count() > 100
-                            || output.chars().any(|character| {
-                                character.is_control() && !matches!(character, '\n' | '\r' | '\t')
-                            })
-                        {
+                        if !valid_command_output(output) {
                             break;
                         }
                         let updated = sqlx::query(
@@ -1578,6 +1581,15 @@ mod tests {
         assert_eq!(valid_server_command("   "), None);
         assert_eq!(valid_server_command("say hello\nstop"), None);
         assert_eq!(valid_server_command(&"x".repeat(257)), None);
+    }
+
+    #[test]
+    fn command_output_is_bounded_and_rejects_control_characters() {
+        assert!(valid_command_output("first line\nsecond line"));
+        assert!(valid_command_output(&"x".repeat(8192)));
+        assert!(!valid_command_output(&"x".repeat(8193)));
+        assert!(!valid_command_output(&(0..101).map(|_| "line").collect::<Vec<_>>().join("\n")));
+        assert!(!valid_command_output("unsafe\u{0007}output"));
     }
 
     #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
