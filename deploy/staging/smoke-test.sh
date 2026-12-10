@@ -171,6 +171,23 @@ if [[ "$status_persisted" != true ]]; then
   exit 1
 fi
 
+logs_persisted=false
+for attempt in $(seq 1 30); do
+  status="$(request_status "$TMP_DIR/response.json" \
+    "$BASE_URL/api/v1/servers/$server_id/logs?limit=100" \
+    --header "Authorization: Bearer $access_token")"
+  if [[ "$status" == "200" ]] && jq -e 'any(.[]; .message | contains("Done ("))' "$TMP_DIR/response.json" >/dev/null; then
+    logs_persisted=true
+    break
+  fi
+  sleep 2
+done
+if [[ "$logs_persisted" != true ]]; then
+  echo "Paper server log records were not persisted or exposed through the logs.read endpoint." >&2
+  tail -n 120 "$TMP_DIR/paper.log" >&2 || true
+  exit 1
+fi
+
 status="$(request_status "$TMP_DIR/response.json" \
   --request POST "$BASE_URL/api/v1/agent/pair" \
   --header 'Content-Type: application/json' \
@@ -319,4 +336,4 @@ status="$(request_status "$TMP_DIR/response.json" \
   --header "Authorization: Bearer $access_token")"
 expect_status "$status" 204 "agent credential revocation"
 
-printf 'Paper integration test passed: Identity, authorization, real Paper startup, plugin pairing, authenticated WebSocket handshake, heartbeat/status delivery, TPS/MSPT history, command queue/execution/result, single-use pairing and credential revocation.\n'
+printf 'Paper integration test passed: Identity, authorization, real Paper startup, plugin pairing, authenticated WebSocket handshake, heartbeat/status delivery, TPS/MSPT history, live log ingestion and logs.read history, command queue/execution/result, single-use pairing and credential revocation.\n'
