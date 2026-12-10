@@ -53,3 +53,10 @@ tasks.cyclonedxDirectBom {
     skipConfigs = listOf("(?i).*test.*")
     failOnUnresolvedDependencies = true
 }
+
+
+// Make archive bytes independent of the runner's filesystem timestamps.
+tasks.withType<org.gradle.api.tasks.bundling.AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
