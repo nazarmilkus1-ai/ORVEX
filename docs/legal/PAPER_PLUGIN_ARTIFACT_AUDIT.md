@@ -2,15 +2,15 @@
 
 Audit date: 2026-12-10  
 Source branch: `chore/reproducible-dependency-locks`  
-Paper Plugin CI run: [48619764444](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48619764444)  
-Workflow artifact ID: `16439587891`  
-Artifact archive SHA-256: `39979942bfdf93c964778d376622f6df315192ad8cda94f52ce5ce61dc55fe19`
+Paper Plugin CI run: [48628114524](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48628114524)  
+Workflow artifact ID: `16446610558`  
+Artifact archive SHA-256: `e1a4a83323c7dcf563d7de3020b6bd1501e74fef948bdb7c77e08c74d5164e4b`
 
 ## 1. Final shaded JAR
 
 Artifact: `orvex-paper-plugin-0.1.0.jar`  
 Size: 797,053 bytes  
-SHA-256: `84b77cf66b093ecb1b7733e5e683a1e4a7db1ba83cc4241cb071849bbaddf3ce`
+SHA-256: `843c8033b0fb91266fae60b709ac20f0aae526f9d242d17f675bcc1eadf04a44`
 
 The final artifact inspection passed:
 
@@ -42,7 +42,9 @@ The JAR now contains the full Apache-2.0 and MIT license texts and copyright not
 
 ## 3. Resolved dependency graph
 
-CycloneDX SBOM includes the resolved `compileClasspath` and `runtimeClasspath`, with test configurations excluded. It contains 54 component records. Some artifacts appear at different versions in compile and runtime classpaths, so this count is not a count of unique JARs shipped in the final plugin.
+The full compile/runtime graph was inventoried in earlier CI run [48619063476](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48619063476). It contains 54 component records. Some artifacts appear at different versions in compile and runtime classpaths, so this count is not a count of unique JARs shipped in the final plugin.
+
+The final distributable SBOM from run [48628114524](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48628114524) is scoped to `runtimeClasspath` and contains 8 components, including the Adventure BOM POM. Seven JAR components have no machine-readable license expression in the SBOM. Their upstream licenses were manually reviewed and are listed in Section 2. The full license texts and copyright notices are bundled in the plugin JAR.
 
 License metadata reported by the SBOM:
 
@@ -125,7 +127,7 @@ The SBOM reports no license expression for these three compile-time components:
 
 The Paper API licensing position requires legal review before proprietary commercial distribution. The project-level GPL statement and contributor exceptions do not, by themselves, establish the exact license status of every class in the resolved API artifact or settle whether a plugin linking against it has additional obligations. No legal conclusion is made here.
 
-The Paper API also remains a mutable SNAPSHOT dependency. Its exact immutable artifact and SHA-256 must be established before a reproducible release build.
+The Paper API remains a mutable SNAPSHOT coordinate. Its resolved timestamped build is `1.21.4-R0.1-20250925.065901-231`. Gradle's built-in verification has a narrow trusted-artifact rule for this exact module version. Before any offline build, CI refreshes the dependency and checks the actual cached JAR, Gradle module metadata, and POM against `apps/paper-plugin/gradle/paper-api-checksums.sha256`. The three expected SHA-256 values are recorded there. If any file changes, the guard fails. This pins the reviewed bytes; it does not authenticate the publisher or make the SNAPSHOT coordinate immutable.
 
 ## 5. Sources reviewed
 
@@ -140,12 +142,33 @@ The Paper API also remains a mutable SNAPSHOT dependency. Its exact immutable ar
 
 ## 6. Result and remaining release gates
 
-The final shaded JAR passed structural inspection and now carries the license notices for the runtime libraries that it actually bundles. The SBOM provides the complete resolved compile/runtime inventory.
+The final shaded JAR passed structural inspection and now carries the license notices for the runtime libraries that it actually bundles. CI built it twice in offline mode and compared the files byte-for-byte. Both builds produced SHA-256 `843c8033b0fb91266fae60b709ac20f0aae526f9d242d17f675bcc1eadf04a44`.
+
+The full compile/runtime inventory is recorded from the earlier 54-component SBOM. The latest distributable SBOM covers the 8 runtime components; its seven missing machine-readable license expressions are resolved by the manual upstream review and bundled notices.
 
 This is a technical packaging and dependency audit, not a legal clearance. Before a commercial release:
-1. Replace the Paper API SNAPSHOT with an immutable, verifiable artifact.
+1. Replace the Paper API SNAPSHOT with an immutable published artifact if PaperMC provides one. Until then, keep the exact three-file SHA-256 guard and require a deliberate review for any checksum update.
 2. Obtain a legal review of the Paper API licensing and the proprietary plugin distribution model.
 3. Confirm the exact provenance/license declaration for the deprecated Aikar BungeeCord Chat artifact, or replace it with a current artifact whose metadata is complete.
-4. Regenerate and inspect the SBOM and JAR for the exact release commit.
+4. Improve machine-readable license metadata for the seven runtime SBOM components.
+5. Regenerate and inspect the SBOM and JAR for the exact release commit.
 
 PR #7 remains Draft and unmerged. No changes were made to `main`; no production deployment was performed.
+
+
+## 7. Reproducible build and Paper API checksum guard
+
+Paper Plugin CI run [48628114524](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48628114524) completed successfully. It:
+- refreshed and verified the Paper API JAR, Gradle module metadata, and POM against the committed SHA-256 baseline;
+- built the plugin twice using cached dependencies in offline mode;
+- compared the two shaded JARs byte-for-byte;
+- inspected the final JAR and uploaded the JAR, runtime SBOMs, and inspection report.
+
+Verified Paper API checksums:
+- JAR: `3feb8489c6a603f5b7bb9f623cf67dae42b893827f8b5fedb2c2b69648c168a0`
+- Module metadata: `b2c1b3d6be7eb56e87a33ea7c9c9b72c4c07c4e4a2a836aea7be177e5781c073`
+- POM: `b0e008e1d7252c084e74653667bdf23beb9e3a4f2a98927b636c4400a55f386d`
+
+The exact trusted-artifact rule is documented in `apps/paper-plugin/gradle/verification-metadata.xml`. Gradle's trusted-artifact rule bypasses its own verification for the matched component, so the custom checksum guard is mandatory and runs before the offline build. It is intentionally scoped to the exact Paper API group, name, and SNAPSHOT version. It is not a general trust rule.
+
+The lock-generation workflow [48628114472](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48628114472) also passed, including Rust locked checks, Dashboard clean install/tests/build, Paper API checksum guard, Gradle lock generation, and artifact inspection.
