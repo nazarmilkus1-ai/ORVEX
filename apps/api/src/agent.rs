@@ -1287,7 +1287,8 @@ async fn connect_agent(
     let connection_id = Uuid::new_v4();
     let activated = sqlx::query(
         "UPDATE servers SET connection_state = 'reconnecting',
-             agent_connection_id = $2, last_seen_at = NOW()
+             agent_connection_id = $2, last_seen_at = NOW(),
+             last_player_snapshot_at = NULL, last_player_snapshot_id = NULL
          WHERE id = $1
            AND EXISTS (
                SELECT 1 FROM server_agent_credentials
