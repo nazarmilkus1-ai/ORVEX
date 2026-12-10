@@ -5,7 +5,7 @@ import argparse, hashlib, json, re, subprocess
 from pathlib import Path
 from typing import Any
 
-LEGAL_NAME = re.compile(r"^(LICENSE|LICENCE|COPYING|NOTICE|COPYRIGHT|PATENTS|UNLICENSE|AUTHORS)([._ -].*)?$", re.I)
+LEGAL_NAME = re.compile(r"^(LICENSE|LICENCE|COPYING|NOTICE|COPYRIGHT|PATENTS|UNLICENSE|AUTHORS|APACHE-2\\.0|MIT|BSD-3-CLAUSE|ISC|UNICODE-3\\.0|CDLA-PERMISSIVE-2\\.0|ZLIB|0BSD|BSL-1\\.0|CC-BY-4\\.0)([._ -].*)?$", re.I)
 
 def read_text(path: Path) -> str | None:
     try:
@@ -36,10 +36,12 @@ def cargo_tree_packages(name: str) -> set[tuple[str, str]]:
     return found
 
 def cargo_rows(metadata: dict[str, Any], name: str):
-    resolved = {(p.get("name"), p.get("version")): p for p in metadata.get("packages", []) if p.get("source") is not None}
+    all_packages = {(p.get("name"), p.get("version")): p for p in metadata.get("packages", [])}
     rows = []
     for key in sorted(cargo_tree_packages(name)):
-        p = resolved.get(key)
+        p = all_packages.get(key)
+        if p is not None and p.get("source") is None:
+            continue
         if p is None:
             rows.append({"name": key[0], "version": key[1], "license": "UNRESOLVED", "files": [], "problem": "Cargo tree entry is absent from cargo metadata."})
             continue
