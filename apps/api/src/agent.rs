@@ -315,7 +315,9 @@ async fn save_agent_players(
              ON CONFLICT (server_id, player_uuid) DO UPDATE
              SET username = EXCLUDED.username,
                  first_seen_at = CASE
-                     WHEN server_players.online THEN server_players.first_seen_at
+                     WHEN server_players.online
+                      AND server_players.connection_id = EXCLUDED.connection_id
+                     THEN server_players.first_seen_at
                      ELSE EXCLUDED.first_seen_at
                  END,
                  last_seen_at = EXCLUDED.last_seen_at,
@@ -343,6 +345,15 @@ async fn save_agent_players(
     )
     .bind(server_id)
     .bind(&player_ids)
+    .execute(&mut *transaction)
+    .await?;
+
+    sqlx::query(
+        "DELETE FROM server_players
+         WHERE server_id = $1 AND online = FALSE
+           AND last_seen_at < NOW() - INTERVAL '30 days'",
+    )
+    .bind(server_id)
     .execute(&mut *transaction)
     .await?;
 
