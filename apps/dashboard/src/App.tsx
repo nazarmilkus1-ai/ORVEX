@@ -936,7 +936,7 @@ function MonitoringView({ servers, locale, refreshError, session, canExecuteComm
                   </div>
                 </div>
                 <ServerHistoryPanel serverId={server.id} session={session} locale={locale} />
-                {canReadPlayers && <ServerPlayersPanel server={server} session={session} locale={locale} />}
+                {canReadPlayers && <ServerPlayersPanel server={server} session={session} />}
                 {canReadLogs && <ServerLogsPanel serverId={server.id} session={session} />}
                 {canExecuteCommands && <ServerCommandPanel serverId={server.id} session={session} online={server.connection_state === "online"} />}
                 <div className="monitor-server-footer">
