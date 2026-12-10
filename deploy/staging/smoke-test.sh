@@ -269,8 +269,45 @@ status="$(request_status "$TMP_DIR/response.json" \
   "$BASE_URL/api/v1/servers/$server_id/commands/$command_id" \
   --header "Authorization: Bearer $access_token")"
 expect_status "$status" 200 "server command result"
-jq -e '.status == "succeeded" and .result_message != null and
-  (.result_output | type == "string" and contains("ORVEX staging command test")) and
+jq -e '.status == "succeeded" and .result_message != null' "$TMP_DIR/response.json" >/dev/null
+
+# The Bukkit /plugins command sends its result through CommandSender feedback.
+# Verify that the plugin captures and persists this text, not just the status.
+status="$(request_status "$TMP_DIR/response.json" \
+  --request POST "$BASE_URL/api/v1/servers/$server_id/commands" \
+  --header 'Content-Type: application/json' \
+  --header "Authorization: Bearer $access_token" \
+  --data '{"command":"plugins"}')"
+expect_status "$status" 202 "server command output capture"
+output_command_id="$(jq -er '.id' "$TMP_DIR/response.json")"
+
+output_completed=false
+for attempt in $(seq 1 25); do
+  output_state="$(docker compose --env-file .env -f compose.yml exec -T postgres psql -U orvex -d orvex -At \
+    -c "SELECT status FROM server_commands WHERE id = '$output_command_id';")"
+  if [[ "$output_state" == "succeeded" ]]; then
+    output_completed=true
+    break
+  fi
+  if [[ "$output_state" == "failed" || "$output_state" == "expired" || "$output_state" == "unknown" ]]; then
+    echo "Paper output-capture command reached an unsuccessful state: $output_state." >&2
+    tail -n 100 "$TMP_DIR/paper.log" >&2 || true
+    exit 1
+  fi
+  sleep 2
+done
+if [[ "$output_completed" != true ]]; then
+  echo "Paper did not complete the output-capture command in time." >&2
+  tail -n 120 "$TMP_DIR/paper.log" >&2 || true
+  exit 1
+fi
+
+status="$(request_status "$TMP_DIR/response.json" \
+  "$BASE_URL/api/v1/servers/$server_id/commands/$output_command_id" \
+  --header "Authorization: Bearer $access_token")"
+expect_status "$status" 200 "captured command output"
+jq -e '.status == "succeeded" and
+  (.result_output | type == "string" and contains("ORVEX")) and
   (.output_truncated == false)' "$TMP_DIR/response.json" >/dev/null
 
 status="$(request_status "$TMP_DIR/monitoring.html" "$BASE_URL/dashboard/monitoring")"
