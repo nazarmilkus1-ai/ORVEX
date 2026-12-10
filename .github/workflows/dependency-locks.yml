@@ -92,6 +92,7 @@ jobs:
       - name: Generate Gradle locks and SHA-256 verification metadata
         run: >-
           gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom
+          --update-locks io.papermc.paper:paper-api
           --write-locks
           --write-verification-metadata sha256
 
