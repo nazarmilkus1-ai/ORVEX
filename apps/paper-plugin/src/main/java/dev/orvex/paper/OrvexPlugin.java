@@ -596,6 +596,10 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                     }
                     case "ban" -> {
                         profileBans.addBan(profile, reason, expiresAt, "ORVEX");
+                        Player onlineTarget = Bukkit.getPlayer(playerUuid);
+                        if (onlineTarget != null && onlineTarget.isOnline()) {
+                            onlineTarget.kick(Component.text(reason));
+                        }
                         success = true;
                         resultCode = "player_banned";
                         message = expiresAt == null
