@@ -58,6 +58,7 @@ ORVEX is a management platform, not a Minecraft hosting provider. It does not cu
 | Command feedback | Bounded output capture, up to 8 KiB and 100 lines per command |
 | Server logs | Authenticated ingestion, `logs.read` permission, seven-day retention and Dashboard history |
 | Live player directory | Account-scoped current presence, `players.read` permission, connection fencing and Dashboard table |
+| Player moderation (in progress) | Permission-gated kick, UUID-based ban/unban, durable Paper action journal and audited API delivery on PR #6 |
 | Dashboard | React/TypeScript interface for accounts, roles, sessions, audit events and server management |
 | Localization | Ukrainian, English and Russian |
 
@@ -68,7 +69,8 @@ ORVEX is a management platform, not a Minecraft hosting provider. It does not cu
 - Log filtering is best-effort. Third-party plugins can write sensitive data to their own log messages.
 - Command output is limited to 8 KiB / 100 lines. Terminal command history is retained for seven days, up to 500 records per server.
 - Server logs are retained for seven days, up to 10,000 records per server.
-- Backups, file management, plugin installation, world management, economy, player moderation, and scheduled automation are planned, not implemented.
+- Player moderation is under active development in PR #6. It is not release-ready until the complete Rust, Dashboard, Paper Plugin, and staging checks pass.
+- Backups, file management, plugin installation, world management, economy, and scheduled automation are planned, not implemented.
 - SMTP delivery and social sign-in require external provider configuration.
 - CI results are evidence from automated checks. They are not a substitute for production deployment or a security review.
 
@@ -231,7 +233,7 @@ The next milestones focus on making the existing server-management flow dependab
 
 - [ ] Complete and stabilize end-to-end staging verification.
 - [ ] Improve operational visibility, diagnostics, and recovery tooling.
-- [ ] Add player moderation workflows with explicit permissions and audit events.
+- [ ] Complete player moderation integration tests and release verification.
 - [ ] Design and implement backup workflows.
 - [ ] Expand the module system and integrations.
 - [ ] Complete deployment hardening and a security review.
