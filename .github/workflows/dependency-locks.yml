@@ -87,29 +87,13 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      # Remove the stale Paper API checksum entry so Gradle can regenerate it
-      # from the exact timestamped snapshot artifact resolved in this build.
-      - name: Prepare Paper API checksum refresh
+      - name: Resolve and verify Paper API checksums
         run: |
-          python - <<'PY'
-          import re
-          path = "apps/paper-plugin/gradle/verification-metadata.xml"
-          with open(path, encoding="utf-8") as stream:
-              content = stream.read()
-          pattern = re.compile(
-              r'(?ms)^\s*<component group="io\.papermc\.paper" name="paper-api" version="[^"]+">.*?^\s*</component>\s*'
-          )
-          content, count = pattern.subn("", content)
-          assert count == 1, f"Expected one existing Paper API component entry, found {count}"
-          with open(path, "w", encoding="utf-8", newline="\n") as stream:
-              stream.write(content)
-          PY
+          gradle -p apps/paper-plugin resolveCompileClasspathArtifacts --refresh-dependencies
+          bash apps/paper-plugin/scripts/verify-paper-api-checksums.sh
 
-      - name: Generate Gradle locks and SHA-256 verification metadata
-        run: >-
-          gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom
-          --write-locks
-          --write-verification-metadata sha256
+      - name: Generate Gradle locks
+        run: gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom --offline --write-locks
 
       - name: Verify generated lock state
         run: |
@@ -122,16 +106,10 @@ jobs:
           path = "apps/paper-plugin/gradle/verification-metadata.xml"
           ns = {"v": "https://schema.gradle.org/dependency-verification"}
           root = ET.parse(path).getroot()
-          components = root.findall(".//v:component[@group='io.papermc.paper'][@name='paper-api']", ns)
-          assert len(components) == 1, f"Expected one Paper API verification component, found {len(components)}"
-          component = components[0]
-          artifacts = {item.get("name"): item for item in component.findall("v:artifact", ns)}
-          for suffix in (".jar", ".module", ".pom"):
-              matches = [item for name, item in artifacts.items() if name.startswith("paper-api-") and name.endswith(suffix)]
-              assert len(matches) == 1, f"Expected one Paper API {suffix} checksum entry, found {len(matches)}"
-              assert matches[0].find("v:sha256", ns) is not None, f"Missing SHA-256 verification for Paper API {suffix}"
-          print(f"Verified Paper API component version: {component.get('version')}")
+          trust = root.find(".//v:trust[@group='io.papermc.paper'][@name='paper-api'][@version='1.21.4-R0.1-SNAPSHOT']", ns)
+          assert trust is not None, "The exact Paper API trusted-artifact rule is missing"
           PY
+          bash apps/paper-plugin/scripts/verify-paper-api-checksums.sh
           test -s apps/paper-plugin/build/reports/cyclonedx/bom.json
           test -s apps/paper-plugin/build/reports/cyclonedx-direct/bom.json
           bash apps/paper-plugin/scripts/verify-artifact.sh
