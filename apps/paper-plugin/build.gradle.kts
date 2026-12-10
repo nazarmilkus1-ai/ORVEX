@@ -1,6 +1,7 @@
 plugins {
     java
     id("com.gradleup.shadow") version "8.3.6"
+    id("org.cyclonedx.bom") version "3.6.1"
 }
 
 group = "dev.orvex"
@@ -42,4 +43,13 @@ tasks.shadowJar {
 
 dependencyLocking {
     lockAllConfigurations()
+}
+
+
+// Include both runtime-shaded libraries and server-provided compile-time APIs.
+// Test-only dependencies are excluded from the distributable component inventory.
+tasks.cyclonedxDirectBom {
+    includeConfigs = listOf("runtimeClasspath", "compileClasspath")
+    skipConfigs = listOf("(?i).*test.*")
+    failOnUnresolvedDependencies = true
 }
