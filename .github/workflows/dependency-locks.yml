@@ -94,7 +94,6 @@ jobs:
           gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom
           --update-locks io.papermc.paper:paper-api
           --write-locks
-          --write-verification-metadata sha256
 
       - name: Verify generated lock state
         run: |
@@ -102,6 +101,22 @@ jobs:
           test -s apps/dashboard/package-lock.json
           test -s apps/paper-plugin/gradle.lockfile
           test -s apps/paper-plugin/gradle/verification-metadata.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          path = "apps/paper-plugin/gradle/verification-metadata.xml"
+          ns = {"v": "https://schema.gradle.org/dependency-verification"}
+          root = ET.parse(path).getroot()
+          component = root.find(".//v:component[@group='io.papermc.paper'][@name='paper-api'][@version='1.21.4-R0.1-20250925.065901-231']", ns)
+          assert component is not None, "Pinned Paper API component is missing from verification metadata"
+          artifacts = {item.get("name"): item for item in component.findall("v:artifact", ns)}
+          for name in (
+              "paper-api-1.21.4-R0.1-20250925.065901-231.jar",
+              "paper-api-1.21.4-R0.1-20250925.065901-231.module",
+              "paper-api-1.21.4-R0.1-20250925.065901-231.pom",
+          ):
+              artifact = artifacts.get(name)
+              assert artifact is not None and artifact.find("v:sha256", ns) is not None, f"Missing SHA-256 verification for {name}"
+          PY
           test -s apps/paper-plugin/build/reports/cyclonedx/bom.json
           test -s apps/paper-plugin/build/reports/cyclonedx-direct/bom.json
           bash apps/paper-plugin/scripts/verify-artifact.sh
