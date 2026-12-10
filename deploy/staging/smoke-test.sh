@@ -331,17 +331,17 @@ jq -e '.status == "succeeded" and
 # but the target UUID is intentionally offline so the permanent ban and unban
 # paths are verified without introducing a fake player connection.
 MODERATION_UUID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
-status="$(request_status "$TMP_DIR/response.json" \\
-  --request POST "$BASE_URL/api/v1/servers/$server_id/moderation-actions" \\
-  --header 'Content-Type: application/json' \\
-  --header "Authorization: Bearer $access_token" \\
+status="$(request_status "$TMP_DIR/response.json" \
+  --request POST "$BASE_URL/api/v1/servers/$server_id/moderation-actions" \
+  --header 'Content-Type: application/json' \
+  --header "Authorization: Bearer $access_token" \
   --data "$(jq -n --arg player_uuid "$MODERATION_UUID" '{action:"ban",player_uuid:$player_uuid,reason:"ORVEX staging moderation test"}')")"
 expect_status "$status" 202 "player ban queue"
 ban_action_id="$(jq -er '.id' "$TMP_DIR/response.json")"
 
 ban_completed=false
 for attempt in $(seq 1 30); do
-  moderation_state="$("${COMPOSE[@]}" exec -T postgres psql -U orvex -d orvex -At \\
+  moderation_state="$("${COMPOSE[@]}" exec -T postgres psql -U orvex -d orvex -At \
     -c "SELECT status || ':' || COALESCE(result_code, '') FROM moderation_actions WHERE id = '$ban_action_id';")"
   if [[ "$moderation_state" == "succeeded:player_banned" ]]; then
     ban_completed=true
@@ -362,17 +362,17 @@ fi
 
 grep -qi "$MODERATION_UUID" "$PAPER_DIR/banned-players.json"
 
-status="$(request_status "$TMP_DIR/response.json" \\
-  --request POST "$BASE_URL/api/v1/servers/$server_id/moderation-actions" \\
-  --header 'Content-Type: application/json' \\
-  --header "Authorization: Bearer $access_token" \\
+status="$(request_status "$TMP_DIR/response.json" \
+  --request POST "$BASE_URL/api/v1/servers/$server_id/moderation-actions" \
+  --header 'Content-Type: application/json' \
+  --header "Authorization: Bearer $access_token" \
   --data "$(jq -n --arg player_uuid "$MODERATION_UUID" '{action:"unban",player_uuid:$player_uuid}')")"
 expect_status "$status" 202 "player unban queue"
 unban_action_id="$(jq -er '.id' "$TMP_DIR/response.json")"
 
 unban_completed=false
 for attempt in $(seq 1 30); do
-  moderation_state="$("${COMPOSE[@]}" exec -T postgres psql -U orvex -d orvex -At \\
+  moderation_state="$("${COMPOSE[@]}" exec -T postgres psql -U orvex -d orvex -At \
     -c "SELECT status || ':' || COALESCE(result_code, '') FROM moderation_actions WHERE id = '$unban_action_id';")"
   if [[ "$moderation_state" == "succeeded:player_unbanned" ]]; then
     unban_completed=true
@@ -396,11 +396,11 @@ if grep -qi "$MODERATION_UUID" "$PAPER_DIR/banned-players.json"; then
   exit 1
 fi
 
-status="$(request_status "$TMP_DIR/response.json" \\
-  "$BASE_URL/api/v1/servers/$server_id/moderation-actions?limit=10" \\
+status="$(request_status "$TMP_DIR/response.json" \
+  "$BASE_URL/api/v1/servers/$server_id/moderation-actions?limit=10" \
   --header "Authorization: Bearer $access_token")"
 expect_status "$status" 200 "moderation history"
-jq -e --arg ban_id "$ban_action_id" --arg unban_id "$unban_action_id" \\
+jq -e --arg ban_id "$ban_action_id" --arg unban_id "$unban_action_id" \
   'any(.[]; .id == $ban_id and .status == "succeeded") and
    any(.[]; .id == $unban_id and .status == "succeeded")' "$TMP_DIR/response.json" >/dev/null
 
@@ -413,4 +413,4 @@ status="$(request_status "$TMP_DIR/response.json" \
   --header "Authorization: Bearer $access_token")"
 expect_status "$status" 204 "agent credential revocation"
 
-printf 'Paper integration test passed: Identity, authorization, real Paper startup, plugin pairing, authenticated WebSocket handshake, heartbeat/status delivery, TPS/MSPT history, live log ingestion and logs.read history, command queue/execution/result, single-use pairing and credential revocation.\n'
+printf 'Paper integration test passed: Identity, authorization, real Paper startup, plugin pairing, authenticated WebSocket handshake, heartbeat/status delivery, TPS/MSPT history, live log ingestion and logs.read history, command queue/execution/result, UUID ban/unban and moderation history, single-use pairing and credential revocation.\n'
