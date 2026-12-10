@@ -1,0 +1,80 @@
+ORVEX PROPRIETARY LICENSE
+Version 1.0
+Copyright (c) 2026 [COPYRIGHT HOLDER]. All rights reserved.
+
+IMPORTANT NOTICE
+This is a proprietary, source-visible license. Public availability of this repository does not place the Software in the public domain and does not grant permission to use, copy, modify, or redistribute its source code.
+
+1. DEFINITIONS
+
+"Software" means the ORVEX software and its accompanying documentation that are owned or controlled by the Copyright Holder, including source code, object code, plugins, services, and updates distributed by the Copyright Holder.
+
+"Licensee" means the individual or legal entity receiving or using the Software under this License.
+
+"Copyright Holder" means [COPYRIGHT HOLDER], or the legal successor or assignee of the relevant rights.
+
+2. OWNERSHIP
+
+The Software is licensed, not sold. The Copyright Holder retains all rights, title, and interest in and to the Software, including all intellectual property rights, except for the limited rights expressly granted in this License.
+
+No ownership rights are transferred to the Licensee.
+
+3. LIMITED PERMISSION TO RUN
+
+Subject to this License, the Copyright Holder grants the Licensee a limited, non-exclusive, non-transferable, non-sublicensable permission to install and run unmodified object-code versions of the ORVEX Paper plugin and other object-code components expressly distributed by the Copyright Holder, solely to operate Minecraft Paper servers that the Licensee owns or is authorized to administer.
+
+This permission includes operation of the Licensee's own commercial Minecraft server. It does not authorize the Licensee to sell, rent, sublicense, host, or distribute the Software itself as a product or service.
+
+Access to any hosted ORVEX service is subject to the service terms and account rules published separately by the Copyright Holder.
+
+4. RESTRICTIONS
+
+Unless the Copyright Holder gives prior written permission, the Licensee must not:
+
+a. copy, reproduce, publish, or redistribute the Software or any part of it;
+b. modify, adapt, translate, or create derivative works based on the Software;
+c. sell, rent, lease, sublicense, transfer, or commercially exploit the Software as a standalone product or service;
+d. make the Software available to third parties, including through a mirror, public repository, package registry, or download site;
+e. remove or alter copyright, trademark, or proprietary notices;
+f. use the Software to build or distribute an unauthorized competing product based on the Software;
+g. attempt to bypass license checks or other technical restrictions, where such restrictions are present.
+
+Nothing in this section prohibits an act that applicable law expressly permits and that cannot lawfully be restricted by contract. Any statutory exceptions remain unaffected.
+
+5. SOURCE CODE AVAILABILITY
+
+A public repository, website, package, or other publicly accessible location may allow people to view or download a copy of the Software. That access alone does not grant any license or permission beyond rights that cannot be excluded by applicable law.
+
+In particular, public visibility of source code does not authorize copying, modification, redistribution, or creation of derivative works.
+
+6. THIRD-PARTY MATERIAL
+
+The Software may include or depend on third-party software, libraries, assets, or services. Those components remain subject to their own licenses and terms. This License does not replace or restrict rights granted by applicable third-party licenses.
+
+7. TERMINATION
+
+The permissions granted by this License terminate automatically if the Licensee materially breaches its terms. Upon termination, the Licensee must stop using the Software and delete copies in its possession or control, except where retention is required by applicable law.
+
+The Copyright Holder may also terminate a separate hosted-service account under the applicable service terms.
+
+8. DISCLAIMER OF WARRANTIES
+
+To the maximum extent permitted by applicable law, the Software is provided "AS IS" and "AS AVAILABLE", without warranties or conditions of any kind, whether express, implied, or statutory, including warranties of merchantability, fitness for a particular purpose, title, and non-infringement.
+
+9. LIMITATION OF LIABILITY
+
+To the maximum extent permitted by applicable law, the Copyright Holder will not be liable for indirect, incidental, special, consequential, exemplary, or punitive damages, or for loss of data, profits, revenue, business, or goodwill arising out of or related to the Software or this License.
+
+Nothing in this License excludes or limits liability that cannot be excluded or limited under applicable law.
+
+10. GENERAL
+
+This License is the entire agreement concerning the Licensee's permission to use the Software, unless a separate written agreement signed by the Copyright Holder applies.
+
+If any provision is held unenforceable, the remaining provisions will remain in effect. A failure to enforce a provision is not a waiver of that provision.
+
+No provision grants permission to use the ORVEX name, logo, or other trademarks except as necessary to truthfully identify the Software.
+
+For permissions, commercial licensing, or other inquiries, contact: [CONTACT EMAIL].
+
+END OF LICENSE
