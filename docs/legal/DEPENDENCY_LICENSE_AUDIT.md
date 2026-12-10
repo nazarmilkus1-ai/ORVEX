@@ -217,3 +217,49 @@ Release gates still open:
 4. Re-run this audit against the exact release commit.
 
 The detailed report distinguishes the full compile/runtime SBOM from the smaller set of components actually bundled in the shaded JAR.
+
+
+## Reproducibility and staging verification update (2026-12-10)
+
+The latest PR #7 head `0ee856ca8cd5e8a7d76ac767d0b972031d48504e32e7fcc8ea4f521707e398ce` passed all five relevant GitHub Actions workflows:
+
+- [Rust CI](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48629787107): success. Formatting, Clippy, and workspace tests passed.
+- [Dashboard CI](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48629787038): success. Clean `npm ci`, typecheck, tests, and production build passed.
+- [Paper Plugin CI](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48629787255): success. Paper API checksums, two builds, byte-for-byte JAR comparison, SBOM generation, and artifact inspection passed.
+- [Dependency lock generation](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48629787147): success. Cargo, npm, and Gradle lock state were generated/resolved and validated. All four lock/verification files exist on the PR branch.
+- [Container Build and staging smoke test](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48629787360): success. All three service images built. A disposable staging stack started, API readiness and Dashboard were checked, database migrations were confirmed, and identity/server lifecycle smoke tests passed. The staging stack was stopped and its temporary environment removed.
+
+### Paper API content verification
+
+The mutable coordinate remains `io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT`, resolving in this run to `1.21.4-R0.1-20250925.065901-231`.
+
+Before the build, CI verifies SHA-256 for all three resolved metadata artifacts:
+
+- JAR: `3feb8489c6a603f5b7bb9f623cf67dae42b893827f8b5fedb2c2b69648c168a0`
+- Gradle module metadata: `b2c1b3d6be7eb56e87a33ea7c9c9b72c4c07c4e4a2a836aea7be177e5781c073`
+- POM: `b0e008e1d7252c084e74653667bdf23beb9e3a4f2a98927b636c4400a55f386d`
+
+The trusted-artifact exception is narrow to this Paper API coordinate. A separate script checks the actual cached files against the committed hashes before the build, and the build then runs offline. This provides content pinning for the resolved files; it does not authenticate the publisher or remove the mutable SNAPSHOT coordinate. Replacing the SNAPSHOT with an immutable release artifact remains a release gate.
+
+### Latest distributable artifact
+
+The uploaded artifact for Paper Plugin CI run 48629787255 was downloaded and inspected independently.
+
+- JAR: `orvex-paper-plugin-0.1.0.jar`
+- SHA-256: `843c8033b0fb91266fae60b709ac20f0aae526f9d242d17f675bcc1eadf04a44`
+- The first and second build outputs were byte-identical.
+- Required plugin metadata and main class were present.
+- Gson, Error Prone annotations, and Adventure serializer classes were present.
+- No Bukkit or Paper API classes were bundled.
+- No stale dependency signature metadata was found.
+- `META-INF/ORVEX-THIRD-PARTY-NOTICES.md` is bundled.
+
+The runtime CycloneDX SBOM contains 8 component records, including the Adventure BOM platform component. Seven actual third-party library components are bundled in the shaded JAR: Gson 2.11.0 and Error Prone Annotations 2.27.0 under Apache-2.0; Adventure API, Adventure Key, Adventure Text Serializer Plain 4.17.0, Examination API and Examination String 1.3.0 under MIT. The bundled notice contains the relevant Apache-2.0 and MIT license texts.
+
+This runtime SBOM does not replace the separate review of compile-only server APIs or build-time Gradle plugin dependencies. In particular, Paper API's licensing and proprietary plugin distribution model still require legal review. The exact provenance of other compile-only components and the broader build-tooling license inventory remain separate audit tasks.
+
+### Current status
+
+Dependency resolution, reproducible Paper JAR build, CI, container image builds, and disposable staging smoke tests are verified on the current PR head. The dependency license audit is still preliminary and is not a legal clearance.
+
+PR #7 remains Draft and unmerged. No changes were made to `main`; no production deployment was performed.
