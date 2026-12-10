@@ -187,3 +187,29 @@ The dependency-lock workflow successfully regenerated Gradle SHA-256 verificatio
 The pipeline is in place, but the final JAR and generated SBOM have not yet been inspected. Do not mark the transitive license audit complete until the Paper Plugin CI succeeds, its uploaded artifact is retrieved, and every SBOM component's declared license plus every bundled LICENSE/NOTICE file is reviewed. Missing or ambiguous license metadata must remain explicitly unresolved, not guessed.
 
 The mutable Paper API SNAPSHOT limitation described above remains open.
+
+
+## Final Paper plugin artifact audit (2026-12-10)
+
+Added the detailed report at [`docs/legal/PAPER_PLUGIN_ARTIFACT_AUDIT.md`](PAPER_PLUGIN_ARTIFACT_AUDIT.md).
+
+Paper Plugin CI run [48619764444](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48619764444) succeeded and uploaded the final shaded JAR, CycloneDX SBOMs, and inspection report as artifact `16439587891`.
+
+Final JAR:
+- `orvex-paper-plugin-0.1.0.jar`
+- Size: 797,053 bytes
+- SHA-256: `84b77cf66b093ecb1b7733e5e683a1e4a7db1ba83cc4241cb071849bbaddf3ce`
+
+The inspection passed. It confirmed the required plugin and bundled library classes, no Paper/Bukkit API, Brigadier, or BungeeCord Chat classes in the JAR, no stale dependency signatures, and the bundled `META-INF/ORVEX-THIRD-PARTY-NOTICES.md`.
+
+The CycloneDX SBOM contains 54 component records across compile and runtime classpaths: 31 Apache-2.0, 19 MIT, 1 EPL-1.0, and 3 without license metadata. The three missing metadata entries are Brigadier 1.3.10, Paper API 1.21.4-R0.1-SNAPSHOT, and BungeeCord Chat 1.20-R0.2-deprecated+build.19. Upstream source review identifies Brigadier as MIT and BungeeCord's parent project as Modified BSD 3-Clause; the exact deprecated Bungee artifact remains a provenance/metadata gap. Paper's 1.21.4 archive states a GPL-3.0 baseline with contributor-specific MIT exceptions. Paper API is compile-only and not bundled, but its use in a proprietary plugin requires legal review. Do not treat this as legal clearance.
+
+The runtime libraries bundled in the JAR are covered by the full Apache-2.0 and MIT texts now included in the JAR's third-party notices.
+
+Release gates still open:
+1. Replace the mutable Paper API SNAPSHOT with an immutable, verifiable artifact.
+2. Obtain legal review of the Paper API licensing and proprietary plugin distribution model.
+3. Confirm exact provenance/license metadata for the deprecated Aikar BungeeCord Chat artifact, or replace it.
+4. Re-run this audit against the exact release commit.
+
+The detailed report distinguishes the full compile/runtime SBOM from the smaller set of components actually bundled in the shaded JAR.
