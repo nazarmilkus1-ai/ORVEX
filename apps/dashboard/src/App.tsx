@@ -917,23 +917,26 @@ function ServerPlayersPanel({ server, session }: { server: ServerData; session: 
         <div className="field-hint">Сервер не підключений. Список гравців недоступний.</div>
       ) : loading ? (
         <div className="field-hint">Завантажуємо список гравців…</div>
-      ) : error ? (
-        <div className="field-hint">{error}. Показано останній отриманий стан.</div>
-      ) : players.length === 0 ? (
-        <div className="field-hint">Зараз на сервері немає гравців.</div>
       ) : (
-        <div className="server-player-list">
-          <div className="server-player-row server-player-header">
-            <span>Гравець</span><span>UUID</span><span>Статус</span>
-          </div>
-          {players.map((player) => (
-            <div className="server-player-row" key={player.player_uuid}>
-              <strong>{player.username}</strong>
-              <code>{player.player_uuid}</code>
-              <span className="player-online-state">{player.online ? "Онлайн" : "Офлайн"}</span>
+        <>
+          {error && <div className="field-hint">Не вдалося оновити список: {error}. Показано останні отримані дані.</div>}
+          {players.length === 0 ? (
+            <div className="field-hint">Зараз на сервері немає гравців.</div>
+          ) : (
+            <div className="server-player-list">
+              <div className="server-player-row server-player-header">
+                <span>Гравець</span><span>UUID</span><span>Статус</span>
+              </div>
+              {players.map((player) => (
+                <div className="server-player-row" key={player.player_uuid}>
+                  <strong>{player.username}</strong>
+                  <code>{player.player_uuid}</code>
+                  <span className="player-online-state">{player.online ? "Онлайн" : "Офлайн"}</span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
       <div className="field-hint">Оновлення кожні 5 секунд. ORVEX не збирає IP, чат або інвентар гравців.</div>
     </section>
