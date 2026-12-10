@@ -50,6 +50,7 @@ pub fn protected_routes() -> Router<AgentState> {
     Router::new()
         .route("/api/v1/servers", get(list_servers).post(create_server))
         .route("/api/v1/servers/{server_id}/metrics", get(server_metrics))
+        .route("/api/v1/servers/{server_id}/logs", get(list_server_logs))
         .route(
             "/api/v1/servers/{server_id}/commands",
             get(list_server_commands).post(create_server_command),
@@ -138,6 +139,36 @@ struct CreateServerCommandRequest {
     command: String,
 }
 
+#[derive(Deserialize)]
+struct ServerLogBatch {
+    batch_id: Uuid,
+    entries: Vec<ServerLogInput>,
+}
+
+#[derive(Deserialize)]
+struct ServerLogInput {
+    event_id: Uuid,
+    occurred_at_ms: i64,
+    level: String,
+    logger: String,
+    message: String,
+}
+
+#[derive(Deserialize)]
+struct ServerLogsQuery {
+    limit: Option<i64>,
+}
+
+#[derive(Serialize, FromRow)]
+struct ServerLog {
+    id: i64,
+    event_id: Uuid,
+    occurred_at: DateTime<Utc>,
+    level: String,
+    logger: String,
+    message: String,
+}
+
 #[derive(Serialize, FromRow)]
 struct ServerCommand {
     id: Uuid,
@@ -157,6 +188,43 @@ struct ServerCommand {
 struct PendingCommand {
     id: Uuid,
     command: String,
+}
+
+async fn list_server_logs(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Path(server_id): Path<Uuid>,
+    Query(query): Query<ServerLogsQuery>,
+) -> Response {
+    if !has_permission(&claims, "logs.read") {
+        return auth::forbidden();
+    }
+
+    let limit = query.limit.unwrap_or(100);
+    if !(1..=200).contains(&limit) {
+        return ApiError::invalid_input().into_response();
+    }
+
+    let logs = sqlx::query_as::<_, ServerLog>(
+        "SELECT id, event_id, occurred_at, level, logger, message
+         FROM server_logs
+         WHERE server_id = $1 AND account_id = $2
+         ORDER BY id DESC
+         LIMIT $3",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .bind(limit)
+    .fetch_all(&state.pool)
+    .await;
+
+    match logs {
+        Ok(logs) => Json(logs).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server logs could not be loaded");
+            ApiError::service_unavailable().into_response()
+        }
+    }
 }
 
 async fn server_metrics(
@@ -239,6 +307,92 @@ fn valid_command_output(output: &str) -> bool {
         && !output
             .chars()
             .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
+}
+
+fn valid_server_log_batch(batch: &ServerLogBatch) -> bool {
+    !batch.entries.is_empty()
+        && batch.entries.len() <= 20
+        && batch.entries.iter().all(|entry| {
+            let Some(occurred_at) = DateTime::<Utc>::from_timestamp_millis(entry.occurred_at_ms)
+            else {
+                return false;
+            };
+            let age = Utc::now() - occurred_at;
+            matches!(entry.level.as_str(), "INFO" | "WARN" | "ERROR" | "DEBUG")
+                && !entry.logger.trim().is_empty()
+                && entry.logger.len() <= 128
+                && !entry.message.trim().is_empty()
+                && entry.message.len() <= 2048
+                && age.num_days() <= 7
+                && age.num_minutes() >= -5
+                && !entry.logger.chars().any(char::is_control)
+                && !entry.message.chars().any(|character| {
+                    character.is_control() && !matches!(character, '\n' | '\r' | '\t')
+                })
+        })
+}
+
+async fn save_agent_logs(
+    state: &AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+    batch: &ServerLogBatch,
+) -> Result<bool, sqlx::Error> {
+    let mut transaction = state.pool.begin().await?;
+    let account_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT account_id FROM servers
+         WHERE id = $1 AND agent_connection_id = $2
+         FOR UPDATE",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+
+    let Some(account_id) = account_id else {
+        return Ok(false);
+    };
+
+    for entry in &batch.entries {
+        let occurred_at = DateTime::<Utc>::from_timestamp_millis(entry.occurred_at_ms)
+            .expect("validated log timestamp");
+        sqlx::query(
+            "INSERT INTO server_logs (
+                event_id, account_id, server_id, occurred_at, level, logger, message
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (server_id, event_id) DO NOTHING",
+        )
+        .bind(entry.event_id)
+        .bind(account_id)
+        .bind(server_id)
+        .bind(occurred_at)
+        .bind(&entry.level)
+        .bind(&entry.logger)
+        .bind(&entry.message)
+        .execute(&mut *transaction)
+        .await?;
+    }
+
+    sqlx::query(
+        "DELETE FROM server_logs
+         WHERE server_id = $1
+           AND (
+               occurred_at < NOW() - INTERVAL '7 days'
+               OR id IN (
+                   SELECT id FROM server_logs
+                   WHERE server_id = $1
+                   ORDER BY id DESC
+                   OFFSET 10000
+               )
+           )",
+    )
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(true)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1436,6 +1590,32 @@ async fn agent_socket(
                             break;
                         }
                     }
+                    "server.logs" => {
+                        let batch = match serde_json::from_value::<ServerLogBatch>(envelope.payload)
+                        {
+                            Ok(batch) if valid_server_log_batch(&batch) => batch,
+                            _ => break,
+                        };
+                        match save_agent_logs(&state, server_id, connection_id, &batch).await {
+                            Ok(true) => {}
+                            Ok(false) => break,
+                            Err(error) => {
+                                tracing::error!(error = %error, server_id = %server_id, "server logs could not be persisted");
+                                break;
+                            }
+                        }
+                        if send_agent_message(
+                            &mut socket,
+                            "server.logs.ack",
+                            Some(batch.batch_id),
+                            json!({"batch_id": batch.batch_id}),
+                        )
+                        .await
+                        .is_err()
+                        {
+                            break;
+                        }
+                    }
                     "command.ack" => {
                         let Some(command_id) = envelope
                             .payload
@@ -1592,6 +1772,55 @@ mod tests {
             &(0..101).map(|_| "line").collect::<Vec<_>>().join("\n")
         ));
         assert!(!valid_command_output("unsafe\u{0007}output"));
+    }
+
+    #[test]
+    fn server_log_batches_are_bounded_and_validated() {
+        let entry = || ServerLogInput {
+            event_id: Uuid::new_v4(),
+            occurred_at_ms: Utc::now().timestamp_millis(),
+            level: "INFO".to_owned(),
+            logger: "MinecraftServer".to_owned(),
+            message: "server started".to_owned(),
+        };
+        let valid = ServerLogBatch {
+            batch_id: Uuid::new_v4(),
+            entries: vec![entry()],
+        };
+        assert!(valid_server_log_batch(&valid));
+
+        let oversized_batch = ServerLogBatch {
+            batch_id: Uuid::new_v4(),
+            entries: (0..21).map(|_| entry()).collect(),
+        };
+        assert!(!valid_server_log_batch(&oversized_batch));
+
+        let oversized_message = ServerLogBatch {
+            batch_id: Uuid::new_v4(),
+            entries: vec![ServerLogInput {
+                message: "x".repeat(2049),
+                ..entry()
+            }],
+        };
+        assert!(!valid_server_log_batch(&oversized_message));
+
+        let invalid_level = ServerLogBatch {
+            batch_id: Uuid::new_v4(),
+            entries: vec![ServerLogInput {
+                level: "TRACE".to_owned(),
+                ..entry()
+            }],
+        };
+        assert!(!valid_server_log_batch(&invalid_level));
+
+        let control_character = ServerLogBatch {
+            batch_id: Uuid::new_v4(),
+            entries: vec![ServerLogInput {
+                message: "unsafe\u{0007}log".to_owned(),
+                ..entry()
+            }],
+        };
+        assert!(!valid_server_log_batch(&control_character));
     }
 
     #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
@@ -1816,6 +2045,56 @@ mod tests {
         .expect("server metric history should be persisted");
         assert_eq!(sample_count, 1);
 
+        let log_batch_id = Uuid::new_v4();
+        let log_event_id = Uuid::new_v4();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": log_batch_id,
+                    "message_type": "server.logs",
+                    "payload": {
+                        "batch_id": log_batch_id,
+                        "entries": [{
+                            "event_id": log_event_id,
+                            "occurred_at_ms": Utc::now().timestamp_millis(),
+                            "level": "INFO",
+                            "logger": "MinecraftServer",
+                            "message": "ORVEX integration log event"
+                        }]
+                    }
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("server log batch should be sent");
+        let logs_ack = socket
+            .next()
+            .await
+            .expect("server log acknowledgement should arrive")
+            .expect("server log acknowledgement frame should be valid")
+            .into_text()
+            .expect("server log acknowledgement should be text");
+        let logs_json: Value =
+            serde_json::from_str(&logs_ack).expect("server log ack should be JSON");
+        assert_eq!(logs_json["message_type"], "server.logs.ack");
+        assert_eq!(
+            logs_json["correlation_id"].as_str(),
+            Some(log_batch_id.to_string().as_str())
+        );
+
+        let stored_logs = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM server_logs
+             WHERE server_id = $1 AND event_id = $2",
+        )
+        .bind(server_id)
+        .bind(log_event_id)
+        .fetch_one(&pool)
+        .await
+        .expect("server log should be persisted");
+        assert_eq!(stored_logs, 1);
+
         let claims = AuthClaims {
             sub: user_id.to_string(),
             account_id,
@@ -1823,8 +2102,17 @@ mod tests {
             exp: usize::MAX,
             iss: "orvex-test".into(),
             aud: "orvex-test".into(),
-            permissions: vec!["servers.read".into()],
+            permissions: vec!["servers.read".into(), "logs.read".into()],
         };
+        let logs_response = list_server_logs(
+            State(state.clone()),
+            axum::Extension(claims.clone()),
+            Path(server_id),
+            Query(ServerLogsQuery { limit: Some(10) }),
+        )
+        .await;
+        assert_eq!(logs_response.status(), StatusCode::OK);
+
         let metrics_response = server_metrics(
             State(state.clone()),
             axum::Extension(claims),

@@ -1,5 +1,6 @@
 plugins {
     java
+    id("com.gradleup.shadow") version "8.3.6"
 }
 
 group = "dev.orvex"
@@ -12,8 +13,9 @@ repositories {
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
-    compileOnly("com.google.code.gson:gson:2.11.0")
-    compileOnly("net.kyori:adventure-text-serializer-plain:4.17.0")
+    compileOnly("org.apache.logging.log4j:log4j-core:2.24.3")
+    implementation("com.google.code.gson:gson:2.11.0")
+    implementation("net.kyori:adventure-text-serializer-plain:4.17.0")
 }
 
 java {
@@ -27,4 +29,13 @@ tasks.processResources {
     filesMatching("plugin.yml") {
         expand("version" to project.version)
     }
+}
+
+
+tasks.jar {
+    archiveClassifier.set("plain")
+}
+
+tasks.shadowJar {
+    archiveClassifier.set("")
 }

@@ -24,11 +24,21 @@ The plugin makes outbound HTTPS and WebSocket connections. No inbound server por
 
 ## Protocol v1 messages
 
-- Plugin → API: `hello`, `heartbeat`, `server.status`
-- API → Plugin: `welcome`, `heartbeat.ack`, `server.status.ack`, `command.execute`
+- Plugin → API: `hello`, `heartbeat`, `server.status`, `server.logs`
+- API → Plugin: `welcome`, `heartbeat.ack`, `server.status.ack`, `server.logs.ack`, `command.execute`
 - Plugin → API: `command.ack`, `command.result`
 
 Heartbeat and status snapshots are sent every 15 seconds. The plugin reports online players, max players, JVM memory and process uptime. TPS/MSPT are included in status snapshots. Remote Minecraft commands are dispatched through Bukkit on the server main thread. The plugin captures command-sender feedback and returns it with the result. Output is limited to 8 KiB and 100 lines per command; excess output is truncated before it is stored in the API or the local command journal. This is not a host shell and does not start operating-system processes.
+
+## Live server logs
+
+The plugin attaches a bounded Log4j2 appender to Paper's root logger and sends INFO-and-higher records through the authenticated Agent Protocol WebSocket. It removes the appender when disabled. It does not read `logs/latest.log` or access arbitrary server files.
+
+- Common player-chat line formats and chat logger names are suppressed. IPv4 addresses and common credential-shaped values are masked before transmission.
+- Filtering is best-effort. Third-party plugins can write arbitrary text to the server logger, so server logs should be treated as sensitive.
+- The in-memory queue holds at most 500 records. Batches contain at most 20 entries, and each message is limited to 512 characters.
+- Each record has a stable event UUID. The plugin retains a batch until the API confirms its PostgreSQL commit, then removes acknowledged records. Repeated batches are safe because the API deduplicates event UUIDs per server.
+- The Dashboard displays the latest 100 records and refreshes every two seconds. API retention is seven days and at most 10,000 records per server.
 
 ## Command delivery guarantees
 
@@ -41,6 +51,6 @@ Heartbeat and status snapshots are sent every 15 seconds. The plugin reports onl
 
 These rules provide at-most-once dispatch per command ID across reconnects and plugin restarts. They intentionally prefer an explicit unknown result over automatically repeating a command whose outcome cannot be established.
 
-The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. The plugin loads Gson through Paper plugin libraries and attempts to restrict the config file to owner read/write on POSIX filesystems. Keep the entire server directory private and back it up securely.
+The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. Gson and the Adventure plain-text serializer are bundled into the plugin JAR, so Paper does not need to download these runtime libraries during startup. The plugin attempts to restrict the config file to owner read/write on POSIX filesystems. Keep the entire server directory private and back it up securely.
 
 If the credential is revoked from the Dashboard, the current connection is closed by the API and the plugin must be paired again with a new token.

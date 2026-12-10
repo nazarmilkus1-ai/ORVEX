@@ -664,6 +664,14 @@ type ServerCommandData = {
   completed_at: string | null;
   expires_at: string;
 };
+type ServerLogData = {
+  id: number;
+  event_id: string;
+  occurred_at: string;
+  level: "INFO" | "WARN" | "ERROR" | "DEBUG";
+  logger: string;
+  message: string;
+};
 type CreatedServerData = {
   id: string;
   name: string;
@@ -836,7 +844,40 @@ function ServerCommandPanel({ serverId, session, online }: { serverId: string; s
   );
 }
 
-function MonitoringView({ servers, locale, refreshError, session, canExecuteCommands }: { servers: ServerData[]; locale: "uk" | "en" | "ru"; refreshError: string | null; session: SessionData; canExecuteCommands: boolean }) {
+function ServerLogsPanel({ serverId, session }: { serverId: string; session: SessionData }) {
+  const [logs, setLogs] = useState<ServerLogData[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => startPolling<ServerLogData[]>({
+    intervalMs: 2_000,
+    fetchSnapshot: () => protectedRequest<ServerLogData[]>(`/api/v1/servers/${serverId}/logs?limit=100`, session),
+    onSnapshot: setLogs,
+    onError: (pollError) => setError(pollError instanceof Error ? pollError.message : "Не вдалося завантажити логи сервера."),
+  }), [serverId, session.access_token]);
+
+  return (
+    <section className="server-logs-panel">
+      <div className="section-heading"><h4>Логи сервера</h4><span>Останні 100 рядків · оновлення кожні 2 с</span></div>
+      {error && <div className="field-hint">{error}</div>}
+      {logs.length > 0 ? (
+        <div className="server-log-list" aria-live="polite">
+          {[...logs].reverse().map((entry) => (
+            <div className="server-log-row" key={entry.event_id}>
+              <time>{new Date(entry.occurred_at).toLocaleTimeString()}</time>
+              <span className={`server-log-level log-${entry.level.toLowerCase()}`}>{entry.level}</span>
+              <code>{entry.logger}</code>
+              <span className="server-log-message">{entry.message}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="field-hint">Очікуємо повідомлення від Paper-плагіна.</div>
+      )}
+    </section>
+  );
+}
+
+function MonitoringView({ servers, locale, refreshError, session, canExecuteCommands, canReadLogs }: { servers: ServerData[]; locale: "uk" | "en" | "ru"; refreshError: string | null; session: SessionData; canExecuteCommands: boolean; canReadLogs: boolean }) {
   const onlineCount = servers.filter((server) => server.connection_state === "online").length;
   const offlineCount = servers.length - onlineCount;
 
@@ -888,6 +929,7 @@ function MonitoringView({ servers, locale, refreshError, session, canExecuteComm
                   </div>
                 </div>
                 <ServerHistoryPanel serverId={server.id} session={session} locale={locale} />
+                {canReadLogs && <ServerLogsPanel serverId={server.id} session={session} />}
                 {canExecuteCommands && <ServerCommandPanel serverId={server.id} session={session} online={server.connection_state === "online"} />}
                 <div className="monitor-server-footer">
                   <span>Uptime: {status?.uptime_seconds == null ? "Немає даних" : formatUptime(status.uptime_seconds)}</span>
@@ -1358,7 +1400,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   if (window.location.pathname.replace(/\/$/, "") === "/dashboard/monitoring") {
     return (
       <AuthCard title="Моніторинг серверів" subtitle="Поточні показники підключених Paper-серверів.">
-        <MonitoringView servers={servers} locale={locale} refreshError={serversRefreshError} session={session} canExecuteCommands={session.permissions.includes("commands.execute")} />
+        <MonitoringView servers={servers} locale={locale} refreshError={serversRefreshError} session={session} canExecuteCommands={session.permissions.includes("commands.execute")} canReadLogs={session.permissions.includes("logs.read")} />
         <a className="secondary-link monitor-back-link" href="/dashboard">Назад до Dashboard</a>
       </AuthCard>
     );

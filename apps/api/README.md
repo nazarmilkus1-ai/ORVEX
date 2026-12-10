@@ -250,6 +250,16 @@ Run it with `cargo test -p orvex-api pairing_websocket_handshake_heartbeat_statu
 This is an automated PostgreSQL-backed API integration test. The Container Build workflow also starts a real Paper 1.21.4 process with the plugin against a disposable staging stack. External hosting, public TLS ingress and long-running production behavior remain separate verification steps.
 
 
+## Live server logs
+
+- The Paper plugin sends bounded log batches over the authenticated Agent Protocol WebSocket using `server.logs`. The API acknowledges a batch only after its PostgreSQL transaction commits; retries reuse the batch ID and event IDs.
+- `GET /api/v1/servers/{server_id}/logs?limit=100` requires the account-scoped `logs.read` permission. The limit is 1–200 and results are newest first.
+- Log rows are scoped to the owning account and server. PostgreSQL enforces the account/server relationship and unique event IDs per server.
+- Retention is bounded to seven days and the latest 10,000 records per server. The plugin keeps at most 500 unsent records in memory and sends batches of up to 20 entries.
+- Each message is limited to 2 KiB. The plugin captures INFO and higher records from the Bukkit server logger, suppresses common chat-line formats, and masks IPv4 addresses and common credential-shaped values before transmission.
+- Chat filtering is best-effort because third-party plugins may write arbitrary text to the server logger. Treat server logs as sensitive operational data and grant `logs.read` only to trusted staff.
+- The Dashboard displays the latest 100 records and refreshes the snapshot every two seconds. This is a bounded history view, not host-file access or a complete copy of every file under the server directory.
+
 ## Remote Minecraft commands
 
 - `POST /api/v1/servers/{server_id}/commands` requires `commands.execute` and accepts a single command string up to 256 characters. The target server must have a fresh online connection.
