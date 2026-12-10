@@ -72,6 +72,7 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
     private Appender serverLogAppender;
     private LoggerContext serverLogContext;
     private BukkitTask logTask;
+    private BukkitTask playerSnapshotTask;
     private JsonObject pendingLogBatch;
     private List<String> pendingLogEventIds = List.of();
     private long lastLogBatchSentAt;
@@ -275,6 +276,10 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
         if (logTask != null) {
             logTask.cancel();
             logTask = null;
+        }
+        if (playerSnapshotTask != null) {
+            playerSnapshotTask.cancel();
+            playerSnapshotTask = null;
         }
     }
 
@@ -793,7 +798,13 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
         if (stopping || !welcomeReceived) {
             return;
         }
-        getServer().getScheduler().runTaskLater(this, this::sendPlayerSnapshot, 1L);
+        if (playerSnapshotTask != null) {
+            return;
+        }
+        playerSnapshotTask = getServer().getScheduler().runTaskLater(this, () -> {
+            playerSnapshotTask = null;
+            sendPlayerSnapshot();
+        }, 1L);
     }
 
     private void sendPlayerSnapshot() {
