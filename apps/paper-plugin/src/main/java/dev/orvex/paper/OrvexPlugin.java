@@ -700,7 +700,7 @@ public final class OrvexPlugin extends JavaPlugin {
         StringBuilder sanitized = new StringBuilder(Math.min(value.length(), maxLength));
         for (int index = 0; index < value.length() && sanitized.length() < maxLength; index++) {
             char character = value.charAt(index);
-            if (!Character.isISOControl(character) || character == '\\n' || character == '\\r' || character == '\\t') {
+            if (!Character.isISOControl(character) || character == '\n' || character == '\r' || character == '\t') {
                 sanitized.append(character);
             }
         }
