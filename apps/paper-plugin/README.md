@@ -24,11 +24,11 @@ The plugin makes outbound HTTPS and WebSocket connections. No inbound server por
 
 ## Protocol v1 messages
 
-- Plugin → API: `hello`, `heartbeat`, `server.status`, `server.logs`
-- API → Plugin: `welcome`, `heartbeat.ack`, `server.status.ack`, `server.logs.ack`, `command.execute`
+- Plugin → API: `hello`, `heartbeat`, `server.status`, `players.snapshot`, `server.logs`
+- API → Plugin: `welcome`, `heartbeat.ack`, `server.status.ack`, `players.snapshot.ack`, `server.logs.ack`, `command.execute`
 - Plugin → API: `command.ack`, `command.result`
 
-Heartbeat and status snapshots are sent every 15 seconds. The plugin reports online players, max players, JVM memory and process uptime. TPS/MSPT are included in status snapshots. Remote Minecraft commands are dispatched through Bukkit on the server main thread. The plugin captures command-sender feedback and returns it with the result. Output is limited to 8 KiB and 100 lines per command; excess output is truncated before it is stored in the API or the local command journal. This is not a host shell and does not start operating-system processes.
+Heartbeat and status snapshots are sent every 15 seconds. A bounded player snapshot is sent after handshake, after player join/quit events, and with the heartbeat cycle. Snapshots contain only Minecraft UUID and current username, are capped at 200 players, and are acknowledged after PostgreSQL persistence. The plugin skips oversized snapshots instead of sending incomplete presence data. The plugin reports online players, max players, JVM memory and process uptime. TPS/MSPT are included in status snapshots. Remote Minecraft commands are dispatched through Bukkit on the server main thread. The plugin captures command-sender feedback and returns it with the result. Output is limited to 8 KiB and 100 lines per command; excess output is truncated before it is stored in the API or the local command journal. This is not a host shell and does not start operating-system processes.
 
 ## Live server logs
 
@@ -54,3 +54,6 @@ These rules provide at-most-once dispatch per command ID across reconnects and p
 The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. Gson and the Adventure plain-text serializer are bundled into the plugin JAR, so Paper does not need to download these runtime libraries during startup. The plugin attempts to restrict the config file to owner read/write on POSIX filesystems. Keep the entire server directory private and back it up securely.
 
 If the credential is revoked from the Dashboard, the current connection is closed by the API and the plugin must be paired again with a new token.
+
+## Live player directory
+The plugin publishes the current online-player set through `players.snapshot`. Each snapshot has a unique ID and observation timestamp. The API rejects stale or malformed snapshots, fences writes to the active Agent connection, and marks players absent from the newest snapshot offline. Player presence is retained for up to 30 days after the last observation. The plugin does not collect IP addresses, chat, inventory, or player location.
