@@ -263,3 +263,41 @@ This runtime SBOM does not replace the separate review of compile-only server AP
 Dependency resolution, reproducible Paper JAR build, CI, container image builds, and disposable staging smoke tests are verified on the current PR head. The dependency license audit is still preliminary and is not a legal clearance.
 
 PR #7 remains Draft and unmerged. No changes were made to `main`; no production deployment was performed.
+
+
+## Resolved Rust and npm license metadata inventory (2026-12-10)
+
+CI now generates `docs/legal/DEPENDENCY_LICENSE_INVENTORY.md` from `cargo metadata --locked`, the committed npm package lock, and the Paper runtime CycloneDX SBOM.
+
+Latest inventory results:
+
+- Cargo: 315 third-party package/version records; 5 local ORVEX workspace packages excluded; 0 entries without declared license metadata.
+- Dashboard npm: 119 resolved package records; 0 entries without declared license metadata.
+- Paper runtime SBOM: 8 component records; 0 entries without declared license metadata. This includes the Adventure BOM platform record; seven library components are actually bundled in the shaded plugin JAR.
+
+The metadata inventory is a discovery report, not a compatibility approval. Cargo metadata covers the resolved graph across dependency kinds, not a final list of libraries shipped in a single runtime artifact. npm lock metadata includes build tooling as well as packages that may not be present in the final browser bundle. Gradle's current SBOM is intentionally scoped to the shaded plugin runtime graph; Gradle build-time plugins and compile-only server APIs remain separate.
+
+### License expressions requiring manual review
+
+The resolved Cargo graph includes the following non-uniform license expressions or license families:
+
+- Unicode-3.0 metadata on ICU and related Unicode packages, including `icu_collections`, `icu_locale_core`, `icu_normalizer`, `icu_properties`, `litemap`, `potential_utf`, `tinystr`, `writeable`, `yoke`, `zerofrom`, `zerotrie`, and `zerovec`.
+- `webpki-roots` 0.26.11 and 1.0.12 report CDLA-Permissive-2.0.
+- `ring` 0.17.14 reports Apache-2.0 AND ISC, so both license conditions need review.
+- `matchit` 0.8.4 reports MIT AND BSD-3-Clause.
+- `r-efi` 5.3.0 and 7.2.0 report MIT OR Apache-2.0 OR LGPL-2.1-or-later. The SPDX OR expression indicates alternatives in metadata, but the selected license path and bundled notice still need confirmation from the exact crate sources.
+- Some packages report BSL-1.0, Zlib, 0BSD, BSD-3-Clause, or combined expressions.
+
+The npm graph includes `caniuse-lite` 1.0.30001832 under CC-BY-4.0 and `source-map-js` 1.3.0 under BSD-3-Clause. Confirm whether these packages' data or code are present in the distributed Dashboard artifact and preserve any required attribution.
+
+No missing license metadata was found in these three generated inventories. That does not prove that the reported metadata is correct, that every license text has been collected, or that the ORVEX proprietary distribution model is compatible with every dependency.
+
+### Required follow-up
+
+1. Inspect exact source package license files for Unicode-3.0, CDLA-Permissive-2.0, CC-BY-4.0, and combined license expressions.
+2. Determine which Cargo and npm dependencies are actually included in API/Worker container images and the final Dashboard bundle.
+3. Generate and inspect notices for the distributed API, Worker, Dashboard, and Paper plugin artifacts.
+4. Review Gradle build-time plugins and compile-only Paper/Log4j dependencies separately.
+5. Obtain legal review for any license whose conditions interact with the proprietary distribution model.
+
+The metadata inventory is generated and committed in the PR branch. The broader third-party compliance review remains open.
