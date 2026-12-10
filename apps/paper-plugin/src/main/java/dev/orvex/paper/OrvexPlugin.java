@@ -41,10 +41,13 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.logging.Handler;
-import java.util.logging.Level;
-import java.util.logging.LogRecord;
-import java.util.logging.SimpleFormatter;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Level as Log4jLevel;
+import org.apache.logging.log4j.core.Appender;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import java.util.regex.Pattern;
 
 public final class OrvexPlugin extends JavaPlugin {
@@ -60,9 +63,9 @@ public final class OrvexPlugin extends JavaPlugin {
     private final Map<String, CommandRecord> commandJournal = new LinkedHashMap<>();
     private final ArrayDeque<ServerLogEntry> logQueue = new ArrayDeque<>();
     private final Object logQueueLock = new Object();
-    private final SimpleFormatter logFormatter = new SimpleFormatter();
     private Path commandJournalPath;
-    private Handler serverLogHandler;
+    private Appender serverLogAppender;
+    private LoggerContext serverLogContext;
     private BukkitTask logTask;
     private JsonObject pendingLogBatch;
     private List<String> pendingLogEventIds = List.of();
@@ -628,37 +631,46 @@ public final class OrvexPlugin extends JavaPlugin {
     }
 
     private void installLogCapture() {
-        serverLogHandler = new Handler() {
+        serverLogContext = (LoggerContext) LogManager.getContext(false);
+        serverLogAppender = new AbstractAppender(
+                "ORVEX-ServerLogCapture", null, null, true, Property.EMPTY_ARRAY) {
             @Override
-            public void publish(LogRecord record) {
-                captureServerLog(record);
+            public void append(LogEvent event) {
+                if (event == null || event.getMessage() == null) {
+                    return;
+                }
+                org.apache.logging.log4j.Level eventLevel = event.getLevel();
+                if (eventLevel == null || eventLevel.intLevel() > Log4jLevel.INFO.intLevel()) {
+                    return;
+                }
+                String level = eventLevel.intLevel() <= Log4jLevel.ERROR.intLevel()
+                        ? "ERROR"
+                        : eventLevel.intLevel() <= Log4jLevel.WARN.intLevel()
+                            ? "WARN"
+                            : "INFO";
+                captureServerLog(
+                        event.getLoggerName(),
+                        event.getTimeMillis(),
+                        level,
+                        event.getMessage().getFormattedMessage()
+                );
             }
-
-            @Override
-            public void flush() { }
-
-            @Override
-            public void close() { }
         };
-        Bukkit.getLogger().addHandler(serverLogHandler);
+        serverLogAppender.start();
+        var configuration = serverLogContext.getConfiguration();
+        configuration.addAppender(serverLogAppender);
+        configuration.getRootLogger().addAppender(serverLogAppender, Log4jLevel.INFO, null);
+        serverLogContext.updateLoggers();
     }
 
-    private void captureServerLog(LogRecord record) {
-        if (record == null || record.getLevel().intValue() < Level.INFO.intValue()) {
-            return;
-        }
-        String logger = record.getLoggerName() == null ? "MinecraftServer" : record.getLoggerName();
+    private void captureServerLog(String loggerName, long occurredAtMillis, String level, String rawMessage) {
+        String logger = loggerName == null ? "MinecraftServer" : loggerName;
         String normalizedLogger = logger.toLowerCase(java.util.Locale.ROOT);
         if (normalizedLogger.contains("chat") || normalizedLogger.startsWith("dev.orvex.paper")) {
             return;
         }
 
-        String message;
-        try {
-            message = logFormatter.formatMessage(record);
-        } catch (RuntimeException exception) {
-            return;
-        }
+        String message = rawMessage;
         if (message == null || message.isBlank() || CHAT_LINE.matcher(message).matches()
                 || message.contains("[Not Secure]")) {
             return;
@@ -672,16 +684,9 @@ public final class OrvexPlugin extends JavaPlugin {
             return;
         }
 
-        String level = record.getLevel().intValue() >= Level.SEVERE.intValue()
-                ? "ERROR"
-                : record.getLevel().intValue() >= Level.WARNING.intValue()
-                    ? "WARN"
-                    : record.getLevel().intValue() >= Level.INFO.intValue()
-                        ? "INFO"
-                        : "DEBUG";
         ServerLogEntry entry = new ServerLogEntry(
                 UUID.randomUUID().toString(),
-                record.getMillis(),
+                occurredAtMillis,
                 level,
                 logger,
                 message
@@ -835,9 +840,14 @@ public final class OrvexPlugin extends JavaPlugin {
         if (current != null) {
             current.sendClose(WebSocket.NORMAL_CLOSURE, "plugin disabled");
         }
-        if (serverLogHandler != null) {
-            Bukkit.getLogger().removeHandler(serverLogHandler);
-            serverLogHandler = null;
+        if (serverLogAppender != null && serverLogContext != null) {
+            var configuration = serverLogContext.getConfiguration();
+            configuration.getRootLogger().removeAppender(serverLogAppender.getName());
+            configuration.getAppenders().remove(serverLogAppender.getName());
+            serverLogAppender.stop();
+            serverLogContext.updateLoggers();
+            serverLogAppender = null;
+            serverLogContext = null;
         }
     }
 
