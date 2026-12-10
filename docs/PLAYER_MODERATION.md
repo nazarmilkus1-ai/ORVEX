@@ -84,6 +84,7 @@ All Bukkit/Paper mutations run on the server main thread.
 
 - Kick succeeds only if the UUID resolves to an online player at execution time.
 - Ban and unban use the server's UUID/profile ban APIs, not a player-supplied name or a console command.
+- New ORVEX bans do not overwrite an existing ban from another source. Unban removes only entries whose recorded source is `ORVEX`; externally managed bans remain unchanged.
 - The plugin validates action type, UUID, reason length, timestamp bounds, and protocol version before scheduling work.
 - Temporary bans use an absolute UTC expiry. The plugin must not silently convert an invalid or past expiry into a permanent ban.
 - The plugin does not collect or transmit IP addresses, chat, inventory, or player location.
