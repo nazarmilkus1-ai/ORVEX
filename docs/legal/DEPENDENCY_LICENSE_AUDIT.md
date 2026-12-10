@@ -348,3 +348,17 @@ Sources:
 ### Triage result
 
 No immediate copyleft blocker is established by these metadata expressions alone. The remaining work is to inspect the exact source archives, identify which components are shipped in each API/Worker/Dashboard artifact, and generate notices containing the required license texts and copyright statements. Do not treat this triage as legal approval of the proprietary distribution model.
+
+
+## Distribution notice generation (2026-12-10)
+
+The dependency-lock workflow now generates docs/legal/THIRD_PARTY_NOTICES.md from resolved source trees:
+- API and Worker: Cargo normal,build dependency edges for each release package. Dev-only dependencies are excluded.
+- Dashboard: the production graph from npm ls --omit=dev --all.
+- License and notice files are copied from the exact Cargo registry and npm package directories present in the locked build.
+- Identical legal text is deduplicated within each artifact section and retains package/version associations.
+- Packages with no discoverable packaged license/notice text are explicitly marked MANUAL REVIEW REQUIRED. Metadata alone does not count as a fulfilled notice.
+
+The API and Worker container images install the generated notice at /usr/share/doc/orvex/THIRD_PARTY_NOTICES.md. The Dashboard image serves it as /THIRD_PARTY_NOTICES.md. The Paper plugin retains its separately embedded META-INF/ORVEX-THIRD-PARTY-NOTICES.md.
+
+Container base-image and operating-system packages remain outside this application-dependency notice. Debian/Alpine packages, nginx, ca-certificates, curl, and the Rust/Node build toolchains still need a separate image SBOM and license review. The generated notices are a distribution aid, not a legal clearance.
