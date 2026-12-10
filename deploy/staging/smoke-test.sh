@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 BASE_URL="${ORVEX_SMOKE_BASE_URL:-http://127.0.0.1:8088}"
-ORIGIN="$(sed -n 's/^ORVEX_PUBLIC_BASE_URL=//p' .env | tail -n 1)"
+ORIGIN="${ORVEX_SMOKE_ORIGIN:-$(sed -n 's/^ORVEX_PUBLIC_BASE_URL=//p' .env | tail -n 1)}"
 PAPER_JAR="${ORVEX_PAPER_JAR:-}"
 PLUGIN_JAR="${ORVEX_PLUGIN_JAR:-}"
 if [[ -z "$ORIGIN" || ! -f "$PAPER_JAR" || ! -f "$PLUGIN_JAR" ]]; then
