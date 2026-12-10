@@ -144,6 +144,8 @@ struct ServerCommand {
     command: String,
     status: String,
     result_message: Option<String>,
+    result_output: Option<String>,
+    output_truncated: bool,
     created_at: DateTime<Utc>,
     dispatched_at: Option<DateTime<Utc>>,
     started_at: Option<DateTime<Utc>>,
@@ -281,8 +283,9 @@ async fn create_server_command(
     let created = sqlx::query_as::<_, ServerCommand>(
         "INSERT INTO server_commands (id, account_id, server_id, created_by, command)
          VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, command, status, result_message, created_at,
-                   dispatched_at, started_at, completed_at, expires_at",
+         RETURNING id, command, status, result_message, result_output,
+                   output_truncated, created_at, dispatched_at, started_at,
+                   completed_at, expires_at",
     )
     .bind(command_id)
     .bind(claims.account_id)
@@ -299,6 +302,29 @@ async fn create_server_command(
             return ApiError::service_unavailable().into_response();
         }
     };
+
+    if let Err(error) = sqlx::query(
+        "DELETE FROM server_commands
+         WHERE server_id = $1
+           AND status IN ('succeeded', 'failed', 'expired', 'unknown')
+           AND (
+               created_at < NOW() - INTERVAL '7 days'
+               OR id IN (
+                   SELECT id FROM server_commands
+                   WHERE server_id = $1
+                     AND status IN ('succeeded', 'failed', 'expired', 'unknown')
+                   ORDER BY created_at DESC
+                   OFFSET 500
+               )
+           )",
+    )
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, server_id = %server_id, "old server command history could not be pruned");
+        return ApiError::service_unavailable().into_response();
+    }
 
     if let Err(error) = sqlx::query(
         "INSERT INTO account_audit_events
@@ -334,8 +360,9 @@ async fn list_server_commands(
         return auth::forbidden();
     }
     let commands = sqlx::query_as::<_, ServerCommand>(
-        "SELECT c.id, c.command, c.status, c.result_message, c.created_at,
-                c.dispatched_at, c.started_at, c.completed_at, c.expires_at
+        "SELECT c.id, c.command, c.status, c.result_message, c.result_output,
+                c.output_truncated, c.created_at, c.dispatched_at, c.started_at,
+                c.completed_at, c.expires_at
          FROM server_commands c
          JOIN servers s ON s.id = c.server_id
          WHERE c.server_id = $1 AND c.account_id = $2 AND s.account_id = $2
@@ -365,8 +392,9 @@ async fn get_server_command(
         return auth::forbidden();
     }
     let command = sqlx::query_as::<_, ServerCommand>(
-        "SELECT c.id, c.command, c.status, c.result_message, c.created_at,
-                c.dispatched_at, c.started_at, c.completed_at, c.expires_at
+        "SELECT c.id, c.command, c.status, c.result_message, c.result_output,
+                c.output_truncated, c.created_at, c.dispatched_at, c.started_at,
+                c.completed_at, c.expires_at
          FROM server_commands c
          JOIN servers s ON s.id = c.server_id
          WHERE c.id = $1 AND c.server_id = $2
@@ -1452,6 +1480,24 @@ async fn agent_socket(
                         if message.len() > 512 || message.chars().any(char::is_control) {
                             break;
                         }
+                        let output = envelope
+                            .payload
+                            .get("output")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let output_truncated = envelope
+                            .payload
+                            .get("output_truncated")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        if output.len() > 8192
+                            || output.chars().filter(|character| *character == '\n').count() > 100
+                            || output.chars().any(|character| {
+                                character.is_control() && !matches!(character, '\n' | '\r' | '\t')
+                            })
+                        {
+                            break;
+                        }
                         let updated = sqlx::query(
                             "UPDATE server_commands
                              SET status = CASE
@@ -1460,7 +1506,9 @@ async fn agent_socket(
                                      WHEN $3 THEN 'succeeded'
                                      ELSE 'failed'
                                  END,
-                                 result_message = $4, completed_at = COALESCE(completed_at, NOW())
+                                 result_message = $4, result_output = NULLIF($6, ''),
+                                 output_truncated = $7,
+                                 completed_at = COALESCE(completed_at, NOW())
                              WHERE id = $1 AND server_id = $2
                                AND status IN ('sent', 'running', 'unknown', 'succeeded', 'failed')",
                         )
@@ -1469,6 +1517,8 @@ async fn agent_socket(
                         .bind(success)
                         .bind(message)
                         .bind(outcome_unknown)
+                        .bind(output)
+                        .bind(output_truncated)
                         .execute(&state.pool)
                         .await;
                         match updated {
