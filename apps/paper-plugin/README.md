@@ -32,7 +32,7 @@ Heartbeat and status snapshots are sent every 15 seconds. The plugin reports onl
 
 ## Live server logs
 
-The plugin attaches a bounded handler to the Bukkit server logger and sends INFO-and-higher records through the authenticated Agent Protocol WebSocket. It does not read `logs/latest.log` or access arbitrary server files.
+The plugin attaches a bounded Log4j2 appender to Paper's root logger and sends INFO-and-higher records through the authenticated Agent Protocol WebSocket. It removes the appender when disabled. It does not read `logs/latest.log` or access arbitrary server files.
 
 - Common player-chat line formats and chat logger names are suppressed. IPv4 addresses and common credential-shaped values are masked before transmission.
 - Filtering is best-effort. Third-party plugins can write arbitrary text to the server logger, so server logs should be treated as sensitive.
