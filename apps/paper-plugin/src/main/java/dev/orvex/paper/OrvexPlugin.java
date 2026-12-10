@@ -496,6 +496,7 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
         final UUID playerUuid;
         final String reason;
         final Instant expiresAt;
+        final Instant deliveryExpiresAt;
         try {
             actionId = payload.get("action_id").getAsString();
             UUID.fromString(actionId);
@@ -508,6 +509,12 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
             } else {
                 expiresAt = null;
             }
+            if (!payload.has("delivery_expires_at")
+                    || payload.get("delivery_expires_at").isJsonNull()) {
+                throw new IllegalArgumentException("Missing delivery deadline");
+            }
+            deliveryExpiresAt = OffsetDateTime.parse(
+                    payload.get("delivery_expires_at").getAsString()).toInstant();
         } catch (RuntimeException exception) {
             rejectProtocolMessage(webSocket, "malformed moderation action");
             return;
@@ -553,6 +560,16 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                             previous.resultCode() == null ? "execution_unknown" : previous.resultCode(),
                             previous.message() == null ? "Stored moderation result unavailable." : previous.message(),
                             previous.outcomeUnknown());
+                }
+                return;
+            }
+
+            if (!deliveryExpiresAt.isAfter(Instant.now())) {
+                String expiredMessage = "Moderation action expired before Paper execution.";
+                if (moderationJournal.complete(actionId, false, "delivery_expired",
+                        expiredMessage, false)) {
+                    sendModerationResult(webSocket, actionId, false, "delivery_expired",
+                            expiredMessage, false);
                 }
                 return;
             }
