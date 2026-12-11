@@ -30,6 +30,7 @@ on:
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
+      - "deploy/production/**"
       - "scripts/audit_container_image.py"
       - "docs/legal/**"
       - "apps/paper-plugin/**"
