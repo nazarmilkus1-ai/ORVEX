@@ -513,11 +513,11 @@ License metadata counts:
 - Apache-2.0: 2
 - MIT: 6
 
-## Lockfile and SBOM digests
+## Lockfile and component inventory digests
 
 - Cargo.lock SHA-256: `327119a3586ea68790fc75041a1374862b0121f480d49e626f6b553d75dcea94`
 - Dashboard package-lock.json SHA-256: `ca048416a9a35f033399bcf1c568f5c2d69ac61d9eb58a393b2a19acbf8c36b0`
-- Paper runtime SBOM SHA-256: `a3721f5ac382c6d8fa3eb75eeaa5fb01edebd3317fa0cd5e19eee381d0936028`
+- Paper runtime component inventory SHA-256: `86d10e50a399dbf9c50b5c711e2eceedf65d091aed29bbe1a658f40b84c9d7f4`
 
 ## Scope and limitations
 
