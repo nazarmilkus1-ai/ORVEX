@@ -36,6 +36,32 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def gradle_sbom_digest(path: Path) -> str:
+    """Hash stable runtime component identity, excluding volatile SBOM metadata."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    components = []
+    for component in data.get("components", []):
+        licenses = component.get("licenses") or []
+        expressions = []
+        for entry in licenses:
+            if "expression" in entry:
+                expressions.append(str(entry["expression"]))
+            elif "license" in entry:
+                item = entry["license"]
+                expressions.append(str(item.get("id") or item.get("name") or "UNDECLARED"))
+        components.append({
+            "group": component.get("group", ""),
+            "name": component.get("name", "unknown"),
+            "version": component.get("version", "unknown"),
+            "purl": component.get("purl", ""),
+            "licenses": sorted(set(expressions)),
+        })
+    canonical = json.dumps(sorted(components, key=lambda item: (
+        item["group"], item["name"], item["version"], item["purl"], item["licenses"]
+    )), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def cargo_inventory(path: Path) -> tuple[list[tuple[str, str, str]], int]:
     data = json.loads(path.read_text(encoding="utf-8"))
     rows: list[tuple[str, str, str]] = []
@@ -149,7 +175,7 @@ def main() -> None:
         "",
         f"- Cargo.lock SHA-256: `{sha256(Path('Cargo.lock'))}`",
         f"- Dashboard package-lock.json SHA-256: `{sha256(args.npm_lock)}`",
-        f"- Paper runtime SBOM SHA-256: `{sha256(args.gradle_sbom)}`",
+        f"- Paper runtime component inventory SHA-256: `{gradle_sbom_digest(args.gradle_sbom)}`",
         "",
         "## Scope and limitations",
         "",
