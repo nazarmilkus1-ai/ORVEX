@@ -1,0 +1,91 @@
+name: PostgreSQL backup and restore
+
+on:
+  pull_request:
+    paths:
+      - "deploy/backup/**"
+      - "crates/infrastructure-postgres/migrations/**"
+      - ".github/workflows/postgres-backup.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup-restore:
+    name: Verify encrypted backup and non-destructive restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: orvex_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d orvex_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            | tar -xz --strip-components=1
+      - name: Install PostgreSQL and Restic clients
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client restic jq
+      - name: Exercise backup, retention, and restore
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGDATABASE: orvex_test
+        run: |
+          set -euo pipefail
+          umask 077
+          export ORVEX_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/orvex_test"
+          export RESTIC_REPOSITORY="${RUNNER_TEMP}/orvex-restic-repository"
+          export RESTIC_PASSWORD_FILE="${RUNNER_TEMP}/restic-password"
+          export ORVEX_BACKUP_LOCK_FILE="${RUNNER_TEMP}/backup.lock"
+          export ORVEX_BACKUP_KEEP_DAILY=1
+          export ORVEX_BACKUP_KEEP_WEEKLY=1
+          export ORVEX_BACKUP_KEEP_MONTHLY=1
+
+          printf 'ci-restic-password\n' > "${RESTIC_PASSWORD_FILE}"
+          chmod 600 "${RESTIC_PASSWORD_FILE}"
+          restic init
+
+          psql --set ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE backup_probe (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+          INSERT INTO backup_probe VALUES (1, 'before-backup');
+          SQL
+
+          bash deploy/backup/backup.sh
+          psql --set ON_ERROR_STOP=1 -c "UPDATE backup_probe SET value = 'after-backup' WHERE id = 1"
+
+          bash deploy/backup/backup.sh
+          snapshot_id="$(restic snapshots --json | jq -er '.[0].short_id')"
+          snapshot_count="$(restic snapshots --json | jq -er 'length')"
+          test "${snapshot_count}" -eq 1
+
+          createdb orvex_restore
+          export ORVEX_RESTORE_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/orvex_restore"
+          bash deploy/backup/restore.sh "${snapshot_id}"
+
+          source_value="$(psql --dbname="${ORVEX_DATABASE_URL}" --tuples-only --no-align -c 'SELECT value FROM backup_probe WHERE id = 1')"
+          restored_value="$(psql --dbname="${ORVEX_RESTORE_DATABASE_URL}" --tuples-only --no-align -c 'SELECT value FROM backup_probe WHERE id = 1')"
+          test "${source_value}" = "after-backup"
+          test "${restored_value}" = "${source_value}"
+
+          bash deploy/backup/verify-repository.sh
