@@ -22,15 +22,13 @@ The fix rejects symlinks in every path component, resolves candidates strictly, 
 
 Regression check: an external symlink and an explicit symlink were rejected; a normal in-tree NOTICE file was accepted.
 
-### Medium: GitHub Actions are not consistently pinned to immutable commits
+### Fixed: third-party GitHub Actions pinned to immutable commits
 
-The reviewed workflows pin `anchore/sbom-action` to a full commit SHA, but use mutable tags for `actions/checkout@v4`, `actions/setup-java@v4`, `actions/setup-node@v4`, `actions/upload-artifact@v4`, `gradle/actions/setup-gradle@v4`, and `dtolnay/rust-toolchain@stable`.
+All third-party actions used by the three PR-scoped workflows are now pinned to full commit SHAs. The Gradle action pin resolves to signed tag `v4.4.3`. The `dtolnay/rust-toolchain` stable ref is pinned to its observed commit SHA. Pin changes are in commits `85b14f7`, `ab6d7a8`, and `824181d`.
 
-Risk: a changed upstream tag or compromised action release could alter CI behavior. Pin each action to a verified full commit SHA and update pins deliberately.
+### Fixed: checkout credential persistence disabled
 
-### Low: checkout credential persistence is not disabled
-
-The dependency-lock workflow uses `actions/checkout` with a read-only `GITHUB_TOKEN` and does not set `persist-credentials: false`. The token is not needed for the subsequent local `git diff` check. Disable credential persistence to reduce exposure to build scripts and dependency lifecycle hooks.
+The dependency-lock workflow now sets `persist-credentials: false` on checkout. The token is not needed for the subsequent local `git diff` check. This reduces exposure to build scripts and dependency lifecycle hooks.
 
 ## Controls observed
 
