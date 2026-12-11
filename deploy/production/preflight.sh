@@ -17,14 +17,18 @@ grep -Eq '^CADDY_IMAGE=[^[:space:]]+@sha256:[a-f0-9]{64}$' "$ENV_FILE" || fail "
 grep -Eq '^POSTGRES_IMAGE=[^[:space:]]+@sha256:[a-f0-9]{64}$' "$ENV_FILE" || fail "POSTGRES_IMAGE must use a verified SHA-256 digest"
 
 [[ -d "$SECRETS_DIR" && ! -L "$SECRETS_DIR" ]] || fail "create the secrets directory"
-dir_mode="$(stat -c '%a' "$SECRETS_DIR")"
-[[ "$dir_mode" == "700" ]] || fail "secrets directory permissions must be 700"
+dir_metadata="$(stat -c '%u:%g:%a' "$SECRETS_DIR")"
+[[ "$dir_metadata" == "0:10001:710" ]] || fail "secrets directory must be owned by root:10001 with mode 710"
 
 for secret in postgres_password api_database_url jwt_secret totp_encryption_key smtp_password; do
   path="$SECRETS_DIR/$secret"
   [[ -f "$path" && ! -L "$path" ]] || fail "missing regular secret file: $secret"
-  mode="$(stat -c '%a' "$path")"
-  [[ "$mode" == "600" ]] || fail "$secret permissions must be 600"
+  metadata="$(stat -c '%u:%g:%a' "$path")"
+  if [[ "$secret" == "postgres_password" ]]; then
+    [[ "$metadata" == "0:0:400" ]] || fail "postgres_password must be root:root mode 400"
+  else
+    [[ "$metadata" == "0:10001:440" ]] || fail "$secret must be root:10001 mode 440 for the non-root app user"
+  fi
   if [[ "$secret" != "smtp_password" || "${1:-}" == "--email" ]]; then
     [[ -s "$path" ]] || fail "$secret must not be empty"
   fi
