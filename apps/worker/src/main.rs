@@ -3,7 +3,7 @@ mod email;
 use email::SmtpEmailPublisher;
 use orvex_infrastructure_postgres::PostgresServerRepository;
 use orvex_worker::OutboxWorker;
-use std::{env, error::Error, time::Duration};
+use std::{env, error::Error, fs, time::Duration};
 use tokio::time::sleep;
 use tracing_subscriber::EnvFilter;
 
@@ -85,8 +85,21 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
 }
 
 fn required(name: &str) -> Result<String, Box<dyn Error + Send + Sync>> {
-    env::var(name)
-        .ok()
+    let file_name = format!("{name}_FILE");
+    let direct = env::var(name).ok().filter(|value| !value.trim().is_empty());
+    let file = env::var(&file_name).ok().filter(|value| !value.trim().is_empty());
+    if direct.is_some() && file.is_some() {
+        return Err(format!("{name} and {file_name} must not both be set").into());
+    }
+    let value = if let Some(path) = file {
+        Some(fs::read_to_string(&path).map_err(|_| {
+            format!("could not read secret file configured by {file_name}")
+        })?)
+    } else {
+        direct
+    };
+    value
+        .map(|value| value.trim_end_matches(['\r', '\n']).to_owned())
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| format!("required environment variable {name} is missing").into())
 }
