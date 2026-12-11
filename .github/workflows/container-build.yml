@@ -113,7 +113,12 @@ jobs:
           printf 'ci-jwt-secret-with-at-least-32-bytes\n' > secrets/jwt_secret
           openssl rand -base64 32 | tr -d '\n' > secrets/totp_encryption_key
           : > secrets/smtp_password
-          chmod 600 secrets/*
+          sudo chown root:10001 secrets
+          sudo chmod 710 secrets
+          sudo chown root:0 secrets/postgres_password
+          sudo chmod 400 secrets/postgres_password
+          sudo chown root:10001 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password
+          sudo chmod 440 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password
       - name: Validate production preflight
         working-directory: deploy/production
         run: |
@@ -129,7 +134,7 @@ jobs:
             exit 1
           fi
           rm -f deploy/production/.env
-          rm -rf deploy/production/secrets
+          sudo rm -rf deploy/production/secrets
   build-images:
     name: Build ${{ matrix.image }} image
     runs-on: ubuntu-latest
