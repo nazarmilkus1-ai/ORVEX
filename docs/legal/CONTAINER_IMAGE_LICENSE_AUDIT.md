@@ -67,3 +67,10 @@ Highlights:
 - GCC runtime libraries, glibc, libcrypt, GnuTLS, Debian archive keyring, Kerberos package scope, and Alpine `aom-libs`, `libmd`, and `xz-libs` remain open.
 - The original SPDX `LicenseRef` values have not been rewritten. Candidate mappings are not legal clearance.
 
+
+
+## Base-image digest pinning (2026-12-11)
+
+All six `FROM` declarations across API, Worker, and Dashboard Dockerfiles are now pinned to verified multi-platform image-index digests. The exact references, registry evidence, and platform scope are recorded in [CONTAINER_BASE_IMAGE_PINS.md](../security/CONTAINER_BASE_IMAGE_PINS.md).
+
+This removes mutable base-image tags as an input to those stages. It does not yet make the API/Worker runtime package installation fully reproducible: their `apt-get update` and package installs still use live Debian repositories without snapshot pinning or explicit package versions. Fresh Container Build SBOMs and audits are required before treating the pinned images as re-audited.
