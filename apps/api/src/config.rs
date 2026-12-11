@@ -2,6 +2,7 @@ use std::{
     env,
     error::Error,
     fmt,
+    fs,
     net::{IpAddr, SocketAddr},
     time::Duration,
 };
@@ -112,10 +113,7 @@ impl AppConfig {
                     .into(),
             ));
         }
-        if cors_allowed_origins
-            .iter()
-            .any(|origin| !valid_origin(origin))
-        {
+        if cors_allowed_origins.iter().any(|origin| !valid_origin(origin)) {
             return Err(ConfigError(
                 "ORVEX_CORS_ALLOWED_ORIGINS must contain explicit HTTPS origins or localhost HTTP origins, separated by commas".into(),
             ));
@@ -141,7 +139,7 @@ impl AppConfig {
 fn parse_social_provider(provider: &str) -> Result<Option<SocialProviderConfig>, ConfigError> {
     let prefix = format!("ORVEX_{}", provider.to_ascii_uppercase());
     let client_id = env::var(format!("{prefix}_CLIENT_ID")).unwrap_or_default();
-    let client_secret = env::var(format!("{prefix}_CLIENT_SECRET")).unwrap_or_default();
+    let client_secret = optional_secret(&format!("{prefix}_CLIENT_SECRET"))?.unwrap_or_default();
     let redirect_uri = env::var(format!("{prefix}_REDIRECT_URI")).unwrap_or_default();
 
     if client_id.trim().is_empty()
@@ -187,10 +185,27 @@ fn parse_social_provider(provider: &str) -> Result<Option<SocialProviderConfig>,
     }))
 }
 
+fn optional_secret(name: &str) -> Result<Option<String>, ConfigError> {
+    let file_name = format!("{name}_FILE");
+    let direct = env::var(name).ok().filter(|value| !value.trim().is_empty());
+    let file = env::var(&file_name).ok().filter(|value| !value.trim().is_empty());
+    if direct.is_some() && file.is_some() {
+        return Err(ConfigError(format!("{name} and {file_name} must not both be set")));
+    }
+    let value = if let Some(path) = file {
+        Some(fs::read_to_string(&path).map_err(|_| {
+            ConfigError(format!("could not read secret file configured by {file_name}"))
+        })?)
+    } else {
+        direct
+    };
+    Ok(value
+        .map(|value| value.trim_end_matches(['\r', '\n']).to_owned())
+        .filter(|value| !value.trim().is_empty()))
+}
+
 fn required(name: &str) -> Result<String, ConfigError> {
-    env::var(name)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
+    optional_secret(name)?
         .ok_or_else(|| ConfigError(format!("required environment variable {name} is missing")))
 }
 
@@ -214,9 +229,7 @@ fn parse_ip_list(value: &str, variable: &str) -> Result<Vec<IpAddr>, ConfigError
         .filter(|item| !item.is_empty())
         .map(|item| {
             item.parse::<IpAddr>().map_err(|_| {
-                ConfigError(format!(
-                    "{variable} must contain comma-separated IP addresses"
-                ))
+                ConfigError(format!("{variable} must contain comma-separated IP addresses"))
             })
         })
         .collect()
@@ -232,9 +245,7 @@ fn valid_origin(origin: &str) -> bool {
     };
 
     if host.is_empty()
-        || host
-            .chars()
-            .any(|character| matches!(character, '/' | '?' | '#' | '@' | ' '))
+        || host.chars().any(|character| matches!(character, '/' | '?' | '#' | '@' | ' '))
     {
         return false;
     }
@@ -273,8 +284,7 @@ mod tests {
     #[test]
     fn social_redirect_uri_requires_exact_provider_callback_and_secure_origin() {
         use super::Url;
-        let url =
-            Url::parse("https://api.example.com/api/v1/auth/oauth/google/callback").expect("URL");
+        let url = Url::parse("https://api.example.com/api/v1/auth/oauth/google/callback").expect("URL");
         assert_eq!(url.path(), "/api/v1/auth/oauth/google/callback");
         assert_eq!(url.scheme(), "https");
     }
