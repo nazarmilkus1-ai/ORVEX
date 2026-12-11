@@ -293,6 +293,10 @@ jobs:
           createdb orvex_restore
           export ORVEX_RESTORE_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/orvex_restore"
           bash deploy/backup/restore.sh "${snapshot_id}"
+          if bash deploy/backup/restore.sh "${snapshot_id}"; then
+            echo "Restore unexpectedly accepted a non-empty target database."
+            exit 1
+          fi
 
           source_value="$(psql --dbname="${ORVEX_DATABASE_URL}" --tuples-only --no-align -c 'SELECT value FROM backup_probe WHERE id = 1')"
           restored_value="$(psql --dbname="${ORVEX_RESTORE_DATABASE_URL}" --tuples-only --no-align -c 'SELECT value FROM backup_probe WHERE id = 1')"
