@@ -13,6 +13,7 @@ on:
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
+      - "deploy/production/**"
       - "deploy/backup/**"
       - "scripts/audit_container_image.py"
       - "docs/legal/**"
@@ -79,6 +80,54 @@ jobs:
             exit 1
           fi
 
+  production-config:
+    name: Validate production Compose and secret-file contract
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            | tar -xz --strip-components=1
+      - name: Create disposable production configuration
+        working-directory: deploy/production
+        run: |
+          set -euo pipefail
+          umask 077
+          cp .env.example .env
+          sed -i \
+            -e 's#ORVEX_DOMAIN=.*#ORVEX_DOMAIN=ci.invalid#' \
+            -e 's#ACME_EMAIL=.*#ACME_EMAIL=ci@invalid.example#' \
+            -e 's#CADDY_IMAGE=.*#CADDY_IMAGE=caddy:2@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#POSTGRES_IMAGE=.*#POSTGRES_IMAGE=postgres:17@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            .env
+          mkdir -m 700 secrets
+          printf 'ci-db-password\n' > secrets/postgres_password
+          printf 'postgres://orvex:ci-db-password@postgres:5432/orvex\n' > secrets/api_database_url
+          printf 'ci-jwt-secret-with-at-least-32-bytes\n' > secrets/jwt_secret
+          openssl rand -base64 32 | tr -d '\n' > secrets/totp_encryption_key
+          : > secrets/smtp_password
+          chmod 600 secrets/*
+      - name: Validate production preflight
+        working-directory: deploy/production
+        run: |
+          bash -n preflight.sh
+          bash preflight.sh
+      - name: Verify secret material stays ignored
+        run: |
+          git init -q
+          git check-ignore -q --no-index deploy/production/.env
+          git check-ignore -q --no-index deploy/production/secrets/postgres_password
+          if git check-ignore -q --no-index deploy/production/.env.example; then
+            echo "The production environment example must remain trackable."
+            exit 1
+          fi
+          rm -f deploy/production/.env
+          rm -rf deploy/production/secrets
   build-images:
     name: Build ${{ matrix.image }} image
     runs-on: ubuntu-latest
