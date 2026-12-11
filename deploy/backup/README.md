@@ -20,6 +20,7 @@ The backup contains the ORVEX database schema and data. It does not back up the 
    ```bash
    sudo useradd --system --home /var/lib/orvex-backup --shell /usr/sbin/nologin orvex-backup
    sudo install -d -o orvex-backup -g orvex-backup -m 0700 /var/lib/orvex-backup
+   sudo install -d -o orvex-backup -g orvex-backup -m 0700 /var/lib/orvex-backup/tmp
    sudo install -d -o orvex-backup -g orvex-backup -m 0700 /var/cache/orvex-backup
    sudo install -d -o orvex-backup -g orvex-backup -m 0700 /run/orvex-backup
    sudo install -d -o root -g orvex-backup -m 0750 /etc/orvex
@@ -100,11 +101,12 @@ Monitor the systemd service result and alert on missed or failed backups. A succ
 
 4. Verify migrations, expected table counts, account login, server records and application behavior before switching traffic.
 
-restore.sh intentionally does not use pg_restore --clean or --create. It never drops existing objects. A non-empty target is expected to produce conflicts rather than be overwritten.
+restore.sh checks that the target database has no user tables, views, sequences or foreign tables before restoring. It uses a single transaction and does not use pg_restore --clean or --create. Existing objects are never dropped.
 
 ## Operational requirements and limitations
 
 - Restic encrypts backup contents. Protect the repository password separately from the object storage credentials and keep an offline recovery copy.
+- The temporary pg_dump archive is plaintext while the backup runs. TMPDIR must be on an encrypted filesystem or a protected encrypted volume. The service uses mode 0600 files, a private temporary namespace and removes the temporary directory on exit.
 - Use a separate bucket/prefix and credentials for each environment. Restrict access and enable provider-side versioning/object lock where available.
 - Test restoration on a schedule. A backup that has never been restored is not a verified recovery path.
 - The backup captures one database. PostgreSQL cluster-global roles, tablespaces and server configuration must be provisioned separately.
