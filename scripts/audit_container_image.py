@@ -139,16 +139,15 @@ def main():
     lines.extend(f"| {markdown(kind)} | {count} |" for kind, count in sorted(type_counts.items()))
     lines += ["", "## License expressions", "", "| Expression | Package records |", "|---|---:|"]
     lines.extend(f"| {markdown(expression)} | {count} |" for expression, count in sorted(license_counts.items()))
-    lines += ["", "## Packages without detected license metadata", ""]
+    lines += ["", "## Packages without a usable license expression", ""]
     if missing:
         lines.extend(f"- {p.get('name', 'UNKNOWN')}@{p.get('versionInfo', 'unknown')} ({package_purl(p) or 'no purl'})" for p in missing)
     else:
-        lines.append("None reported by the SBOM metadata. This does not mean the license terms were reviewed.")
+        lines.append("None reported by this heuristic. This does not mean the license terms were reviewed.")
     lines += ["", "## Packages flagged for manual license review", "",
               "Flags identify copyleft families, custom LicenseRef expressions, or non-standard identifiers. They are not a legal conclusion that a package is incompatible.",
               ""]
     if review_rows:
-        lines += ["| Package | Version | License expression |", "|---|---|---|"]
         lines += ["| Package | Version | License expression | Review status |", "|---|---|---|---|"]
         lines.extend(f"| {markdown(p.get('name', 'UNKNOWN'))} | {markdown(p.get('versionInfo', ''))} | {markdown(value)} | {status} |" for p, value, status in review_rows)
     else:
@@ -168,7 +167,7 @@ def main():
               "- The image build toolchain and intermediate builder-stage packages are excluded because they are not part of this final runtime image.",
               "- The report is a technical inventory, not legal advice or release clearance.", ""]
     (args.output_dir / "CONTAINER_IMAGE_LICENSE_AUDIT.md").write_text("\n".join(lines), encoding="utf-8")
-    print(f"{args.image}: {len(packages)} SBOM packages; {len(missing)} without license metadata; {len(notice_rows)} legal files.")
+    print(f"{args.image}: {len(packages)} SBOM packages; {len(missing)} without a usable license expression; {len(notice_rows)} legal files.")
     return 0
 
 if __name__ == "__main__":
