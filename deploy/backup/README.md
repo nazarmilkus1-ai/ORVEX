@@ -95,7 +95,7 @@ Monitor the systemd service result and alert on missed or failed backups. A succ
 3. Set ORVEX_RESTORE_DATABASE_URL for the empty target database, then run:
 
    ```bash
-   sudo -u orvex-backup env ORVEX_RESTORE_DATABASE_URL='postgres://orvex:REDACTED@restore-db.internal:5432/orvex_restore?sslmode=require' deploy/backup/restore.sh SNAPSHOT_ID
+   sudo -u orvex-backup env ORVEX_RESTORE_DATABASE_URL='postgres://orvex:REDACTED@restore-db.internal:5432/orvex_restore?sslmode=require' bash deploy/backup/restore.sh SNAPSHOT_ID
    ```
 
 4. Verify migrations, expected table counts, account login, server records and application behavior before switching traffic.
