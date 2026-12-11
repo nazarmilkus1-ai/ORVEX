@@ -517,7 +517,7 @@ License metadata counts:
 
 - Cargo.lock SHA-256: `327119a3586ea68790fc75041a1374862b0121f480d49e626f6b553d75dcea94`
 - Dashboard package-lock.json SHA-256: `ca048416a9a35f033399bcf1c568f5c2d69ac61d9eb58a393b2a19acbf8c36b0`
-- Paper runtime SBOM SHA-256: `5727895580d24983c0c37dbd788149012b0edb29886b13700a4fdea9d7dcef04`
+- Paper runtime SBOM SHA-256: `a3721f5ac382c6d8fa3eb75eeaa5fb01edebd3317fa0cd5e19eee381d0936028`
 
 ## Scope and limitations
 
