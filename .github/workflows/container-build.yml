@@ -12,6 +12,8 @@ on:
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
+      - "scripts/audit_container_image.py"
+      - "docs/legal/**"
       - "apps/paper-plugin/**"
       - ".github/workflows/paper-plugin.yml"
       - ".github/workflows/container-build.yml"
@@ -98,6 +100,34 @@ jobs:
             | tar -xz --strip-components=1
       - name: Build image
         run: docker build --file "${{ matrix.dockerfile }}" --tag "orvex-${{ matrix.image }}:ci" .
+      - name: Generate runtime image SPDX SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
+        with:
+          image: orvex-${{ matrix.image }}:ci
+          format: spdx-json
+          output-file: ${{ runner.temp }}/orvex-${{ matrix.image }}.spdx.json
+          syft-version: v1.57.2
+          upload-artifact: "false"
+          upload-release-assets: "false"
+      - name: Extract runtime legal texts and build image audit
+        run: |
+          set -euo pipefail
+          output="container-image-audit/${{ matrix.image }}"
+          mkdir -p "$output"
+          container_id="$(docker create "orvex-${{ matrix.image }}:ci")"
+          trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' EXIT
+          docker export "$container_id" | python scripts/audit_container_image.py \
+            --sbom "${{ runner.temp }}/orvex-${{ matrix.image }}.spdx.json" \
+            --image "orvex-${{ matrix.image }}:ci" \
+            --output-dir "$output" \
+            --rootfs-tar -
+      - name: Upload runtime image audit bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: orvex-container-audit-${{ matrix.image }}
+          path: container-image-audit/${{ matrix.image }}/
+          if-no-files-found: error
+          retention-days: 30
 
   staging-smoke:
     name: Start staging stack and verify readiness
