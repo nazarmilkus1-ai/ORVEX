@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+fail() {
+  printf 'ORVEX backup failed: %s\n' "$1" >&2
+  exit 1
+}
+
+require_value() {
+  local name="$1"
+  [[ -n "${!name:-}" ]] || fail "$name is required."
+}
+
+require_command() {
+  command -v "$1" >/dev/null 2>&1 || fail "Required command is missing: $1."
+}
+
+require_value ORVEX_DATABASE_URL
+require_value RESTIC_REPOSITORY
+require_value RESTIC_PASSWORD_FILE
+
+require_command pg_dump
+require_command pg_restore
+require_command restic
+require_command flock
+require_command stat
+
+[[ -s "$RESTIC_PASSWORD_FILE" ]] || fail "RESTIC_PASSWORD_FILE is missing or empty."
+password_mode="$(stat -c '%a' -- "$RESTIC_PASSWORD_FILE")"
+if (( (8#$password_mode & 077) != 0 )); then
+  fail "RESTIC_PASSWORD_FILE must not be accessible by group or others. Set mode 600."
+fi
+
+keep_daily="${ORVEX_BACKUP_KEEP_DAILY:-7}"
+keep_weekly="${ORVEX_BACKUP_KEEP_WEEKLY:-4}"
+keep_monthly="${ORVEX_BACKUP_KEEP_MONTHLY:-12}"
+for setting in keep_daily keep_weekly keep_monthly; do
+  value="${!setting}"
+  [[ "$value" =~ ^[1-9][0-9]{0,2}$ ]] || fail "Backup retention values must be positive integers."
+done
+
+lock_file="${ORVEX_BACKUP_LOCK_FILE:-${TMPDIR:-/tmp}/orvex-postgres-backup.lock}"
+mkdir -p "$(dirname -- "$lock_file")"
+exec 9>"$lock_file"
+flock -n 9 || fail "Another PostgreSQL backup is already running."
+
+# Refuse to initialize a repository implicitly. A typo in the repository URL
+# must never create a new, empty repository and appear to be a successful backup.
+restic snapshots --latest 1 >/dev/null
+
+temporary_directory="$(mktemp -d "${TMPDIR:-/tmp}/orvex-postgres-backup.XXXXXX")"
+trap 'rm -rf -- "$temporary_directory"' EXIT
+dump_file="$temporary_directory/orvex-postgres.dump"
+verification_file="$temporary_directory/orvex-postgres-verified.dump"
+
+printf 'Creating PostgreSQL custom-format dump.\n'
+pg_dump \
+  --format=custom \
+  --no-owner \
+  --no-acl \
+  --dbname="$ORVEX_DATABASE_URL" \
+  --file="$dump_file"
+
+[[ -s "$dump_file" ]] || fail "pg_dump produced an empty archive."
+pg_restore --list "$dump_file" >/dev/null
+
+printf 'Uploading encrypted backup to the Restic repository.\n'
+restic backup \
+  --stdin \
+  --stdin-filename orvex-postgres.dump \
+  --tag orvex \
+  --tag postgres \
+  < "$dump_file"
+
+# Read the stored object back and validate its PostgreSQL archive structure.
+restic dump latest orvex-postgres.dump > "$verification_file"
+pg_restore --list "$verification_file" >/dev/null
+
+printf 'Applying backup retention policy.\n'
+restic forget \
+  --keep-daily "$keep_daily" \
+  --keep-weekly "$keep_weekly" \
+  --keep-monthly "$keep_monthly" \
+  --prune
+
+restic check
+printf 'ORVEX PostgreSQL backup completed and verified.\n'
