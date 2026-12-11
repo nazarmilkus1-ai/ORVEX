@@ -55,3 +55,15 @@ The Nginx module copyright files were extracted, but the package metadata still 
 The current Dockerfiles use mutable image tags: `debian:bookworm-slim`, `node:22-bookworm-slim`, and `nginx:1.27-alpine`. The builder images are outside the final-runtime SBOM. Before a reproducible release, pin each FROM image to a verified digest and record the target platform. A tag alone does not identify immutable image bytes.
 
 This report is a technical inventory, not legal advice or release clearance.
+
+
+## First-pass manual triage
+
+A first pass compared unresolved package entries with the copyright texts extracted from the same final images. Evidence-backed candidate mappings and remaining exceptions are documented in [CONTAINER_IMAGE_LICENSE_TRIAGE.md](CONTAINER_IMAGE_LICENSE_TRIAGE.md).
+
+Highlights:
+- Debian API/Worker: candidate mappings identified for `base-files`, `libgcrypt20`, `librtmp1`, `libselinux1`, `libsemanage`, `libssh2-1`, `libtasn1-6`, and `tzdata`.
+- Dashboard: the five extracted Nginx COPYRIGHT files contain two-condition BSD-style terms, supporting a BSD-2-Clause candidate mapping. Alpine `tzdata` has Public-Domain package metadata but no extracted notice.
+- GCC runtime libraries, glibc, libcrypt, GnuTLS, Debian archive keyring, Kerberos package scope, and Alpine `aom-libs`, `libmd`, and `xz-libs` remain open.
+- The original SPDX `LicenseRef` values have not been rewritten. Candidate mappings are not legal clearance.
+
