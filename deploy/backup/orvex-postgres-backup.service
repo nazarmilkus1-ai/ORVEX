@@ -10,7 +10,7 @@ Group=orvex-backup
 EnvironmentFile=/etc/orvex/backup.env
 Environment=RESTIC_CACHE_DIR=/var/cache/orvex-backup
 UMask=0077
-ExecStart=/opt/orvex/deploy/backup/backup.sh
+ExecStart=/usr/bin/bash /opt/orvex/deploy/backup/backup.sh
 
 NoNewPrivileges=true
 PrivateTmp=true
