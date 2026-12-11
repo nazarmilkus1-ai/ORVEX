@@ -171,7 +171,7 @@ def main() -> None:
         sections.append("")
 
     sections.extend([
-        "## Lockfile and SBOM digests",
+        "## Lockfile and component inventory digests",
         "",
         f"- Cargo.lock SHA-256: `{sha256(Path('Cargo.lock'))}`",
         f"- Dashboard package-lock.json SHA-256: `{sha256(args.npm_lock)}`",
