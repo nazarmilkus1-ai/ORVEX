@@ -1,0 +1,33 @@
+[Unit]
+Description=Encrypted ORVEX PostgreSQL backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=orvex-backup
+Group=orvex-backup
+EnvironmentFile=/etc/orvex/backup.env
+Environment=RESTIC_CACHE_DIR=/var/cache/orvex-backup
+Environment=TMPDIR=/var/lib/orvex-backup/tmp
+RuntimeDirectory=orvex-backup
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/bash /opt/orvex/deploy/backup/backup.sh
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/orvex-backup/tmp /var/cache/orvex-backup /run/orvex-backup
