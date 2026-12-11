@@ -1,6 +1,7 @@
 plugins {
     java
     id("com.gradleup.shadow") version "8.3.6"
+    id("org.cyclonedx.bom") version "3.6.1"
 }
 
 group = "dev.orvex"
@@ -12,6 +13,7 @@ repositories {
 }
 
 dependencies {
+    // The changing SNAPSHOT is checked against exact cached artifact hashes before offline builds.
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
     compileOnly("org.apache.logging.log4j:log4j-core:2.24.3")
     implementation("com.google.code.gson:gson:2.11.0")
@@ -38,4 +40,36 @@ tasks.jar {
 
 tasks.shadowJar {
     archiveClassifier.set("")
+}
+
+dependencyLocking {
+    lockAllConfigurations()
+}
+
+
+// The distributable SBOM covers the shaded runtime graph. Compile-only server APIs
+// are documented separately because they are provided by the Paper server, not bundled.
+tasks.cyclonedxDirectBom {
+    includeConfigs = listOf("runtimeClasspath")
+    skipConfigs = listOf("(?i).*test.*")
+    failOnUnresolvedDependencies = true
+}
+
+
+// Make archive bytes independent of the runner's filesystem timestamps.
+tasks.withType<org.gradle.api.tasks.bundling.AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+
+
+// Resolve both compile-time APIs and shaded runtime libraries before offline builds.
+tasks.register("resolveBuildClasspathArtifacts") {
+    doLast {
+        listOf(configurations.compileClasspath.get(), configurations.runtimeClasspath.get()).forEach { configuration ->
+            configuration.files.sortedBy { it.name }.forEach {
+                println("Resolved ${configuration.name} artifact: ${it.name}")
+            }
+        }
+    }
 }

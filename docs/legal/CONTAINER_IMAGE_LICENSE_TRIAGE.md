@@ -1,0 +1,112 @@
+# Container image license triage
+
+Date: 2026-12-11
+
+## Scope and method
+
+This is a first manual pass over the final-runtime audit bundles from Container Build run `48797636702`:
+
+- API: Debian 12, artifact `16528526927`.
+- Worker: Debian 12, artifact `16528249700`.
+- Dashboard: Alpine 3.21.3, artifact `16528653066`.
+
+The review compared each unresolved package entry in `package-inventory.csv` with the corresponding copyright or license text extracted from the same final image. It records evidence-backed candidate mappings only. It does not rewrite the SPDX SBOM, prove which license applies to every installed binary, or provide legal clearance.
+
+## Evidence-backed candidate mappings
+
+| Image/package | Evidence found in extracted notice | Candidate interpretation | Remaining limitation |
+|---|---|---|---|
+| API + Worker: `base-files` | Debian copyright notice states the package is distributed under GPL, version 2 or later. | GPL-2.0-or-later candidate. | Package-level notice; preserve the full notice and confirm file scope. |
+| API + Worker: `libgcrypt20` | Notice explicitly says the library is LGPLv2.1+; manuals and tools are GPLv2+. | LGPL-2.1-or-later candidate for the shared library. | Confirm the installed package contains only the library files covered by that statement. |
+| API: `librtmp1` | Debian copyright notice includes the GNU Lesser General Public License and points to LGPL-2.1 text. | LGPL-2.1-or-later candidate. | Confirm exact source-file scope for the installed shared library. |
+| API: `libselinux1` | Debian copyright notice explicitly describes libselinux as public-domain software. | Public-domain declaration recorded by the upstream notice. | Keep the notice and confirm no separately licensed bundled files are in scope. |
+| API + Worker: `libsemanage-common`, `libsemanage2` | Debian copyright notice states LGPL version 2.1 or later. | LGPL-2.1-or-later candidate. | Confirm package/file scope and retain the notice. |
+| API: `libssh2-1` | Debian copyright file explicitly declares `License: BSD3` and includes the three-condition redistribution terms. | BSD-3-Clause candidate. | The SPDX scanner's custom identifier should remain recorded until the mapping is reviewed against the exact package source. |
+| API + Worker: `libtasn1-6` | Notice says the library is LGPLv2.1+; build system, tests, and command-line tools are GPLv3+. | LGPL-2.1-or-later candidate for the runtime library package. | Do not apply the separate tools' GPL terms to the library without file-level evidence. |
+| API + Worker: `tzdata` | Debian copyright notice states the timezone database is public domain. | Public-domain declaration recorded by the Debian notice. | Keep the source notice with the distribution. |
+| Dashboard: `nginx`, `nginx-module-geoip`, `nginx-module-image-filter`, `nginx-module-njs`, `nginx-module-xslt` | Each extracted Alpine COPYRIGHT file contains the same two-condition BSD-style redistribution terms. | BSD-2-Clause candidate for the covered Nginx code. | Confirm the Alpine source package's file-level scope and any separately licensed bundled code. |
+| Dashboard: `tzdata` | Alpine package metadata declares `Public-Domain`. No corresponding legal text was extracted in this bundle. | Public-domain metadata candidate only. | Keep unresolved until the source package's copyright evidence is attached. |
+
+## Still unresolved
+
+### Debian API
+
+The following package entries remain unresolved after this first pass:
+
+- `debian-archive-keyring`: its notice distinguishes public-domain archive keys from GPL-licensed support files. A single package-level expression would hide that split.
+- `gcc-12-base`, `libgcc-s1`, `libstdc++6`: the GCC notice describes a mixture of GPL and LGPL components, including the GCC Runtime Library Exception. The exact installed files and applicable exception text need to be mapped.
+- `libc-bin`, `libc6`: the glibc notice contains multiple file-level licensing terms and exceptions. Do not collapse it to one expression.
+- `libcrypt1`: the notice identifies LGPL-2.1-or-later as the overall license but also lists files under other licenses.
+- `libgnutls30`: the notice distinguishes the main library (LGPL-2.1-or-later) from GnuTLS Extra and other separately licensed files. The installed binary contents need file-level mapping.
+- `libgssapi-krb5-2`, `libk5crypto3`, `libkrb5-3`, `libkrb5support0`: the MIT Kerberos copyright notice is available, but the exact shared-source-package mapping for every installed binary still needs confirmation.
+
+### Debian Worker
+
+The Worker image has the same unresolved set except for API-only packages `libgssapi-krb5-2`, `libk5crypto3`, `libkrb5-3`, `libkrb5support0`, `librtmp1`, and `libssh2-1`.
+
+### Dashboard
+
+- `aom-libs`, `libmd`, and `xz-libs`: custom identifiers such as `LicenseRef-AND`, `LicenseRef-custom`, and `LicenseRef-Public-Domain` remain without extracted package copyright texts in this artifact.
+- `tzdata`: metadata says `Public-Domain`, but the source copyright evidence was not extracted.
+- The five Nginx package entries have candidate BSD-2-Clause mappings above, but their SPDX custom identifiers remain in the original inventory pending a verified file-level mapping.
+
+## Release handling
+
+1. Do not replace unresolved `LicenseRef` values with guessed SPDX identifiers.
+2. Keep the extracted copyright and license texts in the distribution notice bundle.
+3. Confirm package source and installed-file scope for the unresolved entries.
+4. Re-run the final-image audit after any base-image or package-set change.
+5. Keep all three container images uncleared for proprietary commercial distribution until the remaining file-level review and required-notice checks are complete.
+
+This document records technical evidence and candidate mappings. It is not legal advice or a release approval.
+
+
+## Alpine package metadata cross-check
+
+The official Alpine v3.21 package pages were checked against the versions in the image inventory:
+
+- `aom-libs 3.11.0-r0`, x86_64: Alpine lists `BSD-2-Clause AND custom`. This confirms the BSD-2-Clause metadata term, but the custom term remains unidentified and unresolved. [Official package record](https://pkgs.alpinelinux.org/package/v3.21/main/x86_64/aom-libs)
+- `libmd 1.1.0-r0`, x86_64: Alpine lists `BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain`. This reconciles the scanner's custom references with the package metadata, but it does not prove which terms apply to each installed file. Keep file-level review open. [Official package record](https://pkgs.alpinelinux.org/package/v3.21/main/x86_64/libmd)
+- `xz-libs`: the current Alpine v3.21 x86_64 page lists `5.8.5-r0`, while the audited image contains `5.6.3-r1`. The current page cannot be used as evidence for the older installed package. [Current package record](https://pkgs.alpinelinux.org/package/v3.21/main/x86_64/xz-libs)
+- `tzdata`: the current Alpine v3.21 x86_64 page lists `2026f-r0`, while the audited image contains `2025b-r0`. The Public-Domain metadata is corroborative only; obtain the exact older package record or source metadata before closing the item. [Current package record](https://pkgs.alpinelinux.org/package/v3.21/main/x86_64/tzdata)
+
+These package pages are source-package metadata, not a substitute for matching the installed binary files to their exact source files and notices.
+
+
+## Повторний тріаж за свіжими образами PR #7. 11.12.2026
+
+Джерело: свіжі runtime audit bundles з Container Build run `48853648084` на commit `ff9071c9c5cd8cad4db2e60f85b26bc5dd9e043b1f98ecf4c5d65f511a2de1a9`:
+
+- API artifact `16560300630`, Debian 12.15.
+- Worker artifact `16557704149`, Debian 12.15.
+- Dashboard artifact `16559338147`, Alpine 3.21.3.
+
+Повторно звірено актуальні версії пакетів і copyright-файли, витягнуті саме з цих образів. Старі candidate mappings нижче не переносяться на інші версії автоматично.
+
+### Додаткові evidence-backed findings
+
+| Image/package and exact version | Evidence from this image | Candidate interpretation | Remaining limitation |
+|---|---|---|---|
+| API + Worker: `libcrypt1 1:4.4.33-2` | Debian copyright file identifies libxcrypt overall license as LGPL-2.1-or-later, while listing individual BSD-licensed and public-domain files. | LGPL-2.1-or-later candidate for the library's overall licensing statement. | Do not flatten file-level exceptions and other licenses into one package-wide expression without mapping installed binaries to source files. |
+| API: `libssh2-1 1.10.0-3+deb12u1` | Exact extracted Debian copyright file declares `License: BSD3` for upstream and Debian files and includes the three-condition terms. | BSD-3-Clause candidate. | Keep original SBOM metadata unchanged until exact package source mapping is reviewed. |
+| API + Worker: `tzdata 2026f-0+deb12u1` | Exact extracted Debian copyright file declares the IANA timezone database public domain. | Public-domain declaration for the timezone database. | Retain the notice; verify whether the package contains any separately licensed auxiliary files. |
+| API + Worker: `gcc-12-base 12.2.0-14+deb12u1`, `libgcc-s1 12.2.0-14+deb12u1`, `libstdc++6 12.2.0-14+deb12u1` | The exact GCC copyright file contains GPLv3 terms and GCC Runtime Library Exception 3.1, and separately describes LGPL runtime libraries. | GPLv3 WITH GCC-exception candidate only for files explicitly covered by the exception; LGPL candidates for files explicitly identified as LGPL runtime libraries. | The copyright file describes many GCC components. The exact shared-library file mapping remains open. |
+| API + Worker: `libc6 2.36-9+deb12u14`, `libc-bin 2.36-9+deb12u14` | Exact glibc copyright file identifies the main GNU C library as LGPL-2.1-or-later, utilities as GPL-2, and includes additional file-specific licenses. | LGPL-2.1-or-later candidate for the main C library; GPL and other terms apply to separately identified files. | Package-level blanket mapping is unsafe. Map installed binaries and utilities to the corresponding file sections. |
+| API + Worker: `libgnutls30 3.7.9-2+deb12u7` | Exact copyright file says the main library is LGPL-2.1-or-later and distinguishes GnuTLS Extra, utilities, bindings, and other components under separate terms. | LGPL-2.1-or-later candidate for the main GnuTLS library. | Confirm the installed package's binary contents against the notice's component boundaries. |
+| API: `libgssapi-krb5-2`, `libk5crypto3`, `libkrb5-3`, `libkrb5support0`, all `1.20.1-2+deb12u5` | The exact MIT Kerberos copyright files are present for the installed packages. They contain an MIT redistribution grant and additional source-file-specific terms, including bundled components. | MIT-style candidate for files covered by the opening grant only. | Do not assign one blanket MIT expression to all binaries. Map each installed shared object to its source-file license sections. |
+
+### Fresh unresolved package list
+
+- API: `base-files`, `debian-archive-keyring`, GCC runtime packages, glibc packages, `libcrypt1`, `libgcrypt20`, `libgnutls30`, MIT Kerberos packages, `libselinux1`, `libsemanage-common`, `libsemanage2`, `libtasn1-6`, and other entries listed in artifact `16560300630`.
+- Worker: same Debian core families, without API-only MIT Kerberos, `librtmp1`, and `libssh2-1`; exact list is in artifact `16557704149`.
+- Dashboard: `nginx 1.27.5-r1`, `nginx-module-geoip 1.27.5-r1`, `nginx-module-image-filter 1.27.5-r1`, `nginx-module-njs 1.27.5.0.8.10-r1`, `nginx-module-xslt 1.27.5-r1`, and `tzdata 2025b-r0` have no usable SPDX expression in the fresh artifact. Five Nginx copyright files still contain the same two-condition BSD-style terms; the exact installed file scope remains to be confirmed. Alpine tzdata notice was not extracted.
+
+### Fresh audit counts
+
+| Image | Runtime packages | No usable license expression | Unresolved LicenseRef terms | Manual-review flags |
+|---|---:|---:|---:|---:|
+| API | 106 | 21 | 79 | 103 |
+| Worker | 91 | 15 | 68 | 89 |
+| Dashboard | 68 | 6 | 9 | 41 |
+
+These are scanner/audit counts, not counts of incompatible packages. No container image receives distribution clearance from this review. Preserve original SBOM expressions until exact source-to-binary mapping is complete.
