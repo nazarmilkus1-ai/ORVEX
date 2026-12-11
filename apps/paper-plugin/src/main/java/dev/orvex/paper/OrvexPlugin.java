@@ -5,6 +5,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.bukkit.Bukkit;
+import org.bukkit.BanList;
+import org.bukkit.ban.ProfileBanList;
+import org.bukkit.profile.PlayerProfile;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -39,6 +42,8 @@ import java.util.List;
 import java.util.Map;
 import java.nio.file.attribute.PosixFilePermission;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
@@ -56,6 +61,7 @@ import java.util.regex.Pattern;
 
 public final class OrvexPlugin extends JavaPlugin implements Listener {
     private static final int PROTOCOL_VERSION = 1;
+    private static final String MODERATION_BAN_SOURCE = "ORVEX";
     private static final int MAX_LOG_QUEUE = 500;
     private static final int MAX_LOG_BATCH = 20;
     private static final int MAX_PLAYER_SNAPSHOT_SIZE = 200;
@@ -69,6 +75,8 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
     private final ArrayDeque<ServerLogEntry> logQueue = new ArrayDeque<>();
     private final Object logQueueLock = new Object();
     private Path commandJournalPath;
+    private ModerationJournal moderationJournal;
+    private volatile boolean moderationJournalLoaded;
     private Appender serverLogAppender;
     private LoggerContext serverLogContext;
     private BukkitTask logTask;
@@ -101,6 +109,11 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
         commandJournalPath = getDataFolder().toPath().resolve("command-journal.json");
         if (!loadCommandJournal()) {
             getLogger().severe("Command journal could not be loaded safely. Remote command execution is disabled.");
+        }
+        moderationJournal = new ModerationJournal(getDataFolder().toPath().resolve("moderation-journal.json"));
+        moderationJournalLoaded = moderationJournal.loadAndRecover();
+        if (!moderationJournalLoaded) {
+            getLogger().severe("Moderation journal could not be loaded safely. Remote moderation is disabled.");
         }
 
         if (!validApiBase(apiBase)) {
@@ -232,6 +245,7 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
         capabilities.add("commands.execute");
         capabilities.add("server.logs");
         capabilities.add("players.snapshot");
+        capabilities.add("player.moderation");
         payload.add("capabilities", capabilities);
         sendEnvelope(webSocket, "hello", payload);
     }
@@ -342,6 +356,15 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                         lastLogBatchSentAt = 0L;
                     }
                 }
+                return;
+            }
+
+            if ("player.moderation.execute".equals(messageType)) {
+                if (!moderationJournalLoaded || moderationJournal == null) {
+                    rejectProtocolMessage(webSocket, "moderation journal unavailable");
+                    return;
+                }
+                executeModerationAction(webSocket, payload);
                 return;
             }
 
@@ -457,6 +480,181 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
             getLogger().severe("Command journal write failed: " + exception.getClass().getSimpleName());
             return false;
         }
+    }
+
+    private void executeModerationAction(WebSocket webSocket, JsonObject payload) {
+        if (!payload.has("action_id") || !payload.has("action")
+                || !payload.has("player_uuid")
+                || !payload.get("action_id").isJsonPrimitive()
+                || !payload.get("action").isJsonPrimitive()
+                || !payload.get("player_uuid").isJsonPrimitive()) {
+            rejectProtocolMessage(webSocket, "invalid moderation action payload");
+            return;
+        }
+
+        final String actionId;
+        final String action;
+        final UUID playerUuid;
+        final String reason;
+        final Instant expiresAt;
+        final Instant deliveryExpiresAt;
+        try {
+            actionId = payload.get("action_id").getAsString();
+            UUID.fromString(actionId);
+            action = payload.get("action").getAsString();
+            playerUuid = UUID.fromString(payload.get("player_uuid").getAsString());
+            reason = payload.has("reason") && !payload.get("reason").isJsonNull()
+                    ? payload.get("reason").getAsString() : null;
+            if (payload.has("expires_at") && !payload.get("expires_at").isJsonNull()) {
+                expiresAt = OffsetDateTime.parse(payload.get("expires_at").getAsString()).toInstant();
+            } else {
+                expiresAt = null;
+            }
+            if (!payload.has("delivery_expires_at")
+                    || payload.get("delivery_expires_at").isJsonNull()) {
+                throw new IllegalArgumentException("Missing delivery deadline");
+            }
+            deliveryExpiresAt = OffsetDateTime.parse(
+                    payload.get("delivery_expires_at").getAsString()).toInstant();
+        } catch (RuntimeException exception) {
+            rejectProtocolMessage(webSocket, "malformed moderation action");
+            return;
+        }
+
+        if (!("kick".equals(action) || "ban".equals(action) || "unban".equals(action))
+                || (("kick".equals(action) || "ban".equals(action))
+                    && (reason == null || reason.isBlank()))
+                || (reason != null && (reason.length() > 256
+                    || reason.chars().anyMatch(Character::isISOControl)))
+                || (!"ban".equals(action) && expiresAt != null)
+                || (expiresAt != null && (!expiresAt.isAfter(Instant.now())
+                    || expiresAt.isAfter(Instant.now().plus(Duration.ofDays(3650)))))) {
+            rejectProtocolMessage(webSocket, "invalid moderation action fields");
+            return;
+        }
+
+        getServer().getScheduler().runTask(this, () -> {
+            if (socket != webSocket || !welcomeReceived || stopping) return;
+
+            ModerationJournal.Entry previous = moderationJournal.get(actionId);
+            if (previous == null) {
+                if (!moderationJournal.begin(actionId)) {
+                    rejectProtocolMessage(webSocket, "moderation journal write failed");
+                    return;
+                }
+            }
+
+            JsonObject acknowledgement = new JsonObject();
+            acknowledgement.addProperty("action_id", actionId);
+            sendEnvelope(webSocket, "player.moderation.ack", acknowledgement);
+
+            if (previous != null) {
+                if ("started".equals(previous.state())) {
+                    moderationJournal.complete(actionId, false, "execution_unknown",
+                            "Execution outcome is unknown. The action was not replayed.", true);
+                    previous = moderationJournal.get(actionId);
+                }
+                if (previous != null && ("completed".equals(previous.state())
+                        || "unknown".equals(previous.state()))) {
+                    sendModerationResult(webSocket, actionId,
+                            Boolean.TRUE.equals(previous.success()),
+                            previous.resultCode() == null ? "execution_unknown" : previous.resultCode(),
+                            previous.message() == null ? "Stored moderation result unavailable." : previous.message(),
+                            previous.outcomeUnknown());
+                }
+                return;
+            }
+
+            if (!deliveryExpiresAt.isAfter(Instant.now())) {
+                String expiredMessage = "Moderation action expired before Paper execution.";
+                if (moderationJournal.complete(actionId, false, "delivery_expired",
+                        expiredMessage, false)) {
+                    sendModerationResult(webSocket, actionId, false, "delivery_expired",
+                            expiredMessage, false);
+                }
+                return;
+            }
+
+            boolean success = false;
+            boolean outcomeUnknown = false;
+            String resultCode = "paper_action_failed";
+            String message = "Paper could not complete the moderation action.";
+            try {
+                PlayerProfile profile = Bukkit.createProfile(playerUuid);
+                ProfileBanList profileBans = (ProfileBanList) Bukkit.getBanList(BanList.Type.PROFILE);
+                switch (action) {
+                    case "kick" -> {
+                        Player target = Bukkit.getPlayer(playerUuid);
+                        if (target == null || !target.isOnline()) {
+                            resultCode = "player_not_online";
+                            message = "Player is no longer online.";
+                        } else {
+                            target.kick(Component.text(reason));
+                            success = true;
+                            resultCode = "player_kicked";
+                            message = "Player was disconnected.";
+                        }
+                    }
+                    case "ban" -> {
+                        var existingBan = profileBans.getBanEntry(profile);
+                        if (existingBan != null && !MODERATION_BAN_SOURCE.equals(existingBan.getSource())) {
+                            resultCode = "player_banned_by_server";
+                            message = "An existing ban managed outside ORVEX was left unchanged.";
+                        } else {
+                            profileBans.addBan(profile, reason, expiresAt, MODERATION_BAN_SOURCE);
+                            Player onlineTarget = Bukkit.getPlayer(playerUuid);
+                            if (onlineTarget != null && onlineTarget.isOnline()) {
+                                onlineTarget.kick(Component.text(reason));
+                            }
+                            success = true;
+                            resultCode = "player_banned";
+                            message = expiresAt == null
+                                    ? "Player was permanently banned."
+                                    : "Player was banned until " + expiresAt + ".";
+                        }
+                    }
+                    case "unban" -> {
+                        var existingBan = profileBans.getBanEntry(profile);
+                        if (existingBan == null) {
+                            resultCode = "player_not_banned";
+                            message = "Player does not have an active profile ban.";
+                        } else if (!"ORVEX".equals(existingBan.getSource())) {
+                            resultCode = "player_ban_not_managed_by_orvex";
+                            message = "The existing ban is managed outside ORVEX and was left unchanged.";
+                        } else {
+                            existingBan.remove();
+                            success = true;
+                            resultCode = "player_unbanned";
+                            message = "ORVEX-managed player ban was removed.";
+                        }
+                    }
+                    default -> throw new IllegalArgumentException("Unsupported moderation action");
+                }
+            } catch (RuntimeException exception) {
+                success = false;
+                outcomeUnknown = true;
+                resultCode = "paper_execution_uncertain";
+                message = "Paper reported an execution error. Verify the server ban list before retrying.";
+                getLogger().warning("ORVEX moderation execution failed: " + exception.getClass().getSimpleName());
+            }
+
+            if (!moderationJournal.complete(actionId, success, resultCode, message, outcomeUnknown)) {
+                getLogger().severe("Moderation result could not be persisted. The action will not be replayed.");
+                return;
+            }
+            sendModerationResult(webSocket, actionId, success, resultCode, message, outcomeUnknown);
+        });
+    }
+
+    private void sendModerationResult(WebSocket webSocket, String actionId, boolean success,
+            String resultCode, String message, boolean outcomeUnknown) {
+        JsonObject result = new JsonObject();
+        result.addProperty("action_id", actionId);
+        result.addProperty("success", success);
+        result.addProperty("outcome_unknown", outcomeUnknown);
+        result.addProperty("result_code", resultCode);
+        result.addProperty("message", message);
+        sendEnvelope(webSocket, "player.moderation.result", result);
     }
 
     private void executeServerCommand(WebSocket webSocket, JsonObject payload) {

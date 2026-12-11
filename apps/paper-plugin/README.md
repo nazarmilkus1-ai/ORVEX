@@ -24,8 +24,8 @@ The plugin makes outbound HTTPS and WebSocket connections. No inbound server por
 
 ## Protocol v1 messages
 
-- Plugin → API: `hello`, `heartbeat`, `server.status`, `players.snapshot`, `server.logs`
-- API → Plugin: `welcome`, `heartbeat.ack`, `server.status.ack`, `players.snapshot.ack`, `server.logs.ack`, `command.execute`
+- Plugin → API: `hello`, `heartbeat`, `server.status`, `players.snapshot`, `server.logs`, `player.moderation.ack`, `player.moderation.result`
+- API → Plugin: `welcome`, `heartbeat.ack`, `server.status.ack`, `players.snapshot.ack`, `server.logs.ack`, `command.execute`, `player.moderation.execute`
 - Plugin → API: `command.ack`, `command.result`
 
 Heartbeat and status snapshots are sent every 15 seconds. A bounded player snapshot is sent after handshake, after player join/quit events, and with the heartbeat cycle. Snapshots contain only Minecraft UUID and current username, are capped at 200 players, and are acknowledged after PostgreSQL persistence. The plugin skips oversized snapshots instead of sending incomplete presence data. The plugin reports online players, max players, JVM memory and process uptime. TPS/MSPT are included in status snapshots. Remote Minecraft commands are dispatched through Bukkit on the server main thread. The plugin captures command-sender feedback and returns it with the result. Output is limited to 8 KiB and 100 lines per command; excess output is truncated before it is stored in the API or the local command journal. This is not a host shell and does not start operating-system processes.
@@ -57,3 +57,16 @@ If the credential is revoked from the Dashboard, the current connection is close
 
 ## Live player directory
 The plugin publishes the current online-player set through `players.snapshot`. Each snapshot has a unique ID and observation timestamp. The API rejects stale or malformed snapshots, fences writes to the active Agent connection, and marks players absent from the newest snapshot offline. Player presence is retained for up to 30 days after the last observation. The plugin does not collect IP addresses, chat, inventory, or player location.
+## Player moderation
+
+The plugin supports typed moderation actions from the ORVEX API. It does not translate these operations into console command strings.
+
+- `kick` disconnects a player only when the UUID is online at execution time.
+- `ban` and `unban` use Paper's UUID/profile ban list. A ban can be permanent or have an absolute UTC expiry.
+- All Bukkit changes run on the Paper main thread.
+- The API delivery deadline is five minutes. The plugin rejects an action that arrives after that deadline.
+- The plugin persists action IDs and results in `plugins/ORVEX/moderation-journal.json` before and after execution. A repeated completed ID returns its stored result without repeating the action.
+- If a restart occurs after the pre-execution marker but before the final result is safely stored, the plugin reports `unknown` and never repeats that action ID.
+- The moderation journal is separate from the command journal. Include both files in server backups and do not edit or delete either while actions are pending.
+
+The Dashboard and API require `players.moderate` for mutations and `moderation.read` for history. The plugin accepts only the authenticated Agent Protocol connection. It does not collect player IP addresses, chat, inventory, or location.
