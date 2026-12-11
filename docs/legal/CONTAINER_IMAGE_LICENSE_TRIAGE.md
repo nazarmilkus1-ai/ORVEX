@@ -59,3 +59,15 @@ The Worker image has the same unresolved set except for API-only packages `libgs
 5. Keep all three container images uncleared for proprietary commercial distribution until the remaining file-level review and required-notice checks are complete.
 
 This document records technical evidence and candidate mappings. It is not legal advice or a release approval.
+
+
+## Alpine package metadata cross-check
+
+The official Alpine v3.21 package pages were checked against the versions in the image inventory:
+
+- `aom-libs 3.11.0-r0`, x86_64: Alpine lists `BSD-2-Clause AND custom`. This confirms the BSD-2-Clause metadata term, but the custom term remains unidentified and unresolved. [Official package record](https://pkgs.alpinelinux.org/package/v3.21/main/x86_64/aom-libs)
+- `libmd 1.1.0-r0`, x86_64: Alpine lists `BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain`. This reconciles the scanner's custom references with the package metadata, but it does not prove which terms apply to each installed file. Keep file-level review open. [Official package record](https://pkgs.alpinelinux.org/package/v3.21/main/x86_64/libmd)
+- `xz-libs`: the current Alpine v3.21 x86_64 page lists `5.8.5-r0`, while the audited image contains `5.6.3-r1`. The current page cannot be used as evidence for the older installed package. [Current package record](https://pkgs.alpinelinux.org/package/v3.21/main/x86_64/xz-libs)
+- `tzdata`: the current Alpine v3.21 x86_64 page lists `2026f-r0`, while the audited image contains `2025b-r0`. The Public-Domain metadata is corroborative only; obtain the exact older package record or source metadata before closing the item. [Current package record](https://pkgs.alpinelinux.org/package/v3.21/main/x86_64/tzdata)
+
+These package pages are source-package metadata, not a substitute for matching the installed binary files to their exact source files and notices.
