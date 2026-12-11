@@ -172,3 +172,12 @@ Verified Paper API checksums:
 The exact trusted-artifact rule is documented in `apps/paper-plugin/gradle/verification-metadata.xml`. Gradle's trusted-artifact rule bypasses its own verification for the matched component, so the custom checksum guard is mandatory and runs before the offline build. It is intentionally scoped to the exact Paper API group, name, and SNAPSHOT version. It is not a general trust rule.
 
 The lock-generation workflow [48628114472](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48628114472) also passed, including Rust locked checks, Dashboard clean install/tests/build, Paper API checksum guard, Gradle lock generation, and artifact inspection.
+
+
+## Latest PR #7 artifact revalidation (2026-12-11)
+
+Paper Plugin CI run [48797636692](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48797636692) passed on source commit `f46660195fd7aefdca79d01674280cdee4b770adba08b35a5944f45c614a1244`.
+
+The uploaded artifact is `orvex-paper-plugin-audit-b99655dd8a1447e5a322b61d00f5409303a698e9c003c1cc6ac156049ba10aaf` (artifact ID `16527249407`). The shaded JAR remains 797,053 bytes with SHA-256 `843c8033b0fb91266fae60b709ac20f0aae526f9d242d17f675bcc1eadf04a44`. The current CycloneDX runtime SBOM again contains 8 component records: 2 Apache-2.0 and 6 MIT. The seven library components packaged in the JAR remain covered by the embedded full Apache-2.0 and MIT notices; the eighth record is the Adventure BOM platform component.
+
+The artifact revalidation does not clear the compile-only Paper API licensing question. The Paper API coordinate remains a mutable SNAPSHOT, content-pinned to timestamped build `1.21.4-R0.1-20250925.065901-231` by the separate three-file SHA-256 guard. Immutable dependency replacement and legal review remain open release gates.
