@@ -4,9 +4,11 @@ on:
     branches: [main]
     paths:
       - "Cargo.toml"
+      - "Cargo.lock"
       - "apps/**/Cargo.toml"
       - "crates/**/Cargo.toml"
       - "apps/dashboard/package.json"
+      - "apps/dashboard/package-lock.json"
       - "apps/paper-plugin/**"
       - "scripts/**"
       - "docs/legal/**"
