@@ -293,6 +293,7 @@ jobs:
           createdb orvex_restore
           export ORVEX_RESTORE_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/orvex_restore"
           bash deploy/backup/restore.sh "${snapshot_id}"
+          # The second restore must be refused because the target is no longer empty.
           if bash deploy/backup/restore.sh "${snapshot_id}"; then
             echo "Restore unexpectedly accepted a non-empty target database."
             exit 1
