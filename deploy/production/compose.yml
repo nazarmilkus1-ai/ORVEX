@@ -78,7 +78,7 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
-    networks: [orvex-backend]
+    networks: [orvex-backend, orvex-egress]
 
   dashboard:
     build:
@@ -131,7 +131,7 @@ services:
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
     cpus: 0.50
-    networks: [orvex-backend]
+    networks: [orvex-backend, orvex-egress]
 
 secrets:
   postgres_password:
@@ -152,6 +152,7 @@ volumes:
 
 networks:
   orvex-edge:
+  orvex-egress:
   orvex-backend:
     internal: true
     ipam:
