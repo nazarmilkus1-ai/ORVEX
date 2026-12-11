@@ -42,7 +42,7 @@ The Nginx module copyright files were extracted, but the package metadata still 
 
 ## Current disposition
 
-<badge>Manual review required</badge>
+**Status: manual review required.**
 
 - All three final runtime images have SBOMs and package inventories.
 - No image is cleared for proprietary commercial distribution by this audit.
