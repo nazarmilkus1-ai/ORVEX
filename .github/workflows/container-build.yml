@@ -128,7 +128,7 @@ jobs:
         run: |
           git init -q
           git check-ignore -q --no-index deploy/production/.env
-          git check-ignore -q --no-index deploy/production/secrets/postgres_password
+          sudo git -c safe.directory="$GITHUB_WORKSPACE" check-ignore -q --no-index deploy/production/secrets/postgres_password
           if git check-ignore -q --no-index deploy/production/.env.example; then
             echo "The production environment example must remain trackable."
             exit 1
