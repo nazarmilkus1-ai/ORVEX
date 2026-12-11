@@ -40,7 +40,7 @@ Optional OAuth provider credentials are not mounted by default. Before enabling 
 3. Create the secret files listed above. Generate secrets with a cryptographically secure random generator.
 4. Confirm DNS A/AAAA records point to this host and inbound TCP 80/443 are allowed.
 5. Confirm the backend subnet does not overlap with existing networks.
-6. Create the secret directory with mode 0700 and each secret file with mode 0600.
+6. Set the secret directory to root:10001 mode 0710, postgres_password to root:root mode 0400, and the remaining secret files to root:10001 mode 0440.
 7. Run bash preflight.sh. It validates image digests, file permissions and the Compose model without starting services.
 
 Build and start:
