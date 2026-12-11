@@ -1,4 +1,5 @@
 name: Container Build
+# Includes encrypted PostgreSQL backup and restore verification.
 
 on:
   push:
