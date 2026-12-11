@@ -27,6 +27,8 @@ on:
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
+      - "scripts/audit_container_image.py"
+      - "docs/legal/**"
       - "apps/paper-plugin/**"
       - ".github/workflows/paper-plugin.yml"
       - ".github/workflows/container-build.yml"
