@@ -123,7 +123,7 @@ jobs:
         working-directory: deploy/production
         run: |
           bash -n preflight.sh
-          bash preflight.sh
+          sudo bash preflight.sh
       - name: Verify secret material stays ignored
         run: |
           git init -q
