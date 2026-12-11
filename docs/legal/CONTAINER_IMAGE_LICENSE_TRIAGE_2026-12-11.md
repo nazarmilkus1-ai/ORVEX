@@ -4,7 +4,7 @@
 
 This report reviews the final-runtime SPDX 2.3 SBOMs, package inventories, and extracted legal texts from Container Build workflow run [48860104258](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48860104258), commit `e24beedbaed57e70bb7ee748518cf074eed650574ded18f283b995efd76abcc6`.
 
-| Image | Runtime packages | No usable expression | Unresolved LicenseRef terms | Audit review flags | Extracted legal texts | Artifact |
+| Image | Runtime packages | No usable expression | Packages with unresolved LicenseRef | Audit review flags | Extracted legal texts | Artifact |
 |---|---:|---:|---:|---:|---:|---:|
 | API | 106 | 21 | 79 | 103 | 105 | `16561778022` |
 | Worker | 91 | 15 | 68 | 89 | 90 | `16560699088` |
