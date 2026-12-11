@@ -28,6 +28,7 @@ COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/nginx/html/ALPINE-THIRD-PARTY-NOTICES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-notice-map.tsv /usr/share/doc/ORVEX/apk-doc-notice-map.tsv
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-file-inventory.tsv /usr/share/doc/ORVEX/apk-doc-file-inventory.tsv
+USER 101:101
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1
