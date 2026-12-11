@@ -285,7 +285,7 @@ jobs:
           psql --set ON_ERROR_STOP=1 -c "UPDATE backup_probe SET value = 'after-backup' WHERE id = 1"
 
           bash deploy/backup/backup.sh
-          snapshot_id="$(restic snapshots --json | jq -er '.[0].short_id')"
+          snapshot_id="$(restic snapshots --latest 1 --json | jq -er '.[0].short_id')"
           snapshot_count="$(restic snapshots --json | jq -er 'length')"
           test "${snapshot_count}" -eq 1
 
