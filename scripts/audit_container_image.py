@@ -49,7 +49,7 @@ def main():
                       mode="r|*" if args.rootfs_tar == "-" else "r:*") as archive:
         for member in archive:
             path = member.name.removeprefix("./").lstrip("/")
-            if path == "etc/os-release" and member.isfile():
+            if path in ("etc/os-release", "usr/lib/os-release") and member.isfile():
                 source = archive.extractfile(member)
                 if source:
                     raw = source.read(65536).decode("utf-8", "replace")
@@ -73,19 +73,30 @@ def main():
             filename = f"{len(notice_rows)+1:04d}_{safe_name(path.replace('/', '_'))}"
             (notices_dir / filename).write_bytes(content)
             notice_rows.append((path, filename, len(content), digest))
-    rows, type_counts, missing, license_counts = [], Counter(), [], Counter()
+    rows, type_counts, missing, license_counts, review_rows = [], Counter(), [], Counter(), []
+    image_subjects = []
     for package in sorted(packages, key=lambda item: (item.get("name", "").lower(), item.get("versionInfo", ""))):
         purl = package_purl(package)
         package_type = purl.split("/", 1)[0].removeprefix("pkg:") if purl else "unknown"
-        license_value = package_license(package)
+        if package_type == "oci":
+            image_subjects.append(package)
+            continue
+        declared = package.get("licenseDeclared") or "NOASSERTION"
+        concluded = package.get("licenseConcluded") or "NOASSERTION"
+        license_value = declared if declared not in ("NOASSERTION", "NONE") else concluded
+        review_markers = ("GPL", "LGPL", "MPL", "LICENSEREF", "BEERWARE", "CURL", "LIBPNG", "LIBTIFF", "BZIP2", "FTL", "IJG", "GD", "X11")
+        review = "MANUAL REVIEW" if any(marker in license_value.upper() for marker in review_markers) else "Metadata review"
         type_counts[package_type] += 1
         license_counts[license_value] += 1
         if license_value == "NOASSERTION":
             missing.append(package)
+        if review == "MANUAL REVIEW":
+            review_rows.append((package, license_value))
         rows.append({"name": package.get("name", "UNKNOWN"), "version": package.get("versionInfo", ""),
-                     "type": package_type, "license": license_value, "purl": purl})
+                     "type": package_type, "license_declared": declared, "license_concluded": concluded,
+                     "review": review, "purl": purl})
     with (args.output_dir / "package-inventory.csv").open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["name", "version", "type", "license", "purl"])
+        writer = csv.DictWriter(handle, fieldnames=["name", "version", "type", "license_declared", "license_concluded", "review", "purl"])
         writer.writeheader()
         writer.writerows(rows)
     lines = [
@@ -93,8 +104,11 @@ def main():
         f"- Image reference: {args.image}", f"- Runtime distribution: {distro}",
         f"- SBOM format: {sbom.get('spdxVersion', 'unknown')}",
         f"- SBOM package records: {len(packages)}",
-        f"- Packages with detected license metadata: {len(packages) - len(missing)}",
+        f"- Image subject records excluded from dependency counts: {len(image_subjects)}",
+        f"- Runtime dependency package records: {len(rows)}",
+        f"- Packages with detected license metadata: {len(rows) - len(missing)}",
         f"- Packages without a detected license expression: {len(missing)}",
+        f"- Packages flagged for manual license review: {len(review_rows)}",
         f"- Runtime legal-text files extracted: {len(notice_rows)}", "",
         "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, and /usr/local/share/licenses. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
         "", "## Packages by ecosystem", "", "| Ecosystem | Package records |", "|---|---:|"
@@ -107,6 +121,14 @@ def main():
         lines.extend(f"- {p.get('name', 'UNKNOWN')}@{p.get('versionInfo', 'unknown')} ({package_purl(p) or 'no purl'})" for p in missing)
     else:
         lines.append("None reported by the SBOM metadata. This does not mean the license terms were reviewed.")
+    lines += ["", "## Packages flagged for manual license review", "",
+              "Flags identify copyleft families, custom LicenseRef expressions, or non-standard identifiers. They are not a legal conclusion that a package is incompatible.",
+              ""]
+    if review_rows:
+        lines += ["| Package | Version | License expression |", "|---|---|---|"]
+        lines.extend(f"| {markdown(p.get('name', 'UNKNOWN'))} | {markdown(p.get('versionInfo', ''))} | {markdown(value)} |" for p, value in review_rows)
+    else:
+        lines.append("No packages were flagged by the current heuristic. Manual review of the inventory is still required.")
     lines += ["", "## Runtime legal-text files", ""]
     if notice_rows:
         lines += ["| Image path | Extracted file | Bytes | SHA-256 |", "|---|---|---:|---|"]
