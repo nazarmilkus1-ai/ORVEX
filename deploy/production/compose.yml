@@ -32,7 +32,6 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
       - /var/run/postgresql:rw,noexec,nosuid,size=16m
-    cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 2g
     cpus: 2.0
@@ -135,7 +134,7 @@ services:
 
 secrets:
   postgres_password:
-    file: ${ORVEX_SECRETS_DIR:-./secrets}/postgres_password
+    file: ./secrets/postgres_password
   api_database_url:
     file: ${ORVEX_SECRETS_DIR:-./secrets}/api_database_url
   jwt_secret:
