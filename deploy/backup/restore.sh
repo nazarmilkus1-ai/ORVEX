@@ -18,7 +18,7 @@ snapshot_id="$1"
 [[ -n "${RESTIC_PASSWORD_FILE:-}" && -s "$RESTIC_PASSWORD_FILE" ]] || fail "RESTIC_PASSWORD_FILE is missing or empty."
 [[ -n "${ORVEX_RESTORE_DATABASE_URL:-}" ]] || fail "ORVEX_RESTORE_DATABASE_URL is required."
 
-for command_name in restic pg_restore; do
+for command_name in restic pg_restore psql; do
   command -v "$command_name" >/dev/null 2>&1 || fail "Required command is missing: $command_name."
 done
 
@@ -36,11 +36,21 @@ restic dump "$snapshot_id" orvex-postgres.dump > "$dump_file"
 [[ -s "$dump_file" ]] || fail "The selected snapshot does not contain orvex-postgres.dump."
 pg_restore --list "$dump_file" >/dev/null
 
+# Refuse a non-empty target before making any changes. This prevents an
+# accidental restore into an existing production database.
+target_object_count="$(psql "$ORVEX_RESTORE_DATABASE_URL" \
+  --set ON_ERROR_STOP=1 \
+  --tuples-only \
+  --no-align \
+  --command "SELECT COUNT(*) FROM pg_class AS relation JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace WHERE namespace.nspname NOT IN ('pg_catalog', 'information_schema') AND namespace.nspname NOT LIKE 'pg_toast%' AND relation.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')")"
+[[ "$target_object_count" == "0" ]] || fail "The restore target is not empty. Use a new, empty database."
+
 # Deliberately do not use --clean or --create. Restore only into a separately
-# provisioned, empty target database. Existing objects are never dropped.
+# provisioned, empty target database. The transaction prevents partial restores.
 printf 'Restoring into the explicitly configured target database.\n'
 pg_restore \
   --exit-on-error \
+  --single-transaction \
   --no-owner \
   --no-privileges \
   --dbname="$ORVEX_RESTORE_DATABASE_URL" \
