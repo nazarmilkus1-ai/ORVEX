@@ -49,9 +49,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Generate Cargo.lock
-        run: cargo generate-lockfile
-      - name: Verify Rust workspace with locked dependencies
+      - name: Verify Rust workspace from committed Cargo.lock
         run: |
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -59,10 +57,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Generate Dashboard package-lock.json
-        working-directory: apps/dashboard
-        run: npm install --package-lock-only --include=optional --no-audit --no-fund
-      - name: Verify Dashboard with clean locked install
+      - name: Verify Dashboard from committed package lock
         working-directory: apps/dashboard
         run: |
           npm ci --include=optional --no-audit --no-fund
@@ -90,8 +85,8 @@ jobs:
         run: |
           gradle -p apps/paper-plugin resolveBuildClasspathArtifacts --refresh-dependencies
           bash apps/paper-plugin/scripts/verify-paper-api-checksums.sh
-      - name: Generate Gradle locks
-        run: gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom --write-locks
+      - name: Verify Paper plugin from committed Gradle locks
+        run: gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom --dependency-verification=strict
       - name: Generate resolved dependency license inventory
         run: |
           cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/cargo-metadata.json"
