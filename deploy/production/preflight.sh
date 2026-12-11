@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 ENV_FILE=".env"
-SECRETS_DIR="${ORVEX_SECRETS_DIR:-./secrets}"
+SECRETS_DIR="./secrets"
 
 fail() {
   printf 'Production preflight failed: %s\n' "$1" >&2
