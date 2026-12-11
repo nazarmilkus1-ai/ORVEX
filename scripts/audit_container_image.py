@@ -30,6 +30,19 @@ def safe_name(value):
 def markdown(value):
     return value.replace("|", r"\|").replace("\n", " ")
 
+def unresolved_license_refs(expression, extracted):
+    refs = re.findall(r"LicenseRef-[A-Za-z0-9._-]+", expression or "")
+    return [ref for ref in refs if extracted.get(ref, "NOASSERTION") in ("", "NOASSERTION")]
+
+def only_unresolved_refs(expression, extracted):
+    if not expression or expression in ("NOASSERTION", "NONE"):
+        return True
+    refs = unresolved_license_refs(expression, extracted)
+    residual = re.sub(r"LicenseRef-[A-Za-z0-9._-]+", "", expression)
+    residual = re.sub(r"\b(AND|OR|WITH)\b", "", residual)
+    residual = re.sub(r"[()\s]", "", residual)
+    return bool(refs) and not residual
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sbom", type=Path, required=True)
@@ -39,6 +52,8 @@ def main():
     args = parser.parse_args()
     sbom = json.loads(args.sbom.read_text(encoding="utf-8"))
     packages = sbom.get("packages", [])
+    extracted = {item.get("licenseId"): item.get("extractedText", "NOASSERTION")
+                 for item in sbom.get("hasExtractedLicensingInfos", [])}
     args.output_dir.mkdir(parents=True, exist_ok=True)
     notices_dir = args.output_dir / "notices"
     notices_dir.mkdir(exist_ok=True)
@@ -74,7 +89,7 @@ def main():
             (notices_dir / filename).write_bytes(content)
             notice_rows.append((path, filename, len(content), digest))
     rows, type_counts, missing, license_counts, review_rows = [], Counter(), [], Counter(), []
-    image_subjects = []
+    image_subjects, declared_missing, unresolved_ref_packages = [], [], []
     for package in sorted(packages, key=lambda item: (item.get("name", "").lower(), item.get("versionInfo", ""))):
         purl = package_purl(package)
         package_type = purl.split("/", 1)[0].removeprefix("pkg:") if purl else "unknown"
@@ -84,19 +99,25 @@ def main():
         declared = package.get("licenseDeclared") or "NOASSERTION"
         concluded = package.get("licenseConcluded") or "NOASSERTION"
         license_value = declared if declared not in ("NOASSERTION", "NONE") else concluded
+        unresolved_refs = unresolved_license_refs(license_value, extracted)
+        unusable = only_unresolved_refs(license_value, extracted)
         review_markers = ("GPL", "LGPL", "MPL", "LICENSEREF", "BEERWARE", "CURL", "LIBPNG", "LIBTIFF", "BZIP2", "FTL", "IJG", "GD", "X11")
-        review = "MANUAL REVIEW" if any(marker in license_value.upper() for marker in review_markers) else "Metadata review"
+        review = "UNRESOLVED LICENSE" if unusable else ("MANUAL REVIEW" if any(marker in license_value.upper() for marker in review_markers) else "Metadata review")
         type_counts[package_type] += 1
         license_counts[license_value] += 1
-        if license_value == "NOASSERTION":
+        if declared in ("NOASSERTION", "NONE"):
+            declared_missing.append(package)
+        if unresolved_refs:
+            unresolved_ref_packages.append(package)
+        if unusable:
             missing.append(package)
-        if review == "MANUAL REVIEW":
-            review_rows.append((package, license_value))
+        if review != "Metadata review":
+            review_rows.append((package, license_value, review))
         rows.append({"name": package.get("name", "UNKNOWN"), "version": package.get("versionInfo", ""),
                      "type": package_type, "license_declared": declared, "license_concluded": concluded,
-                     "review": review, "purl": purl})
+                     "unresolved_license_refs": ";".join(unresolved_refs), "review": review, "purl": purl})
     with (args.output_dir / "package-inventory.csv").open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["name", "version", "type", "license_declared", "license_concluded", "review", "purl"])
+        writer = csv.DictWriter(handle, fieldnames=["name", "version", "type", "license_declared", "license_concluded", "unresolved_license_refs", "review", "purl"])
         writer.writeheader()
         writer.writerows(rows)
     lines = [
@@ -106,8 +127,10 @@ def main():
         f"- SBOM package records: {len(packages)}",
         f"- Image subject records excluded from dependency counts: {len(image_subjects)}",
         f"- Runtime dependency package records: {len(rows)}",
-        f"- Packages with detected license metadata: {len(rows) - len(missing)}",
-        f"- Packages without a detected license expression: {len(missing)}",
+        f"- Packages with a declared license expression: {len(rows) - len(declared_missing)}",
+        f"- Packages with declared NOASSERTION: {len(declared_missing)}",
+        f"- Packages with unresolved LicenseRef terms: {len(unresolved_ref_packages)}",
+        f"- Packages without a usable license expression: {len(missing)}",
         f"- Packages flagged for manual license review: {len(review_rows)}",
         f"- Runtime legal-text files extracted: {len(notice_rows)}", "",
         "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, and /usr/local/share/licenses. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
@@ -126,7 +149,8 @@ def main():
               ""]
     if review_rows:
         lines += ["| Package | Version | License expression |", "|---|---|---|"]
-        lines.extend(f"| {markdown(p.get('name', 'UNKNOWN'))} | {markdown(p.get('versionInfo', ''))} | {markdown(value)} |" for p, value in review_rows)
+        lines += ["| Package | Version | License expression | Review status |", "|---|---|---|---|"]
+        lines.extend(f"| {markdown(p.get('name', 'UNKNOWN'))} | {markdown(p.get('versionInfo', ''))} | {markdown(value)} | {status} |" for p, value, status in review_rows)
     else:
         lines.append("No packages were flagged by the current heuristic. Manual review of the inventory is still required.")
     lines += ["", "## Runtime legal-text files", ""]
