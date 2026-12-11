@@ -1,8 +1,7 @@
 use std::{
     env,
     error::Error,
-    fmt,
-    fs,
+    fmt, fs,
     net::{IpAddr, SocketAddr},
     time::Duration,
 };
@@ -113,7 +112,10 @@ impl AppConfig {
                     .into(),
             ));
         }
-        if cors_allowed_origins.iter().any(|origin| !valid_origin(origin)) {
+        if cors_allowed_origins
+            .iter()
+            .any(|origin| !valid_origin(origin))
+        {
             return Err(ConfigError(
                 "ORVEX_CORS_ALLOWED_ORIGINS must contain explicit HTTPS origins or localhost HTTP origins, separated by commas".into(),
             ));
@@ -188,13 +190,17 @@ fn parse_social_provider(provider: &str) -> Result<Option<SocialProviderConfig>,
 fn optional_secret(name: &str) -> Result<Option<String>, ConfigError> {
     let file_name = format!("{name}_FILE");
     let direct = env::var(name).ok().filter(|value| !value.trim().is_empty());
-    let file = env::var(&file_name).ok().filter(|value| !value.trim().is_empty());
+    let file = env::var(&file_name)
+        .ok()
+        .filter(|value| !value.trim().is_empty());
     if direct.is_some() && file.is_some() {
         return Err(ConfigError(format!("{name} and {file_name} must not both be set")));
     }
     let value = if let Some(path) = file {
         Some(fs::read_to_string(&path).map_err(|_| {
-            ConfigError(format!("could not read secret file configured by {file_name}"))
+            ConfigError(format!(
+                "could not read secret file configured by {file_name}"
+            ))
         })?)
     } else {
         direct
@@ -229,7 +235,9 @@ fn parse_ip_list(value: &str, variable: &str) -> Result<Vec<IpAddr>, ConfigError
         .filter(|item| !item.is_empty())
         .map(|item| {
             item.parse::<IpAddr>().map_err(|_| {
-                ConfigError(format!("{variable} must contain comma-separated IP addresses"))
+                ConfigError(format!(
+                    "{variable} must contain comma-separated IP addresses"
+                ))
             })
         })
         .collect()
@@ -245,7 +253,9 @@ fn valid_origin(origin: &str) -> bool {
     };
 
     if host.is_empty()
-        || host.chars().any(|character| matches!(character, '/' | '?' | '#' | '@' | ' '))
+        || host
+            .chars()
+            .any(|character| matches!(character, '/' | '?' | '#' | '@' | ' '))
     {
         return false;
     }
@@ -284,7 +294,8 @@ mod tests {
     #[test]
     fn social_redirect_uri_requires_exact_provider_callback_and_secure_origin() {
         use super::Url;
-        let url = Url::parse("https://api.example.com/api/v1/auth/oauth/google/callback").expect("URL");
+        let url =
+            Url::parse("https://api.example.com/api/v1/auth/oauth/google/callback").expect("URL");
         assert_eq!(url.path(), "/api/v1/auth/oauth/google/callback");
         assert_eq!(url.scheme(), "https");
     }
