@@ -106,7 +106,8 @@ jobs:
             -e 's#CADDY_IMAGE=.*#CADDY_IMAGE=caddy:2@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
             -e 's#POSTGRES_IMAGE=.*#POSTGRES_IMAGE=postgres:17@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
             .env
-          mkdir -p -m 700 secrets
+          mkdir -p secrets
+          chmod 700 secrets
           printf 'ci-db-password\n' > secrets/postgres_password
           printf 'postgres://orvex:ci-db-password@postgres:5432/orvex\n' > secrets/api_database_url
           printf 'ci-jwt-secret-with-at-least-32-bytes\n' > secrets/jwt_secret
