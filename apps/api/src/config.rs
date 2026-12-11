@@ -194,7 +194,9 @@ fn optional_secret(name: &str) -> Result<Option<String>, ConfigError> {
         .ok()
         .filter(|value| !value.trim().is_empty());
     if direct.is_some() && file.is_some() {
-        return Err(ConfigError(format!("{name} and {file_name} must not both be set")));
+        return Err(ConfigError(format!(
+            "{name} and {file_name} must not both be set"
+        )));
     }
     let value = if let Some(path) = file {
         Some(fs::read_to_string(&path).map_err(|_| {
