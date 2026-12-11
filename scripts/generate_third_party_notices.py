@@ -16,14 +16,43 @@ def read_text(path: Path) -> str | None:
     return None
 
 def legal_files(root: Path, explicit: str | None = None):
+    """Read package legal files without following links outside the package tree."""
     candidates: set[Path] = set()
-    if explicit:
-        candidates.add((root / explicit).resolve())
     try:
-        candidates.update(p.resolve() for p in root.rglob("*") if p.is_file() and LEGAL_NAME.match(p.name) and not any(part in {".git", "target"} for part in p.parts))
+        package_root = root.resolve(strict=True)
+    except OSError:
+        return []
+
+    def add_if_safe(candidate: Path) -> None:
+        try:
+            # Reject symlinks at every path component, including the leaf.
+            relative = candidate.absolute().relative_to(root.absolute())
+            current = root
+            for part in relative.parts:
+                current = current / part
+                if current.is_symlink():
+                    return
+            resolved = candidate.resolve(strict=True)
+            resolved.relative_to(package_root)
+            if resolved.is_file() and resolved.stat().st_size <= 1_000_000:
+                candidates.add(resolved)
+        except (OSError, ValueError):
+            # Missing, unreadable, linked, or out-of-tree files are not notices.
+            return
+
+    if explicit:
+        add_if_safe(root / explicit)
+
+    try:
+        for candidate in root.rglob("*"):
+            if LEGAL_NAME.match(candidate.name) and not any(
+                part in {".git", "target"} for part in candidate.parts
+            ):
+                add_if_safe(candidate)
     except OSError:
         pass
-    return [(p, text) for p in sorted(candidates) if (text := read_text(p))]
+
+    return [(path, text) for path in sorted(candidates) if (text := read_text(path))]
 
 def cargo_tree_packages(name: str) -> set[tuple[str, str]]:
     cmd = ["cargo", "tree", "--locked", "--package", name, "--edges", "normal,build", "--prefix", "none", "--format", "{p}"]
