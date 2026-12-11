@@ -17,5 +17,9 @@
         -Server
     }
 
-    reverse_proxy dashboard:8080
+    reverse_proxy dashboard:8080 {
+        # The API accepts one validated client IP from its trusted Dashboard peer.
+        # Overwrite client-supplied forwarding chains at the public ingress.
+        header_up X-Forwarded-For {http.request.remote.host}
+    }
 }
