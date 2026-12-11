@@ -114,11 +114,11 @@ services:
       ORVEX_LOG: ${ORVEX_LOG:-info}
       ORVEX_WORKER_ID: ${ORVEX_WORKER_ID:-email-worker-1}
       ORVEX_WORKER_POLL_MS: ${ORVEX_WORKER_POLL_MS:-1000}
-      ORVEX_SMTP_RELAY: ${ORVEX_SMTP_RELAY:?Set ORVEX_SMTP_RELAY}
+      ORVEX_SMTP_RELAY: ${ORVEX_SMTP_RELAY:-disabled.invalid}
       ORVEX_SMTP_PORT: ${ORVEX_SMTP_PORT:-587}
-      ORVEX_SMTP_USERNAME: ${ORVEX_SMTP_USERNAME:?Set ORVEX_SMTP_USERNAME}
+      ORVEX_SMTP_USERNAME: ${ORVEX_SMTP_USERNAME:-disabled}
       ORVEX_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
-      ORVEX_EMAIL_FROM: ${ORVEX_EMAIL_FROM:?Set ORVEX_EMAIL_FROM}
+      ORVEX_EMAIL_FROM: ${ORVEX_EMAIL_FROM:-ORVEX <no-reply@invalid.invalid>}
       ORVEX_PUBLIC_BASE_URL: https://${ORVEX_DOMAIN}
     secrets: [api_database_url, smtp_password]
     depends_on:
