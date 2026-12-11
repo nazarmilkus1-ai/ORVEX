@@ -34,6 +34,7 @@ on:
       - ".dockerignore"
       - "deploy/staging/**"
       - "deploy/backup/**"
+      - "deploy/production/**"
       - "scripts/audit_container_image.py"
       - "scripts/collect_apk_doc_notices.sh"
       - "docs/legal/**"
