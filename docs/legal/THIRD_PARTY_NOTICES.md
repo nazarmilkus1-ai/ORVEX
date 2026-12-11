@@ -42,7 +42,7 @@ Resolved third-party package records: 226.
 | block-buffer | 0.12.2 | MIT OR Apache-2.0 | Included below |
 | byteorder | 1.5.1 | Unlicense OR MIT | Included below |
 | bytes | 1.12.2 | MIT | Included below |
-| cc | 1.13.0 | MIT OR Apache-2.0 | Included below |
+| cc | 1.14.0 | MIT OR Apache-2.0 | Included below |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 | Included below |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 | Included below |
 | chrono | 0.4.46 | MIT OR Apache-2.0 | Included below |
@@ -69,7 +69,7 @@ Resolved third-party package records: 226.
 | equivalent | 1.0.3 | Apache-2.0 OR MIT | Included below |
 | errno | 0.3.15 | MIT OR Apache-2.0 | Included below |
 | event-listener | 5.4.2 | Apache-2.0 OR MIT | Included below |
-| find-msvc-tools | 0.1.17 | MIT OR Apache-2.0 | Included below |
+| find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 | Included below |
 | foldhash | 0.1.5 | Zlib | Included below |
 | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | Included below |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 | Included below |
@@ -5288,7 +5288,7 @@ limitations under the License.
 
 #### LICENSE-APACHE
 
-Applies to: atomic-waker 1.1.2, autocfg 1.5.1, base64 0.22.1, base64 0.23.1, bitflags 2.13.2, cc 1.13.0, cfg-if 1.0.5, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, displaydoc 0.2.7, either 1.19.0, equivalent 1.0.3, errno 0.3.15, event-listener 5.4.2, find-msvc-tools 0.1.17, form_urlencoded 1.2.3, hashbrown 0.15.5, hashbrown 0.17.2, heck 0.5.0, httparse 1.10.1, hyper-rustls 0.27.10, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, lazy_static 1.5.1, lock_api 0.4.14, log 0.4.35, mime 0.3.18, num-bigint 0.4.8, num-integer 0.1.47, num-traits 0.2.19, once_cell 1.21.4, parking 2.2.1, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, regex-automata 0.4.19, regex-syntax 0.8.12, ring 0.17.14, rustls 0.23.48, scopeguard 1.2.0, signal-hook-registry 1.4.9, smallvec 1.16.6, socket2 0.6.5, stable_deref_trait 1.2.1, thread_local 1.1.10, tungstenite 0.29.0, unicode-bidi 0.3.18, unicode-normalization 0.1.26, unicode-properties 0.1.5, url 2.5.9, uuid 1.29.3, version_check 0.9.5.
+Applies to: atomic-waker 1.1.2, autocfg 1.5.1, base64 0.22.1, base64 0.23.1, bitflags 2.13.2, cc 1.14.0, cfg-if 1.0.5, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, displaydoc 0.2.7, either 1.19.0, equivalent 1.0.3, errno 0.3.15, event-listener 5.4.2, find-msvc-tools 0.1.18, form_urlencoded 1.2.3, hashbrown 0.15.5, hashbrown 0.17.2, heck 0.5.0, httparse 1.10.1, hyper-rustls 0.27.10, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, lazy_static 1.5.1, lock_api 0.4.14, log 0.4.35, mime 0.3.18, num-bigint 0.4.8, num-integer 0.1.47, num-traits 0.2.19, once_cell 1.21.4, parking 2.2.1, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, regex-automata 0.4.19, regex-syntax 0.8.12, ring 0.17.14, rustls 0.23.48, scopeguard 1.2.0, signal-hook-registry 1.4.9, smallvec 1.16.6, socket2 0.6.5, stable_deref_trait 1.2.1, thread_local 1.1.10, tungstenite 0.29.0, unicode-bidi 0.3.18, unicode-normalization 0.1.26, unicode-properties 0.1.5, url 2.5.9, uuid 1.29.3, version_check 0.9.5.
 
 <details>
 <summary>Full text, SHA-256 954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76</summary>
@@ -9845,7 +9845,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### LICENSE-MIT
 
-Applies to: cc 1.13.0, cfg-if 1.0.5, find-msvc-tools 0.1.17, socket2 0.6.5.
+Applies to: cc 1.14.0, cfg-if 1.0.5, find-msvc-tools 0.1.18, socket2 0.6.5.
 
 <details>
 <summary>Full text, SHA-256 84e1bbfebd74e4196cfa0ea5cf58e677aa24b47c6661adbb19fb07920d089d1d</summary>
@@ -12141,7 +12141,7 @@ Resolved third-party package records: 159.
 | block-buffer | 0.10.4 | MIT OR Apache-2.0 | Included below |
 | byteorder | 1.5.1 | Unlicense OR MIT | Included below |
 | bytes | 1.12.2 | MIT | Included below |
-| cc | 1.13.0 | MIT OR Apache-2.0 | Included below |
+| cc | 1.14.0 | MIT OR Apache-2.0 | Included below |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 | Included below |
 | chrono | 0.4.46 | MIT OR Apache-2.0 | Included below |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 | Included below |
@@ -12160,7 +12160,7 @@ Resolved third-party package records: 159.
 | errno | 0.3.15 | MIT OR Apache-2.0 | Included below |
 | event-listener | 5.4.2 | Apache-2.0 OR MIT | Included below |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT | Included below |
-| find-msvc-tools | 0.1.17 | MIT OR Apache-2.0 | Included below |
+| find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 | Included below |
 | foldhash | 0.1.5 | Zlib | Included below |
 | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | Included below |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 | Included below |
@@ -16240,7 +16240,7 @@ END OF TERMS AND CONDITIONS
 
 #### LICENSE-APACHE
 
-Applies to: autocfg 1.5.1, base64 0.22.1, base64 0.23.1, bitflags 2.13.2, cc 1.13.0, cfg-if 1.0.5, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, displaydoc 0.2.7, either 1.19.0, equivalent 1.0.3, errno 0.3.15, event-listener 5.4.2, fastrand 2.5.0, find-msvc-tools 0.1.17, form_urlencoded 1.2.3, hashbrown 0.15.5, hashbrown 0.17.2, heck 0.5.0, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, lazy_static 1.5.1, lock_api 0.4.14, log 0.4.35, mime 0.3.18, num-traits 0.2.19, once_cell 1.21.4, parking 2.2.1, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, regex-automata 0.4.19, regex-syntax 0.8.12, ring 0.17.14, rustls 0.23.48, scopeguard 1.2.0, signal-hook-registry 1.4.9, smallvec 1.16.6, socket2 0.6.5, stable_deref_trait 1.2.1, thread_local 1.1.10, unicode-bidi 0.3.18, unicode-normalization 0.1.26, unicode-properties 0.1.5, url 2.5.9, uuid 1.29.3, version_check 0.9.5.
+Applies to: autocfg 1.5.1, base64 0.22.1, base64 0.23.1, bitflags 2.13.2, cc 1.14.0, cfg-if 1.0.5, crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, displaydoc 0.2.7, either 1.19.0, equivalent 1.0.3, errno 0.3.15, event-listener 5.4.2, fastrand 2.5.0, find-msvc-tools 0.1.18, form_urlencoded 1.2.3, hashbrown 0.15.5, hashbrown 0.17.2, heck 0.5.0, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, lazy_static 1.5.1, lock_api 0.4.14, log 0.4.35, mime 0.3.18, num-traits 0.2.19, once_cell 1.21.4, parking 2.2.1, parking_lot 0.12.5, parking_lot_core 0.9.12, percent-encoding 2.3.2, regex-automata 0.4.19, regex-syntax 0.8.12, ring 0.17.14, rustls 0.23.48, scopeguard 1.2.0, signal-hook-registry 1.4.9, smallvec 1.16.6, socket2 0.6.5, stable_deref_trait 1.2.1, thread_local 1.1.10, unicode-bidi 0.3.18, unicode-normalization 0.1.26, unicode-properties 0.1.5, url 2.5.9, uuid 1.29.3, version_check 0.9.5.
 
 <details>
 <summary>Full text, SHA-256 954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76</summary>
@@ -19631,7 +19631,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### LICENSE-MIT
 
-Applies to: cc 1.13.0, cfg-if 1.0.5, find-msvc-tools 0.1.17, socket2 0.6.5.
+Applies to: cc 1.14.0, cfg-if 1.0.5, find-msvc-tools 0.1.18, socket2 0.6.5.
 
 <details>
 <summary>Full text, SHA-256 84e1bbfebd74e4196cfa0ea5cf58e677aa24b47c6661adbb19fb07920d089d1d</summary>

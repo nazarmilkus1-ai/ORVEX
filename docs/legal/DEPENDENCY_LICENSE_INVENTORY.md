@@ -39,7 +39,7 @@ Packages: 315. Entries without declared license metadata: 0.
 | bumpalo | 3.20.4 | MIT OR Apache-2.0 |
 | byteorder | 1.5.1 | Unlicense OR MIT |
 | bytes | 1.12.2 | MIT |
-| cc | 1.13.0 | MIT OR Apache-2.0 |
+| cc | 1.14.0 | MIT OR Apache-2.0 |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | cfg_aliases | 0.2.2 | MIT |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 |
@@ -74,7 +74,7 @@ Packages: 315. Entries without declared license metadata: 0.
 | etcetera | 0.8.0 | MIT OR Apache-2.0 |
 | event-listener | 5.4.2 | Apache-2.0 OR MIT |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
-| find-msvc-tools | 0.1.17 | MIT OR Apache-2.0 |
+| find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 |
 | flume | 0.11.1 | Apache-2.0/MIT |
 | foldhash | 0.1.5 | Zlib |
 | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
@@ -515,9 +515,9 @@ License metadata counts:
 
 ## Lockfile and SBOM digests
 
-- Cargo.lock SHA-256: `d5261dc6cfabe425e3b452d72ebee6324e4a8a113921774bd57edafa7195d24b`
+- Cargo.lock SHA-256: `327119a3586ea68790fc75041a1374862b0121f480d49e626f6b553d75dcea94`
 - Dashboard package-lock.json SHA-256: `ca048416a9a35f033399bcf1c568f5c2d69ac61d9eb58a393b2a19acbf8c36b0`
-- Paper runtime SBOM SHA-256: `45a1950beee9c686fe8b312d0addde3c4c18eb918d7a49b41fcc783b893905d3`
+- Paper runtime SBOM SHA-256: `5727895580d24983c0c37dbd788149012b0edb29886b13700a4fdea9d7dcef04`
 
 ## Scope and limitations
 
