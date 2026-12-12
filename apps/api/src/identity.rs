@@ -2938,6 +2938,30 @@ async fn resolve_social_user(
     provider: &str,
     social_user: &SocialUser,
 ) -> Result<Uuid, String> {
+    // Serialize first-time resolution by both provider subject and verified email.
+    // Sorting the keys gives every concurrent resolver the same lock acquisition order.
+    let verified_email = social_user
+        .email_verified
+        .then(|| social_user.email.as_deref())
+        .flatten()
+        .map(str::trim)
+        .map(str::to_lowercase)
+        .filter(|email| valid_email(email));
+    let mut lock_keys = vec![format!("social-subject:{provider}:{}", social_user.subject)];
+    if let Some(email) = &verified_email {
+        lock_keys.push(format!("social-email:{email}"));
+    }
+    lock_keys.sort_unstable();
+
+    let mut resolution_lock = pool.begin().await.map_err(|_| "database unavailable")?;
+    for lock_key in lock_keys {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(lock_key)
+            .execute(&mut *resolution_lock)
+            .await
+            .map_err(|_| "social identity resolution lock failed")?;
+    }
+
     if let Some(user_id) = sqlx::query_scalar::<_, Uuid>(
         "SELECT user_id FROM external_identities
          WHERE provider = $1 AND provider_subject = $2",
@@ -2948,17 +2972,13 @@ async fn resolve_social_user(
     .await
     .map_err(|_| "identity lookup failed")?
     {
+        resolution_lock
+            .commit()
+            .await
+            .map_err(|_| "social identity resolution lock release failed")?;
         return Ok(user_id);
     }
-    if !social_user.email_verified {
-        return Err("provider did not return a verified email".to_owned());
-    }
-    let email = social_user
-        .email
-        .as_deref()
-        .map(str::trim)
-        .map(str::to_lowercase)
-        .filter(|email| valid_email(email))
+    let email = verified_email
         .ok_or_else(|| "provider did not return a valid verified email".to_owned())?;
     if let Some(user_id) = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM users WHERE email_normalized = $1 AND email_verified_at IS NOT NULL",
@@ -2969,6 +2989,10 @@ async fn resolve_social_user(
     .map_err(|_| "email lookup failed")?
     {
         link_social_identity(pool, user_id, None, provider, social_user).await?;
+        resolution_lock
+            .commit()
+            .await
+            .map_err(|_| "social identity resolution lock release failed")?;
         return Ok(user_id);
     }
 
@@ -3073,6 +3097,10 @@ async fn resolve_social_user(
         .commit()
         .await
         .map_err(|_| "social signup commit failed")?;
+    resolution_lock
+        .commit()
+        .await
+        .map_err(|_| "social identity resolution lock release failed")?;
     Ok(user_id)
 }
 
