@@ -206,6 +206,7 @@ struct OAuthStateRow {
     nonce: String,
     pkce_verifier: String,
     link_user_id: Option<Uuid>,
+    link_session_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -2097,6 +2098,7 @@ async fn create_social_authorization(
     state: &IdentityState,
     provider: &str,
     link_user_id: Option<Uuid>,
+    link_session_id: Option<Uuid>,
 ) -> Result<(String, String), sqlx::Error> {
     let config = social_config(state, provider).ok_or(sqlx::Error::RowNotFound)?;
     let Some((authorization_endpoint, _, _, scope)) = social_provider_settings(provider) else {
@@ -2110,8 +2112,8 @@ async fn create_social_authorization(
 
     sqlx::query(
         "INSERT INTO oauth_authorization_states
-         (id, provider, state_hash, nonce, pkce_verifier, link_user_id, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         (id, provider, state_hash, nonce, pkce_verifier, link_user_id, link_session_id, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(Uuid::new_v4())
     .bind(provider)
@@ -2119,6 +2121,7 @@ async fn create_social_authorization(
     .bind(&nonce)
     .bind(&verifier)
     .bind(link_user_id)
+    .bind(link_session_id)
     .bind(expires_at)
     .execute(&state.pool)
     .await?;
@@ -2223,7 +2226,7 @@ async fn social_login_start(
     {
         return ApiError::not_found().into_response();
     }
-    match create_social_authorization(&state, &provider, None).await {
+    match create_social_authorization(&state, &provider, None, None).await {
         Ok((url, state_token)) => {
             append_oauth_state_cookie(Redirect::temporary(&url).into_response(), &state_token)
         }
@@ -2247,7 +2250,13 @@ async fn social_link_start(
     {
         return ApiError::not_found().into_response();
     }
-    match create_social_authorization(&state, &provider, Some(user_id)).await {
+    match create_social_authorization(
+        &state,
+        &provider,
+        Some(user_id),
+        Some(claims.session_id),
+    )
+    .await {
         Ok((url, state_token)) => {
             let response = Json(SocialAuthorizationResponse {
                 authorization_url: url,
@@ -2328,7 +2337,7 @@ async fn social_callback(
          SET consumed_at = NOW()
          WHERE provider = $1 AND state_hash = $2
            AND consumed_at IS NULL AND expires_at > NOW()
-         RETURNING nonce, pkce_verifier, link_user_id",
+         RETURNING nonce, pkce_verifier, link_user_id, link_session_id",
     )
     .bind(&provider)
     .bind(hash_token(&state_token))
@@ -2545,8 +2554,18 @@ async fn social_callback(
         return social_redirect(&state, "/auth/login?oauth_error=invalid_profile", true);
     }
 
-    if let Some(link_user_id) = oauth_state.link_user_id {
-        match link_social_identity(&state.pool, link_user_id, &provider, &social_user).await {
+    if let (Some(link_user_id), Some(link_session_id)) =
+        (oauth_state.link_user_id, oauth_state.link_session_id)
+    {
+        match link_social_identity(
+            &state.pool,
+            link_user_id,
+            link_session_id,
+            &provider,
+            &social_user,
+        )
+        .await
+        {
             Ok(()) => {
                 let path = format!("/dashboard?social_linked={provider}");
                 return social_redirect(&state, &path, true);
@@ -2690,10 +2709,42 @@ async fn verify_telegram_id_token(
 async fn link_social_identity(
     pool: &PgPool,
     user_id: Uuid,
+    session_id: Uuid,
     provider: &str,
     social_user: &SocialUser,
 ) -> Result<(), String> {
     let mut transaction = pool.begin().await.map_err(|_| "database unavailable")?;
+    let active_session = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM refresh_sessions
+         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+           AND expires_at > NOW()
+           AND created_at > NOW() - INTERVAL '90 days'
+         FOR UPDATE",
+    )
+    .bind(session_id)
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|_| "session lookup failed")?;
+    if active_session.is_none() {
+        return Err("linking session is no longer active".to_owned());
+    }
+    let active_membership = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (
+            SELECT 1 FROM refresh_sessions s
+            JOIN account_memberships m
+              ON m.user_id = s.user_id AND m.account_id = s.account_id
+            WHERE s.id = $1 AND s.user_id = $2 AND m.status = 'active'
+         )",
+    )
+    .bind(session_id)
+    .bind(user_id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(|_| "membership lookup failed")?;
+    if !active_membership {
+        return Err("linking membership is no longer active".to_owned());
+    }
     let user_exists =
         sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id = $1 FOR UPDATE")
             .bind(user_id)
