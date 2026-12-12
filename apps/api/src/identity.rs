@@ -2257,13 +2257,9 @@ async fn social_link_start(
     {
         return ApiError::not_found().into_response();
     }
-    match create_social_authorization(
-        &state,
-        &provider,
-        Some(user_id),
-        Some(claims.session_id),
-    )
-    .await {
+    match create_social_authorization(&state, &provider, Some(user_id), Some(claims.session_id))
+        .await
+    {
         Ok((url, state_token)) => {
             let response = Json(SocialAuthorizationResponse {
                 authorization_url: url,
@@ -2567,7 +2563,7 @@ async fn social_callback(
         match link_social_identity(
             &state.pool,
             link_user_id,
-            link_session_id,
+            Some(link_session_id),
             &provider,
             &social_user,
         )
@@ -2716,41 +2712,43 @@ async fn verify_telegram_id_token(
 async fn link_social_identity(
     pool: &PgPool,
     user_id: Uuid,
-    session_id: Uuid,
+    session_id: Option<Uuid>,
     provider: &str,
     social_user: &SocialUser,
 ) -> Result<(), String> {
     let mut transaction = pool.begin().await.map_err(|_| "database unavailable")?;
-    let active_session = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM refresh_sessions
-         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
-           AND expires_at > NOW()
-           AND created_at > NOW() - INTERVAL '90 days'
-         FOR UPDATE",
-    )
-    .bind(session_id)
-    .bind(user_id)
-    .fetch_optional(&mut *transaction)
-    .await
-    .map_err(|_| "session lookup failed")?;
-    if active_session.is_none() {
-        return Err("linking session is no longer active".to_owned());
-    }
-    let active_membership = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (
-            SELECT 1 FROM refresh_sessions s
-            JOIN account_memberships m
-              ON m.user_id = s.user_id AND m.account_id = s.account_id
-            WHERE s.id = $1 AND s.user_id = $2 AND m.status = 'active'
-         )",
-    )
-    .bind(session_id)
-    .bind(user_id)
-    .fetch_one(&mut *transaction)
-    .await
-    .map_err(|_| "membership lookup failed")?;
-    if !active_membership {
-        return Err("linking membership is no longer active".to_owned());
+    if let Some(session_id) = session_id {
+        let active_session = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM refresh_sessions
+             WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+               AND expires_at > NOW()
+               AND created_at > NOW() - INTERVAL '90 days'
+             FOR UPDATE",
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|_| "session lookup failed")?;
+        if active_session.is_none() {
+            return Err("linking session is no longer active".to_owned());
+        }
+        let active_membership = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (
+                SELECT 1 FROM refresh_sessions s
+                JOIN account_memberships m
+                  ON m.user_id = s.user_id AND m.account_id = s.account_id
+                WHERE s.id = $1 AND s.user_id = $2 AND m.status = 'active'
+             )",
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(|_| "membership lookup failed")?;
+        if !active_membership {
+            return Err("linking membership is no longer active".to_owned());
+        }
     }
     let user_exists =
         sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id = $1 FOR UPDATE")
@@ -2877,7 +2875,7 @@ async fn resolve_social_user(
     .await
     .map_err(|_| "email lookup failed")?
     {
-        link_social_identity(pool, user_id, provider, social_user).await?;
+        link_social_identity(pool, user_id, None, provider, social_user).await?;
         return Ok(user_id);
     }
 
