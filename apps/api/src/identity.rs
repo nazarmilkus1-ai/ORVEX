@@ -1231,6 +1231,13 @@ async fn change_password(
             .execute(&mut *transaction)
             .await?;
         sqlx::query(
+            "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
             "INSERT INTO account_audit_events
              (id, account_id, actor_user_id, action, target_type, target_id, details)
              VALUES ($1, $2, $3, 'auth.password_changed', 'account_security', $3::text, '{}'::jsonb)",
