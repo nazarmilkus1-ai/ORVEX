@@ -4818,14 +4818,16 @@ mod tests {
         let second_user_id = second.expect("second OAuth callback should resolve");
         assert_eq!(first_user_id, second_user_id);
 
-        let account_count = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM accounts WHERE created_by = $1",
-        )
-        .bind(first_user_id)
-        .fetch_one(&pool)
-        .await
-        .expect("created account count should be readable");
-        assert_eq!(account_count, 1, "parallel callbacks must create one account");
+        let account_count =
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM accounts WHERE created_by = $1")
+                .bind(first_user_id)
+                .fetch_one(&pool)
+                .await
+                .expect("created account count should be readable");
+        assert_eq!(
+            account_count, 1,
+            "parallel callbacks must create one account"
+        );
 
         sqlx::query("DELETE FROM accounts WHERE created_by = $1")
             .bind(first_user_id)
