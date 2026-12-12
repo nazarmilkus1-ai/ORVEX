@@ -27,3 +27,12 @@ test("an optional resource does not hide authentication or server failures", asy
     (error) => error instanceof ApiRequestError && error.status === 503
   );
 });
+
+test("role assignment is available to users.manage or roles.manage", async () => {
+  const { canAssignMemberRoles } = await import("../src/dashboard-access.ts");
+
+  assert.equal(canAssignMemberRoles(["users.manage"]), true);
+  assert.equal(canAssignMemberRoles(["roles.manage"]), true);
+  assert.equal(canAssignMemberRoles(["servers.read"]), false);
+  assert.equal(canAssignMemberRoles([]), false);
+});
