@@ -2865,7 +2865,6 @@ async fn link_social_identity(
         }
     }
 
-
     let existing = sqlx::query_scalar::<_, Uuid>(
         "SELECT user_id FROM external_identities
          WHERE provider = $1 AND provider_subject = $2 FOR UPDATE",
@@ -4817,12 +4816,14 @@ mod tests {
         .execute(&pool)
         .await
         .expect("test user should be inserted");
-        sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, 'OAuth lock order test', $2)")
-            .bind(account_id)
-            .bind(user_id)
-            .execute(&pool)
-            .await
-            .expect("test account should be inserted");
+        sqlx::query(
+            "INSERT INTO accounts (id, name, created_by) VALUES ($1, 'OAuth lock order test', $2)",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account should be inserted");
         sqlx::query(
             "INSERT INTO account_memberships (id, account_id, user_id, status)
              VALUES ($1, $2, $3, 'active')",
@@ -4847,7 +4848,10 @@ mod tests {
         .expect("test refresh session should be inserted");
 
         // Match password-change ordering: hold the user row before revoking sessions.
-        let mut password_change = pool.begin().await.expect("password transaction should start");
+        let mut password_change = pool
+            .begin()
+            .await
+            .expect("password transaction should start");
         sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
             .bind(user_id)
             .fetch_one(&mut *password_change)
