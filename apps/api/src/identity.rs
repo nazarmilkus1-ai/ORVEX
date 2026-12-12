@@ -4280,6 +4280,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn member_management_lock_queries_are_valid_postgres_sql() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let mut transaction = pool.begin().await.expect("test transaction should start");
+        let account_id = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+
+        let status_lock = sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT id, status FROM account_memberships
+             WHERE account_id = $1 AND user_id = $2 FOR UPDATE",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .expect("member status lock query should execute");
+        assert!(status_lock.is_none());
+
+        let removal_lock = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM account_memberships
+             WHERE account_id = $1 AND user_id = $2 FOR UPDATE",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .expect("member removal lock query should execute");
+        assert!(removal_lock.is_none());
+
+        transaction
+            .rollback()
+            .await
+            .expect("test transaction should roll back");
+    }
+
+    #[tokio::test]
     async fn social_identity_linking_cannot_claim_an_identity_owned_by_another_user() {
         let Some(pool) = test_pool().await else {
             return;
