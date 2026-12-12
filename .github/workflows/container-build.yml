@@ -212,7 +212,26 @@ jobs:
         with:
           gradle-version: "8.10.2"
       - name: Build ORVEX Paper plugin
-        run: gradle -p apps/paper-plugin clean build shadowJar
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            log_file="${RUNNER_TEMP}/paper-gradle-${attempt}.log"
+            if gradle -p apps/paper-plugin clean build shadowJar 2>&1 | tee "${log_file}"; then
+              exit 0
+            fi
+            if ! grep -Eqi 'HTTP 429|status code 429|Too Many Requests' "${log_file}"; then
+              echo "Gradle failed for a reason other than Maven rate limiting; not retrying."
+              exit 1
+            fi
+            if [ "${attempt}" -eq 4 ]; then
+              echo "Maven Central rate limiting persisted after four Gradle attempts."
+              exit 1
+            fi
+            delay=$((attempt * 20))
+            echo "Maven Central returned HTTP 429. Retrying Gradle in ${delay}s (attempt ${attempt}/4)."
+            sleep "${delay}"
+          done
       - name: Download Paper 1.21.4 server
         run: |
           builds="$(curl --fail --silent --show-error \
