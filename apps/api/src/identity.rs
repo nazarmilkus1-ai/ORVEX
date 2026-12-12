@@ -49,6 +49,7 @@ const LOGIN_BLOCK_MINUTES: i32 = 15;
 const SOURCE_LOGIN_MAX_FAILURES: i32 = 60;
 const SOURCE_LOGIN_WINDOW_MINUTES: i32 = 15;
 const SOURCE_LOGIN_BLOCK_MINUTES: i32 = 15;
+const REGISTRATION_SOURCE_MAX_REQUESTS: i32 = 10;
 
 #[derive(Clone)]
 pub struct IdentityState {
@@ -393,6 +394,8 @@ struct LoginRow {
 #[allow(clippy::too_many_lines)]
 async fn register(
     State(state): State<IdentityState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(input): Json<RegisterRequest>,
 ) -> Response {
     let email = input.email.trim().to_lowercase();
@@ -408,6 +411,16 @@ async fn register(
         || input.password.len() > 1024
     {
         return ApiError::invalid_input().into_response();
+    }
+
+    let client_ip = resolve_client_ip(peer.ip(), &headers, &state.trusted_proxy_ips);
+    match reserve_registration_source(&state.pool, &state.rate_limit_key, client_ip).await {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "registration source throttle failed");
+            return ApiError::service_unavailable().into_response();
+        }
     }
 
     let salt = SaltString::generate(&mut OsRng);
@@ -1278,6 +1291,42 @@ fn email_request_accepted() -> Response {
         }),
     )
         .into_response()
+}
+
+async fn reserve_registration_source(
+    pool: &PgPool,
+    secret: &[u8],
+    ip: IpAddr,
+) -> Result<bool, sqlx::Error> {
+    let reserved = sqlx::query_scalar::<_, bool>(
+        "INSERT INTO identity_registration_source_limits
+             (source_hash, window_started_at, request_count, updated_at)
+         VALUES ($1, NOW(), 1, NOW())
+         ON CONFLICT (source_hash) DO UPDATE SET
+             window_started_at = CASE
+                 WHEN identity_registration_source_limits.window_started_at
+                      <= NOW() - INTERVAL '1 hour'
+                 THEN NOW()
+                 ELSE identity_registration_source_limits.window_started_at
+             END,
+             request_count = CASE
+                 WHEN identity_registration_source_limits.window_started_at
+                      <= NOW() - INTERVAL '1 hour'
+                 THEN 1
+                 ELSE identity_registration_source_limits.request_count + 1
+             END,
+             updated_at = NOW()
+         WHERE identity_registration_source_limits.window_started_at
+                   <= NOW() - INTERVAL '1 hour'
+            OR identity_registration_source_limits.request_count < $2
+         RETURNING TRUE",
+    )
+    .bind(source_ip_hash(secret, ip))
+    .bind(REGISTRATION_SOURCE_MAX_REQUESTS)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(reserved.unwrap_or(false))
 }
 
 async fn reserve_email_request(
@@ -4187,6 +4236,29 @@ mod tests {
             .execute(&pool)
             .await
             .expect("test user should be removed");
+    }
+
+    #[tokio::test]
+    async fn registration_source_throttle_blocks_after_ten_requests() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let ip = IpAddr::V6(std::net::Ipv6Addr::from(*Uuid::new_v4().as_bytes()));
+        let secret = b"registration-throttle-test-key";
+
+        for _ in 0..REGISTRATION_SOURCE_MAX_REQUESTS {
+            assert!(
+                reserve_registration_source(&pool, secret, ip)
+                    .await
+                    .expect("registration request should be reserved")
+            );
+        }
+        assert!(
+            !reserve_registration_source(&pool, secret, ip)
+                .await
+                .expect("throttle lookup should succeed"),
+            "the eleventh registration request in one hour must be blocked"
+        );
     }
 
     #[test]
