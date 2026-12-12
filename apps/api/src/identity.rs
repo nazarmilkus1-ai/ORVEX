@@ -3627,6 +3627,19 @@ async fn disable_two_factor(
             return ApiError::service_unavailable().into_response();
         }
     };
+    // Lock/consume pending login challenges before locking the authenticator.
+    // Login verification takes locks in the same order (challenge, then authenticator).
+    if let Err(error) = sqlx::query(
+        "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+         WHERE user_id = $1 AND consumed_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "pending two-factor challenge invalidation failed");
+        return ApiError::service_unavailable().into_response();
+    }
     let row = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, Option<i64>)>(
         "SELECT secret_nonce, secret_ciphertext, last_accepted_step
          FROM user_totp_authenticators WHERE user_id = $1 AND enabled_at IS NOT NULL FOR UPDATE",
