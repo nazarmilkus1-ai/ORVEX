@@ -4117,10 +4117,17 @@ async fn verify_two_factor_login(
             return ApiError::service_unavailable().into_response();
         }
     };
-    if row.password_hash != password_hash_snapshot.expect("validated challenge snapshot") {
+    if !two_factor_password_snapshot_matches(
+        password_hash_snapshot.as_deref(),
+        &row.password_hash,
+    ) {
         return ApiError::unauthorized().into_response();
     }
     issue_session(&state, row, user_agent).await
+}
+
+fn two_factor_password_snapshot_matches(snapshot: Option<&str>, current: &str) -> bool {
+    snapshot.is_some_and(|snapshot| snapshot == current)
 }
 
 fn encrypt_totp_secret(key: &[u8; 32], secret: &[u8]) -> Result<(Vec<u8>, Vec<u8>), &'static str> {
@@ -4165,6 +4172,19 @@ fn generate_recovery_codes() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_factor_challenge_is_invalid_after_password_change() {
+        assert!(two_factor_password_snapshot_matches(
+            Some("same-password-hash"),
+            "same-password-hash"
+        ));
+        assert!(!two_factor_password_snapshot_matches(
+            Some("old-password-hash"),
+            "new-password-hash"
+        ));
+        assert!(!two_factor_password_snapshot_matches(None, "new-password-hash"));
+    }
 
     #[tokio::test]
     async fn login_throttle_blocks_after_repeated_failures_and_resets_on_success() {
