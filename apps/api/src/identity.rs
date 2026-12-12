@@ -2864,7 +2864,6 @@ async fn link_social_identity(
             return Err("linking membership is no longer active".to_owned());
         }
     }
-
     let existing = sqlx::query_scalar::<_, Uuid>(
         "SELECT user_id FROM external_identities
          WHERE provider = $1 AND provider_subject = $2 FOR UPDATE",
