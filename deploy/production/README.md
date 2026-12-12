@@ -1,0 +1,79 @@
+# ORVEX production deployment template
+
+This is a single-host production topology template. It does not deploy anything by itself and it is not a substitute for an infrastructure/security review.
+
+## Network layout
+
+- Caddy is the only service publishing host ports. It terminates HTTPS and obtains/renews certificates through ACME.
+- Dashboard is reachable by Caddy on the edge network and reaches API through the private backend network.
+- API, PostgreSQL and the optional worker have no published host ports.
+- PostgreSQL is attached only to an internal Docker network. There is no public database listener.
+- API metrics are not routed through the Dashboard proxy.
+- The Dashboard has a fixed backend address (172.31.0.10), which is the only trusted reverse-proxy peer configured in the API.
+
+Open TCP ports 80 and 443 on the host firewall. Do not open 5432, 8080 or 8088. Check that 172.31.0.0/24 does not overlap with the host LAN, VPN or other Docker networks before deployment. Change the backend subnet and Dashboard address together if it overlaps.
+
+## Secrets
+
+The API and worker support NAME_FILE variables. The process reads the secret from the mounted file at startup. Compose mounts secrets under /run/secrets; secret values are not placed in the container environment or Compose command line.
+
+Provision these files using a host secret manager or a controlled offline procedure. Do not commit them:
+
+| File | Contents |
+| --- | --- |
+| secrets/postgres_password | PostgreSQL password, generated as hex |
+| secrets/api_database_url | Full URL: postgres://orvex:URL_ENCODED_PASSWORD@postgres:5432/orvex |
+| secrets/jwt_secret | At least 32 random bytes, base64 or plain text |
+| secrets/totp_encryption_key | Base64 encoding of exactly 32 random bytes |
+| secrets/smtp_password | SMTP account password, required when enabling the email profile |
+
+The PostgreSQL password and API database URL must contain the same password. URL-encode reserved characters in the URL. Use independent random values for database, JWT and TOTP secrets. The Compose file-backed secrets are bind-mounted, so Docker Compose does not remap their UID/GID/mode. Set the directory to root:10001 mode 0710. Set postgres_password to root:root mode 0400 because the PostgreSQL entrypoint reads it as root. Set api_database_url, jwt_secret, totp_encryption_key and smtp_password to root:10001 mode 0440 so the ORVEX UID/GID 10001 process can read them. Use a dedicated host group with GID 10001 and no unrelated human members. Add the deployment account to this group so it can traverse the secrets directory and read the application secret files. The PostgreSQL password remains root-only. The preflight checks these exact ownership and permission values. Keep an encrypted offline recovery copy of the TOTP key and database credentials. Rotate credentials through a planned maintenance procedure, not by replacing files without coordinating dependent services.
+
+The Compose secrets in this template are file-backed Docker secrets. A host secret manager should materialize the files before Compose starts. This is not a remote secret-manager integration and Docker standalone file-backed secrets are not encrypted at rest by Docker. Protect the host disk and secret directory.
+
+Optional OAuth provider credentials are not mounted by default. Before enabling a provider, add its secret as a file-backed Compose secret and set the matching ORVEX_<PROVIDER>_CLIENT_SECRET_FILE path in the API service. Keep client IDs and exact HTTPS callback URLs in ordinary non-secret environment configuration.
+
+## Configure
+
+1. Copy .env.example to .env and set the real domain and ACME contact.
+2. Replace both image placeholders with verified immutable image references in name:tag@sha256:<64 hex> form. Do not deploy the placeholder values.
+3. Create the secret files listed above. Generate secrets with a cryptographically secure random generator.
+4. Confirm DNS A/AAAA records point to this host and inbound TCP 80/443 are allowed.
+5. Confirm the backend subnet does not overlap with existing networks.
+6. Set the secret directory to root:10001 mode 0710, postgres_password to root:root mode 0400, and the remaining secret files to root:10001 mode 0440.
+7. Run sudo bash preflight.sh. It validates image digests, file permissions and the Compose model without starting services.
+
+Build and start:
+
+    docker compose --env-file .env -f compose.yml build
+    docker compose --env-file .env -f compose.yml up -d
+    docker compose --env-file .env -f compose.yml ps
+    docker compose --env-file .env -f compose.yml logs -f caddy api dashboard postgres
+
+Enable email delivery only after configuring a real SMTP relay and the SMTP password file:
+
+    docker compose --env-file .env -f compose.yml --profile email up -d --build
+
+## Verification and recovery
+
+- Verify the Dashboard loads over HTTPS and the certificate chain is valid.
+- Verify HTTP redirects to HTTPS and HSTS is present.
+- Verify the Dashboard can reach API readiness through its same-origin proxy.
+- Verify PostgreSQL and API have no published host ports.
+- Verify API metrics are not reachable from the public network.
+- Test registration, email verification, password reset and every enabled OAuth callback.
+- Complete a Paper plugin connection test from a disposable external Paper server.
+- Configure the encrypted PostgreSQL backup job from deploy/backup and perform a restore drill on the target host.
+- Test certificate renewal, host restart, database restart and recovery from the latest backup.
+
+The backup job and this deployment stack are separate. Do not assume that a running database volume is a backup.
+
+## Remaining production gates
+
+- Use a managed secret manager with audit/rotation policy for a multi-host or team-operated environment.
+- Configure off-host encrypted backups and prove restoration.
+- Add external monitoring, alerting and tested incident recovery.
+- Complete a third-party security review and provider-specific OAuth/SMTP tests.
+- Pin and review all image digests before each release.
+- Review firewall, SSH access, host patching, Docker daemon access and encrypted host storage.
+- No production deployment or provider credentials are included in this repository change.

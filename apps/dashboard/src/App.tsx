@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { localizeApiError, setDocumentLocale } from "./i18n";
+import { ApiRequestError, canAssignMemberRoles, loadOptionalResource } from "./dashboard-access";
 import { startPolling } from "./server-polling";
 import { classifyMspt, classifyTps, memoryUsagePercent } from "./server-monitoring";
 import { buildMetricChart, type HistoryMetric, type MetricHistoryPoint } from "./server-metrics";
@@ -100,7 +101,7 @@ async function protectedRequest<T>(
   } catch {
     // Keep a generic error when the response is not JSON.
   }
-  throw new Error(localizeApiError(errorCode, message));
+  throw new ApiRequestError(localizeApiError(errorCode, message), response.status);
 }
 
 function Brand() {
@@ -1051,11 +1052,13 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [notice, setNotice] = useState<Notice | null>(null);
   const canReadMembers = session.permissions.includes("users.read");
   const canManageUsers = session.permissions.includes("users.manage");
+  const canAssignRoles = canAssignMemberRoles(session.permissions);
   const canReadRoles = session.permissions.includes("roles.read");
   const canManageRoles = session.permissions.includes("roles.manage");
   const canReadAudit = session.permissions.includes("audit.read");
   const canReadSessions = session.permissions.includes("sessions.read");
   const canReadServers = session.permissions.includes("servers.read");
+  const canReadProfile = session.permissions.includes("account.read");
   const canManageServers = session.permissions.includes("servers.manage");
   const canManageSessions = session.permissions.includes("sessions.manage");
 
@@ -1084,7 +1087,9 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
 
   async function loadAccount() {
     const results = await Promise.all([
-      protectedRequest<ProfileData>("/api/v1/account/profile", session),
+      canReadProfile
+        ? loadOptionalResource(protectedRequest<ProfileData>("/api/v1/account/profile", session))
+        : Promise.resolve(null),
       canReadMembers ? protectedRequest<MemberData[]>("/api/v1/account/members", session) : Promise.resolve([]),
       canReadRoles ? protectedRequest<RoleData[]>("/api/v1/account/roles", session) : Promise.resolve([]),
       canManageUsers ? protectedRequest<InvitationData[]>("/api/v1/account/invitations", session) : Promise.resolve([]),
@@ -1098,12 +1103,14 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
       canReadServers ? protectedRequest<ServerData[]>("/api/v1/servers", session) : Promise.resolve([]),
     ]);
     setProfile(results[0]);
-    setDisplayName(results[0].display_name);
-    setAvatarKey(results[0].avatar_key);
-    setLocale(results[0].locale);
-    setTheme(results[0].theme);
-    document.documentElement.lang = results[0].locale;
-    document.documentElement.dataset.theme = results[0].theme;
+    if (results[0]) {
+      setDisplayName(results[0].display_name);
+      setAvatarKey(results[0].avatar_key);
+      setLocale(results[0].locale);
+      setTheme(results[0].theme);
+      document.documentElement.lang = results[0].locale;
+      document.documentElement.dataset.theme = results[0].theme;
+    }
     setMembers(results[1]);
     setRoles(results[2]);
     setInvitations(results[3]);
@@ -1375,7 +1382,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
 
   async function revokeSession(target: ActiveSessionData) {
     if (target.is_current) return;
-    if (!window.confirm("Завершити цю сесію? Пристрій втратить доступ після наступного оновлення токена.")) return;
+    if (!window.confirm("Завершити цю сесію? Наступний захищений запит із цього пристрою буде відхилено.")) return;
     await runAction(async () => {
       await protectedRequest(
         `/api/v1/account/sessions/${target.id}`,
@@ -1542,6 +1549,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
             ))}
           </div>
         )}
+        {profile ? <>
         <h3>Особистий профіль</h3>
         <div className="profile-preview">
           <div className={`profile-avatar avatar-${avatarKey}`} aria-label="Аватар профілю">
@@ -1578,8 +1586,9 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
             </select>
           </label>
           <div className="field-hint">Мова застосовується одразу та зберігається в налаштуваннях профілю.</div>
-          <button className="secondary-button" type="submit" disabled={busy || !profile}>Зберегти налаштування</button>
+          <button className="secondary-button" type="submit" disabled={busy}>Зберегти налаштування</button>
         </form>
+        </> : <div className="field-hint">Перегляд і редагування особистого профілю недоступні для твоєї ролі.</div>}
       </section>
 
       <section className="dashboard-section">
@@ -1671,7 +1680,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
               <small>{member.roles.length ? member.roles.join(", ") : "Без ролі"} · {member.status}</small>
             </div>
             <div className="member-actions">
-              {canManageRoles && <select aria-label={`Призначити роль ${member.display_name}`} defaultValue="" onChange={(event) => void assignRole(member.user_id, event.target.value)} disabled={busy}>
+              {canAssignRoles && <select aria-label={`Призначити роль ${member.display_name}`} defaultValue="" onChange={(event) => void assignRole(member.user_id, event.target.value)} disabled={busy}>
                 <option value="">Призначити роль…</option>
                 {roles.filter((role) => !role.is_owner).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
               </select>}

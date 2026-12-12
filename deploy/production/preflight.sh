@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")"
+ENV_FILE=".env"
+SECRETS_DIR="./secrets"
+
+fail() {
+  printf 'Production preflight failed: %s\n' "$1" >&2
+  exit 1
+}
+
+[[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || fail "copy .env.example to .env"
+grep -Eq '^ORVEX_DOMAIN=[A-Za-z0-9.-]+$' "$ENV_FILE" || fail "set a valid ORVEX_DOMAIN"
+grep -Eq '^ACME_EMAIL=[^[:space:]@]+@[^[:space:]@]+$' "$ENV_FILE" || fail "set ACME_EMAIL"
+grep -Eq '^CADDY_IMAGE=[^[:space:]]+@sha256:[a-f0-9]{64}$' "$ENV_FILE" || fail "CADDY_IMAGE must use a verified SHA-256 digest"
+grep -Eq '^POSTGRES_IMAGE=[^[:space:]]+@sha256:[a-f0-9]{64}$' "$ENV_FILE" || fail "POSTGRES_IMAGE must use a verified SHA-256 digest"
+
+[[ -d "$SECRETS_DIR" && ! -L "$SECRETS_DIR" ]] || fail "create the secrets directory"
+dir_metadata="$(stat -c '%u:%g:%a' "$SECRETS_DIR")"
+[[ "$dir_metadata" == "0:10001:710" ]] || fail "secrets directory must be owned by root:10001 with mode 710"
+
+for secret in postgres_password api_database_url jwt_secret totp_encryption_key smtp_password; do
+  path="$SECRETS_DIR/$secret"
+  [[ -f "$path" && ! -L "$path" ]] || fail "missing regular secret file: $secret"
+  metadata="$(stat -c '%u:%g:%a' "$path")"
+  if [[ "$secret" == "postgres_password" ]]; then
+    [[ "$metadata" == "0:0:400" ]] || fail "postgres_password must be root:root mode 400"
+  else
+    [[ "$metadata" == "0:10001:440" ]] || fail "$secret must be root:10001 mode 440 for the non-root app user"
+  fi
+  if [[ "$secret" != "smtp_password" || "${1:-}" == "--email" ]]; then
+    [[ -s "$path" ]] || fail "$secret must not be empty"
+  fi
+done
+
+grep -Eq '^ORVEX_RELEASE=[A-Za-z0-9._-]+$' "$ENV_FILE" || fail "set ORVEX_RELEASE"
+docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
+printf 'Production preflight passed. No services were started.\n'

@@ -13,6 +13,7 @@ on:
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
+      - "deploy/production/**"
       - "deploy/backup/**"
       - "scripts/audit_container_image.py"
       - "docs/legal/**"
@@ -29,6 +30,7 @@ on:
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
+      - "deploy/production/**"
       - "scripts/audit_container_image.py"
       - "docs/legal/**"
       - "apps/paper-plugin/**"
@@ -79,6 +81,60 @@ jobs:
             exit 1
           fi
 
+  production-config:
+    name: Validate production Compose and secret-file contract
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            | tar -xz --strip-components=1
+      - name: Create disposable production configuration
+        working-directory: deploy/production
+        run: |
+          set -euo pipefail
+          umask 077
+          cp .env.example .env
+          sed -i \
+            -e 's#ORVEX_DOMAIN=.*#ORVEX_DOMAIN=ci.invalid#' \
+            -e 's#ACME_EMAIL=.*#ACME_EMAIL=ci@invalid.example#' \
+            -e 's#CADDY_IMAGE=.*#CADDY_IMAGE=caddy:2@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#POSTGRES_IMAGE=.*#POSTGRES_IMAGE=postgres:17@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            .env
+          mkdir -p secrets
+          chmod 700 secrets
+          printf 'ci-db-password\n' > secrets/postgres_password
+          printf 'postgres://orvex:ci-db-password@postgres:5432/orvex\n' > secrets/api_database_url
+          printf 'ci-jwt-secret-with-at-least-32-bytes\n' > secrets/jwt_secret
+          openssl rand -base64 32 | tr -d '\n' > secrets/totp_encryption_key
+          : > secrets/smtp_password
+          sudo chown root:10001 secrets
+          sudo chmod 710 secrets
+          sudo chown root:0 secrets/postgres_password
+          sudo chmod 400 secrets/postgres_password
+          sudo chown root:10001 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password
+          sudo chmod 440 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password
+      - name: Validate production preflight
+        working-directory: deploy/production
+        run: |
+          bash -n preflight.sh
+          sudo bash preflight.sh
+      - name: Verify secret material stays ignored
+        run: |
+          git init -q
+          git check-ignore -q --no-index deploy/production/.env
+          sudo git -c safe.directory="$GITHUB_WORKSPACE" check-ignore -q --no-index deploy/production/secrets/postgres_password
+          if git check-ignore -q --no-index deploy/production/.env.example; then
+            echo "The production environment example must remain trackable."
+            exit 1
+          fi
+          rm -f deploy/production/.env
+          sudo rm -rf deploy/production/secrets
   build-images:
     name: Build ${{ matrix.image }} image
     runs-on: ubuntu-latest
@@ -156,7 +212,26 @@ jobs:
         with:
           gradle-version: "8.10.2"
       - name: Build ORVEX Paper plugin
-        run: gradle -p apps/paper-plugin clean build shadowJar
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            log_file="${RUNNER_TEMP}/paper-gradle-${attempt}.log"
+            if gradle -p apps/paper-plugin clean build shadowJar 2>&1 | tee "${log_file}"; then
+              exit 0
+            fi
+            if ! grep -Eqi 'HTTP 429|status code 429|Too Many Requests' "${log_file}"; then
+              echo "Gradle failed for a reason other than Maven rate limiting; not retrying."
+              exit 1
+            fi
+            if [ "${attempt}" -eq 6 ]; then
+              echo "Maven Central rate limiting persisted after six Gradle attempts."
+              exit 1
+            fi
+            delay=$((attempt * 30))
+            echo "Maven Central returned HTTP 429. Retrying Gradle in ${delay}s (attempt ${attempt}/4)."
+            sleep "${delay}"
+          done
       - name: Download Paper 1.21.4 server
         run: |
           builds="$(curl --fail --silent --show-error \

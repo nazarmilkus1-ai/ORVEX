@@ -49,6 +49,7 @@ const LOGIN_BLOCK_MINUTES: i32 = 15;
 const SOURCE_LOGIN_MAX_FAILURES: i32 = 60;
 const SOURCE_LOGIN_WINDOW_MINUTES: i32 = 15;
 const SOURCE_LOGIN_BLOCK_MINUTES: i32 = 15;
+const REGISTRATION_SOURCE_MAX_REQUESTS: i32 = 10;
 
 #[derive(Clone)]
 pub struct IdentityState {
@@ -206,6 +207,7 @@ struct OAuthStateRow {
     nonce: String,
     pkce_verifier: String,
     link_user_id: Option<Uuid>,
+    link_session_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -392,6 +394,8 @@ struct LoginRow {
 #[allow(clippy::too_many_lines)]
 async fn register(
     State(state): State<IdentityState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(input): Json<RegisterRequest>,
 ) -> Response {
     let email = input.email.trim().to_lowercase();
@@ -407,6 +411,16 @@ async fn register(
         || input.password.len() > 1024
     {
         return ApiError::invalid_input().into_response();
+    }
+
+    let client_ip = resolve_client_ip(peer.ip(), &headers, &state.trusted_proxy_ips);
+    match reserve_registration_source(&state.pool, &state.rate_limit_key, client_ip).await {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "registration source throttle failed");
+            return ApiError::service_unavailable().into_response();
+        }
     }
 
     let salt = SaltString::generate(&mut OsRng);
@@ -434,6 +448,16 @@ async fn register(
             return ApiError::service_unavailable().into_response();
         }
     };
+
+    // Serialize regular registration with OAuth signup for the same normalized email.
+    if let Err(error) = sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("social-email:{email}"))
+        .execute(&mut *transaction)
+        .await
+    {
+        tracing::error!(error = %error, "identity registration email lock failed");
+        return ApiError::service_unavailable().into_response();
+    }
 
     let insert_user = sqlx::query(
         "INSERT INTO users (id, email, email_normalized, display_name, password_hash) \
@@ -851,6 +875,13 @@ async fn confirm_email_change(
         .execute(&mut *transaction)
         .await?;
         sqlx::query(
+            "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
             "UPDATE refresh_sessions SET revoked_at = NOW()
              WHERE user_id = $1 AND revoked_at IS NULL",
         )
@@ -1136,6 +1167,13 @@ async fn confirm_password_reset(
             .execute(&mut *transaction)
             .await?;
         sqlx::query(
+            "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
             "INSERT INTO account_audit_events
              (id, account_id, actor_user_id, action, target_type, target_id, details)
              SELECT gen_random_uuid(), m.account_id, $1, 'auth.password_reset',
@@ -1224,6 +1262,13 @@ async fn change_password(
             .execute(&mut *transaction)
             .await?;
         sqlx::query(
+            "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
             "INSERT INTO account_audit_events
              (id, account_id, actor_user_id, action, target_type, target_id, details)
              VALUES ($1, $2, $3, 'auth.password_changed', 'account_security', $3::text, '{}'::jsonb)",
@@ -1256,6 +1301,50 @@ fn email_request_accepted() -> Response {
         }),
     )
         .into_response()
+}
+
+async fn reserve_registration_source(
+    pool: &PgPool,
+    secret: &[u8],
+    ip: IpAddr,
+) -> Result<bool, sqlx::Error> {
+    // Source hashes older than a day cannot affect the one-hour registration window.
+    sqlx::query(
+        "DELETE FROM identity_registration_source_limits
+         WHERE updated_at < NOW() - INTERVAL '1 day'",
+    )
+    .execute(pool)
+    .await?;
+
+    let reserved = sqlx::query_scalar::<_, bool>(
+        "INSERT INTO identity_registration_source_limits
+             (source_hash, window_started_at, request_count, updated_at)
+         VALUES ($1, NOW(), 1, NOW())
+         ON CONFLICT (source_hash) DO UPDATE SET
+             window_started_at = CASE
+                 WHEN identity_registration_source_limits.window_started_at
+                      <= NOW() - INTERVAL '1 hour'
+                 THEN NOW()
+                 ELSE identity_registration_source_limits.window_started_at
+             END,
+             request_count = CASE
+                 WHEN identity_registration_source_limits.window_started_at
+                      <= NOW() - INTERVAL '1 hour'
+                 THEN 1
+                 ELSE identity_registration_source_limits.request_count + 1
+             END,
+             updated_at = NOW()
+         WHERE identity_registration_source_limits.window_started_at
+                   <= NOW() - INTERVAL '1 hour'
+            OR identity_registration_source_limits.request_count < $2
+         RETURNING TRUE",
+    )
+    .bind(source_ip_hash(secret, ip))
+    .bind(REGISTRATION_SOURCE_MAX_REQUESTS)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(reserved.unwrap_or(false))
 }
 
 async fn reserve_email_request(
@@ -1424,14 +1513,15 @@ async fn login(
         let challenge_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let inserted = sqlx::query(
             "INSERT INTO identity_2fa_challenges
-             (id, token_hash, user_id, account_id, user_agent, expires_at)
-             VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '5 minutes')",
+             (id, token_hash, user_id, account_id, user_agent, password_hash_snapshot, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW() + INTERVAL '5 minutes')",
         )
         .bind(Uuid::new_v4())
         .bind(hash_token(&challenge_token))
         .bind(row.user_id)
         .bind(row.account_id)
         .bind(request_user_agent(&headers))
+        .bind(&row.password_hash)
         .execute(&state.pool)
         .await;
         if let Err(error) = inserted {
@@ -1776,16 +1866,50 @@ async fn logout(State(state): State<IdentityState>, headers: HeaderMap) -> Respo
 }
 
 #[allow(clippy::too_many_lines)]
+async fn lock_login_identity(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    row: &LoginRow,
+) -> Result<bool, sqlx::Error> {
+    let current_password_hash = sqlx::query_scalar::<_, String>(
+        "SELECT u.password_hash
+         FROM users u
+         JOIN account_memberships m ON m.user_id = u.id
+         WHERE u.id = $1 AND m.account_id = $2
+           AND m.status = 'active' AND u.email_verified_at IS NOT NULL
+         FOR UPDATE OF u, m",
+    )
+    .bind(row.user_id)
+    .bind(row.account_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    Ok(current_password_hash.as_deref() == Some(row.password_hash.as_str()))
+}
+
+#[allow(clippy::too_many_lines)]
 async fn issue_session(
     state: &IdentityState,
     row: LoginRow,
     user_agent: Option<String>,
 ) -> Response {
-    if let Err(error) = clear_login_failures(&state.pool, &row.email).await {
-        tracing::error!(error = %error, "successful login throttle reset failed");
-        return ApiError::service_unavailable().into_response();
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "login session transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    match lock_login_identity(&mut transaction, &row).await {
+        Ok(true) => {}
+        Ok(false) => return ApiError::unauthorized().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "login identity revalidation failed");
+            return ApiError::service_unavailable().into_response();
+        }
     }
-    let permissions = match load_permissions(&state.pool, row.user_id, row.account_id).await {
+
+    let permissions = match load_permissions(&mut *transaction, row.user_id, row.account_id).await {
         Ok(permissions) => permissions,
         Err(error) => {
             tracing::error!(error = %error, "login permission lookup failed");
@@ -1808,14 +1932,13 @@ async fn issue_session(
             return ApiError::service_unavailable().into_response();
         }
     };
-    let mut transaction = match state.pool.begin().await {
-        Ok(transaction) => transaction,
-        Err(error) => {
-            tracing::error!(error = %error, "login session transaction could not start");
-            return ApiError::service_unavailable().into_response();
-        }
-    };
+
     let result = async {
+        sqlx::query("DELETE FROM identity_login_attempt_limits WHERE email_hash = $1")
+            .bind(hash_token(&row.email))
+            .execute(&mut *transaction)
+            .await?;
+
         let has_prior_sessions = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (
                 SELECT 1 FROM refresh_sessions WHERE user_id = $1 AND account_id = $2
@@ -1855,6 +1978,7 @@ async fn issue_session(
         .bind(session_id)
         .execute(&mut *transaction)
         .await?;
+
         if has_prior_sessions && !known_browser && user_agent.is_some() {
             sqlx::query(
                 "INSERT INTO account_audit_events
@@ -1895,6 +2019,7 @@ async fn issue_session(
         Ok::<(), sqlx::Error>(())
     }
     .await;
+
     if let Err(error) = result {
         tracing::error!(error = %error, "login session persistence failed");
         return ApiError::service_unavailable().into_response();
@@ -2083,6 +2208,7 @@ async fn create_social_authorization(
     state: &IdentityState,
     provider: &str,
     link_user_id: Option<Uuid>,
+    link_session_id: Option<Uuid>,
 ) -> Result<(String, String), sqlx::Error> {
     let config = social_config(state, provider).ok_or(sqlx::Error::RowNotFound)?;
     let Some((authorization_endpoint, _, _, scope)) = social_provider_settings(provider) else {
@@ -2096,8 +2222,8 @@ async fn create_social_authorization(
 
     sqlx::query(
         "INSERT INTO oauth_authorization_states
-         (id, provider, state_hash, nonce, pkce_verifier, link_user_id, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         (id, provider, state_hash, nonce, pkce_verifier, link_user_id, link_session_id, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(Uuid::new_v4())
     .bind(provider)
@@ -2105,6 +2231,7 @@ async fn create_social_authorization(
     .bind(&nonce)
     .bind(&verifier)
     .bind(link_user_id)
+    .bind(link_session_id)
     .bind(expires_at)
     .execute(&state.pool)
     .await?;
@@ -2209,7 +2336,7 @@ async fn social_login_start(
     {
         return ApiError::not_found().into_response();
     }
-    match create_social_authorization(&state, &provider, None).await {
+    match create_social_authorization(&state, &provider, None, None).await {
         Ok((url, state_token)) => {
             append_oauth_state_cookie(Redirect::temporary(&url).into_response(), &state_token)
         }
@@ -2233,7 +2360,9 @@ async fn social_link_start(
     {
         return ApiError::not_found().into_response();
     }
-    match create_social_authorization(&state, &provider, Some(user_id)).await {
+    match create_social_authorization(&state, &provider, Some(user_id), Some(claims.session_id))
+        .await
+    {
         Ok((url, state_token)) => {
             let response = Json(SocialAuthorizationResponse {
                 authorization_url: url,
@@ -2314,7 +2443,7 @@ async fn social_callback(
          SET consumed_at = NOW()
          WHERE provider = $1 AND state_hash = $2
            AND consumed_at IS NULL AND expires_at > NOW()
-         RETURNING nonce, pkce_verifier, link_user_id",
+         RETURNING nonce, pkce_verifier, link_user_id, link_session_id",
     )
     .bind(&provider)
     .bind(hash_token(&state_token))
@@ -2531,8 +2660,18 @@ async fn social_callback(
         return social_redirect(&state, "/auth/login?oauth_error=invalid_profile", true);
     }
 
-    if let Some(link_user_id) = oauth_state.link_user_id {
-        match link_social_identity(&state.pool, link_user_id, &provider, &social_user).await {
+    if let (Some(link_user_id), Some(link_session_id)) =
+        (oauth_state.link_user_id, oauth_state.link_session_id)
+    {
+        match link_social_identity(
+            &state.pool,
+            link_user_id,
+            Some(link_session_id),
+            &provider,
+            &social_user,
+        )
+        .await
+        {
             Ok(()) => {
                 let path = format!("/dashboard?social_linked={provider}");
                 return social_redirect(&state, &path, true);
@@ -2673,9 +2812,11 @@ async fn verify_telegram_id_token(
     Ok(claims)
 }
 
+#[allow(clippy::too_many_lines)]
 async fn link_social_identity(
     pool: &PgPool,
     user_id: Uuid,
+    session_id: Option<Uuid>,
     provider: &str,
     social_user: &SocialUser,
 ) -> Result<(), String> {
@@ -2690,6 +2831,39 @@ async fn link_social_identity(
         return Err("ORVEX user no longer exists".to_owned());
     }
 
+    if let Some(session_id) = session_id {
+        let active_session = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM refresh_sessions
+             WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+               AND expires_at > NOW()
+               AND created_at > NOW() - INTERVAL '90 days'
+             FOR UPDATE",
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|_| "session lookup failed")?;
+        if active_session.is_none() {
+            return Err("linking session is no longer active".to_owned());
+        }
+        let active_membership = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (
+                SELECT 1 FROM refresh_sessions s
+                JOIN account_memberships m
+                  ON m.user_id = s.user_id AND m.account_id = s.account_id
+                WHERE s.id = $1 AND s.user_id = $2 AND m.status = 'active'
+             )",
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(|_| "membership lookup failed")?;
+        if !active_membership {
+            return Err("linking membership is no longer active".to_owned());
+        }
+    }
     let existing = sqlx::query_scalar::<_, Uuid>(
         "SELECT user_id FROM external_identities
          WHERE provider = $1 AND provider_subject = $2 FOR UPDATE",
@@ -2775,6 +2949,30 @@ async fn resolve_social_user(
     provider: &str,
     social_user: &SocialUser,
 ) -> Result<Uuid, String> {
+    // Serialize first-time resolution by both provider subject and verified email.
+    // Sorting the keys gives every concurrent resolver the same lock acquisition order.
+    let verified_email = social_user
+        .email_verified
+        .then_some(social_user.email.as_deref())
+        .flatten()
+        .map(str::trim)
+        .map(str::to_lowercase)
+        .filter(|email| valid_email(email));
+    let mut lock_keys = vec![format!("social-subject:{provider}:{}", social_user.subject)];
+    if let Some(email) = &verified_email {
+        lock_keys.push(format!("social-email:{email}"));
+    }
+    lock_keys.sort_unstable();
+
+    let mut resolution_lock = pool.begin().await.map_err(|_| "database unavailable")?;
+    for lock_key in lock_keys {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(lock_key)
+            .execute(&mut *resolution_lock)
+            .await
+            .map_err(|_| "social identity resolution lock failed")?;
+    }
+
     if let Some(user_id) = sqlx::query_scalar::<_, Uuid>(
         "SELECT user_id FROM external_identities
          WHERE provider = $1 AND provider_subject = $2",
@@ -2785,27 +2983,31 @@ async fn resolve_social_user(
     .await
     .map_err(|_| "identity lookup failed")?
     {
+        resolution_lock
+            .commit()
+            .await
+            .map_err(|_| "social identity resolution lock release failed")?;
         return Ok(user_id);
     }
-    if !social_user.email_verified {
-        return Err("provider did not return a verified email".to_owned());
-    }
-    let email = social_user
-        .email
-        .as_deref()
-        .map(str::trim)
-        .map(str::to_lowercase)
-        .filter(|email| valid_email(email))
+    let email = verified_email
         .ok_or_else(|| "provider did not return a valid verified email".to_owned())?;
-    if let Some(user_id) = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM users WHERE email_normalized = $1 AND email_verified_at IS NOT NULL",
+    if let Some((user_id, email_verified)) = sqlx::query_as::<_, (Uuid, bool)>(
+        "SELECT id, email_verified_at IS NOT NULL
+         FROM users WHERE email_normalized = $1",
     )
     .bind(&email)
     .fetch_optional(pool)
     .await
     .map_err(|_| "email lookup failed")?
     {
-        link_social_identity(pool, user_id, provider, social_user).await?;
+        if !email_verified {
+            return Err("email already registered but not verified".to_owned());
+        }
+        link_social_identity(pool, user_id, None, provider, social_user).await?;
+        resolution_lock
+            .commit()
+            .await
+            .map_err(|_| "social identity resolution lock release failed")?;
         return Ok(user_id);
     }
 
@@ -2910,6 +3112,10 @@ async fn resolve_social_user(
         .commit()
         .await
         .map_err(|_| "social signup commit failed")?;
+    resolution_lock
+        .commit()
+        .await
+        .map_err(|_| "social identity resolution lock release failed")?;
     Ok(user_id)
 }
 
@@ -3027,16 +3233,29 @@ async fn social_exchange(
     };
     if requires_two_factor {
         let challenge_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let password_hash_snapshot =
+            match sqlx::query_scalar::<_, String>("SELECT password_hash FROM users WHERE id = $1")
+                .bind(user_id)
+                .fetch_one(&state.pool)
+                .await
+            {
+                Ok(password_hash) => password_hash,
+                Err(error) => {
+                    tracing::error!(error = %error, "social login password snapshot lookup failed");
+                    return ApiError::service_unavailable().into_response();
+                }
+            };
         if let Err(error) = sqlx::query(
             "INSERT INTO identity_2fa_challenges
-             (id, token_hash, user_id, account_id, user_agent, expires_at)
-             VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '5 minutes')",
+             (id, token_hash, user_id, account_id, user_agent, password_hash_snapshot, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW() + INTERVAL '5 minutes')",
         )
         .bind(Uuid::new_v4())
         .bind(hash_token(&challenge_token))
         .bind(user_id)
         .bind(account.id)
         .bind(user_agent)
+        .bind(password_hash_snapshot)
         .execute(&state.pool)
         .await
         {
@@ -3203,6 +3422,7 @@ async fn record_failed_source_login(
     Ok(())
 }
 
+#[cfg(test)]
 async fn clear_login_failures(pool: &PgPool, email: &str) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM identity_login_attempt_limits WHERE email_hash = $1")
         .bind(hash_token(email))
@@ -3562,6 +3782,19 @@ async fn disable_two_factor(
             return ApiError::service_unavailable().into_response();
         }
     };
+    // Lock/consume pending login challenges before locking the authenticator.
+    // Login verification takes locks in the same order (challenge, then authenticator).
+    if let Err(error) = sqlx::query(
+        "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+         WHERE user_id = $1 AND consumed_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, "pending two-factor challenge invalidation failed");
+        return ApiError::service_unavailable().into_response();
+    }
     let row = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, Option<i64>)>(
         "SELECT secret_nonce, secret_ciphertext, last_accepted_step
          FROM user_totp_authenticators WHERE user_id = $1 AND enabled_at IS NOT NULL FOR UPDATE",
@@ -3703,8 +3936,9 @@ async fn verify_two_factor_login(
             return ApiError::service_unavailable().into_response();
         }
     };
-    let challenge = sqlx::query_as::<_, (Uuid, Uuid, Option<String>, i32, String)>(
-        "SELECT c.user_id, c.account_id, c.user_agent, c.attempts, u.email
+    let challenge = sqlx::query_as::<_, (Uuid, Uuid, Option<String>, i32, String, Option<String>)>(
+        "SELECT c.user_id, c.account_id, c.user_agent, c.attempts, u.email,
+                c.password_hash_snapshot
          FROM identity_2fa_challenges c
          JOIN users u ON u.id = c.user_id
          WHERE c.token_hash = $1 AND c.consumed_at IS NULL AND c.expires_at > NOW()
@@ -3713,14 +3947,15 @@ async fn verify_two_factor_login(
     .bind(hash_token(challenge_token))
     .fetch_optional(&mut *transaction)
     .await;
-    let (user_id, account_id, user_agent, attempts, user_email) = match challenge {
-        Ok(Some(challenge)) if challenge.3 < 5 => challenge,
-        Ok(_) => return ApiError::unauthorized().into_response(),
-        Err(error) => {
-            tracing::error!(error = %error, "two-factor login challenge lookup failed");
-            return ApiError::service_unavailable().into_response();
-        }
-    };
+    let (user_id, account_id, user_agent, attempts, user_email, password_hash_snapshot) =
+        match challenge {
+            Ok(Some(challenge)) if challenge.3 < 5 && challenge.5.is_some() => challenge,
+            Ok(_) => return ApiError::unauthorized().into_response(),
+            Err(error) => {
+                tracing::error!(error = %error, "two-factor login challenge lookup failed");
+                return ApiError::service_unavailable().into_response();
+            }
+        };
     match login_is_blocked(&state.pool, &user_email).await {
         Ok(true) => return ApiError::unauthorized().into_response(),
         Ok(false) => {}
@@ -3895,7 +4130,15 @@ async fn verify_two_factor_login(
             return ApiError::service_unavailable().into_response();
         }
     };
+    if !two_factor_password_snapshot_matches(password_hash_snapshot.as_deref(), &row.password_hash)
+    {
+        return ApiError::unauthorized().into_response();
+    }
     issue_session(&state, row, user_agent).await
+}
+
+fn two_factor_password_snapshot_matches(snapshot: Option<&str>, current: &str) -> bool {
+    snapshot.is_some_and(|snapshot| snapshot == current)
 }
 
 fn encrypt_totp_secret(key: &[u8; 32], secret: &[u8]) -> Result<(Vec<u8>, Vec<u8>), &'static str> {
@@ -3941,6 +4184,22 @@ fn generate_recovery_codes() -> Vec<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn two_factor_challenge_is_invalid_after_password_change() {
+        assert!(two_factor_password_snapshot_matches(
+            Some("same-password-hash"),
+            "same-password-hash"
+        ));
+        assert!(!two_factor_password_snapshot_matches(
+            Some("old-password-hash"),
+            "new-password-hash"
+        ));
+        assert!(!two_factor_password_snapshot_matches(
+            None,
+            "new-password-hash"
+        ));
+    }
+
     #[tokio::test]
     async fn login_throttle_blocks_after_repeated_failures_and_resets_on_success() {
         let Some(pool) = test_pool().await else {
@@ -3968,6 +4227,153 @@ mod tests {
             .await
             .expect("successful login should clear failures");
         assert!(!login_is_blocked(&pool, &email).await.expect("reset lookup"));
+    }
+
+    #[tokio::test]
+    async fn login_session_revalidation_rejects_changed_password_and_inactive_membership() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let email = format!("login-revalidation-{user_id}@example.com");
+        let old_hash = "old-password-hash".to_owned();
+
+        sqlx::query(
+            "INSERT INTO users
+             (id, email, email_normalized, display_name, password_hash, email_verified_at)
+             VALUES ($1, $2, $2, 'Login Revalidation Test', $3, NOW())",
+        )
+        .bind(user_id)
+        .bind(&email)
+        .bind(&old_hash)
+        .execute(&pool)
+        .await
+        .expect("test user should be inserted");
+        sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, 'Login Revalidation Test', $2)")
+            .bind(account_id)
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be inserted");
+        sqlx::query(
+            "INSERT INTO account_memberships (id, account_id, user_id, status)
+             VALUES ($1, $2, $3, 'active')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test membership should be inserted");
+
+        let row = LoginRow {
+            user_id,
+            email: email.clone(),
+            password_hash: old_hash,
+            account_id,
+            account_name: "Login Revalidation Test".to_owned(),
+        };
+
+        sqlx::query("UPDATE users SET password_hash = 'new-password-hash' WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test password should be changed");
+        let mut transaction = pool.begin().await.expect("transaction should start");
+        assert!(
+            !lock_login_identity(&mut transaction, &row)
+                .await
+                .expect("identity should be revalidated"),
+            "stale password verification must not create a session"
+        );
+        transaction
+            .rollback()
+            .await
+            .expect("transaction should roll back");
+
+        sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+            .bind(user_id)
+            .bind(&row.password_hash)
+            .execute(&pool)
+            .await
+            .expect("test password should be restored");
+        sqlx::query("UPDATE account_memberships SET status = 'suspended' WHERE user_id = $1 AND account_id = $2")
+            .bind(user_id)
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("test membership should be suspended");
+        let mut transaction = pool.begin().await.expect("transaction should start");
+        assert!(
+            !lock_login_identity(&mut transaction, &row)
+                .await
+                .expect("membership should be revalidated"),
+            "inactive membership must not create a session"
+        );
+        transaction
+            .rollback()
+            .await
+            .expect("transaction should roll back");
+
+        sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be removed");
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
+    }
+
+    #[tokio::test]
+    async fn registration_source_throttle_blocks_after_ten_requests() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let ip = IpAddr::V6(std::net::Ipv6Addr::from(*Uuid::new_v4().as_bytes()));
+        let secret = b"registration-throttle-test-key";
+        let stale_hash = [0xA5_u8; 32];
+        sqlx::query(
+            "INSERT INTO identity_registration_source_limits
+             (source_hash, window_started_at, request_count, updated_at)
+             VALUES ($1, NOW() - INTERVAL '2 days', 10, NOW() - INTERVAL '2 days')
+             ON CONFLICT (source_hash) DO UPDATE SET updated_at = NOW() - INTERVAL '2 days'",
+        )
+        .bind(stale_hash.as_slice())
+        .execute(&pool)
+        .await
+        .expect("stale registration throttle row should be seeded");
+
+        assert!(
+            reserve_registration_source(&pool, secret, ip)
+                .await
+                .expect("first registration request should be reserved")
+        );
+        let stale_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM identity_registration_source_limits WHERE source_hash = $1",
+        )
+        .bind(stale_hash.as_slice())
+        .fetch_one(&pool)
+        .await
+        .expect("stale row count should be available");
+        assert_eq!(stale_count, 0, "stale source hashes must be pruned");
+
+        for _ in 1..REGISTRATION_SOURCE_MAX_REQUESTS {
+            assert!(
+                reserve_registration_source(&pool, secret, ip)
+                    .await
+                    .expect("registration request should be reserved")
+            );
+        }
+        assert!(
+            !reserve_registration_source(&pool, secret, ip)
+                .await
+                .expect("throttle lookup should succeed"),
+            "the eleventh registration request in one hour must be blocked"
+        );
     }
 
     #[test]
@@ -4280,6 +4686,250 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn password_security_change_consumes_pending_two_factor_challenges() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let challenge_id = Uuid::new_v4();
+        let email = format!("two-factor-invalidation-{user_id}@example.com");
+
+        sqlx::query(
+            "INSERT INTO users
+             (id, email, email_normalized, display_name, password_hash, email_verified_at)
+             VALUES ($1, $2, $2, '2FA Invalidation Test', 'unused-test-hash', NOW())",
+        )
+        .bind(user_id)
+        .bind(&email)
+        .execute(&pool)
+        .await
+        .expect("test user should be inserted");
+
+        sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, '2FA Test', $2)")
+            .bind(account_id)
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be inserted");
+
+        sqlx::query(
+            "INSERT INTO identity_2fa_challenges
+             (id, token_hash, user_id, account_id, expires_at)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '5 minutes')",
+        )
+        .bind(challenge_id)
+        .bind(hash_token("test-two-factor-challenge"))
+        .bind(user_id)
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("test challenge should be inserted");
+
+        sqlx::query(
+            "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("pending two-factor challenge invalidation should execute");
+
+        let consumed_at = sqlx::query_scalar::<_, Option<chrono::DateTime<Utc>>>(
+            "SELECT consumed_at FROM identity_2fa_challenges WHERE id = $1",
+        )
+        .bind(challenge_id)
+        .fetch_one(&pool)
+        .await
+        .expect("challenge state should be readable");
+        assert!(consumed_at.is_some());
+
+        sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be removed");
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
+    }
+
+    #[tokio::test]
+    async fn member_management_lock_queries_are_valid_postgres_sql() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let mut transaction = pool.begin().await.expect("test transaction should start");
+        let account_id = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+
+        let status_lock = sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT id, status FROM account_memberships
+             WHERE account_id = $1 AND user_id = $2 FOR UPDATE",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .expect("member status lock query should execute");
+        assert!(status_lock.is_none());
+
+        let removal_lock = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM account_memberships
+             WHERE account_id = $1 AND user_id = $2 FOR UPDATE",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .expect("member removal lock query should execute");
+        assert!(removal_lock.is_none());
+
+        transaction
+            .rollback()
+            .await
+            .expect("test transaction should roll back");
+    }
+
+    #[tokio::test]
+    async fn oauth_linking_uses_user_before_session_lock_order() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let membership_id = Uuid::new_v4();
+        let session_id = Uuid::new_v4();
+        let subject = format!("lock-order-{}", Uuid::new_v4());
+        let email = format!("lock-order-{user_id}@example.com");
+
+        sqlx::query(
+            "INSERT INTO users
+             (id, email, email_normalized, display_name, password_hash, email_verified_at)
+             VALUES ($1, $2, $2, 'OAuth lock order test', 'unused-test-hash', NOW())",
+        )
+        .bind(user_id)
+        .bind(&email)
+        .execute(&pool)
+        .await
+        .expect("test user should be inserted");
+        sqlx::query(
+            "INSERT INTO accounts (id, name, created_by) VALUES ($1, 'OAuth lock order test', $2)",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account should be inserted");
+        sqlx::query(
+            "INSERT INTO account_memberships (id, account_id, user_id, status)
+             VALUES ($1, $2, $3, 'active')",
+        )
+        .bind(membership_id)
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test membership should be inserted");
+        sqlx::query(
+            "INSERT INTO refresh_sessions
+             (id, user_id, account_id, token_hash, expires_at)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days')",
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .bind(account_id)
+        .bind(hash_token("oauth-lock-order-session"))
+        .execute(&pool)
+        .await
+        .expect("test refresh session should be inserted");
+
+        // Match password-change ordering: hold the user row before revoking sessions.
+        let mut password_change = pool
+            .begin()
+            .await
+            .expect("password transaction should start");
+        sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_one(&mut *password_change)
+            .await
+            .expect("password change should lock the user");
+
+        let linking_pool = pool.clone();
+        let linking = tokio::spawn(async move {
+            link_social_identity(
+                &linking_pool,
+                user_id,
+                Some(session_id),
+                "google",
+                &SocialUser {
+                    subject,
+                    email: Some("lock-order-provider@example.com".to_owned()),
+                    email_verified: true,
+                    display_name: "OAuth lock order test".to_owned(),
+                },
+            )
+            .await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                let waiting_for_user_lock = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (
+                        SELECT 1 FROM pg_stat_activity
+                        WHERE wait_event_type = 'Lock'
+                          AND query LIKE '%FROM users WHERE id = $1 FOR UPDATE%'
+                    )",
+                )
+                .fetch_one(&pool)
+                .await
+                .expect("PostgreSQL lock wait should be observable");
+                if waiting_for_user_lock {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("OAuth linking must reach the user-row lock");
+
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            sqlx::query("UPDATE refresh_sessions SET revoked_at = NOW() WHERE id = $1")
+                .bind(session_id)
+                .execute(&mut *password_change),
+        )
+        .await
+        .expect("session revocation must not deadlock with OAuth linking")
+        .expect("password change should revoke the session");
+        password_change
+            .commit()
+            .await
+            .expect("password transaction should commit");
+
+        let link_result = tokio::time::timeout(std::time::Duration::from_secs(2), linking)
+            .await
+            .expect("OAuth linking should finish after password change")
+            .expect("OAuth linking task should not panic");
+        assert!(
+            link_result.is_err(),
+            "OAuth linking must reject the session revoked by password change"
+        );
+
+        sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be removed");
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
+    }
+
+    #[tokio::test]
     async fn social_identity_linking_cannot_claim_an_identity_owned_by_another_user() {
         let Some(pool) = test_pool().await else {
             return;
@@ -4307,8 +4957,8 @@ mod tests {
             display_name: "Linked account".to_owned(),
         };
         let (first, second) = tokio::join!(
-            link_social_identity(&pool, first_user_id, "google", &social_user),
-            link_social_identity(&pool, second_user_id, "google", &social_user),
+            link_social_identity(&pool, first_user_id, None, "google", &social_user),
+            link_social_identity(&pool, second_user_id, None, "google", &social_user),
         );
         assert_ne!(first.is_ok(), second.is_ok());
 
@@ -4327,7 +4977,7 @@ mod tests {
         };
         assert_eq!(owner, winning_user_id);
 
-        link_social_identity(&pool, owner, "google", &social_user)
+        link_social_identity(&pool, owner, None, "google", &social_user)
             .await
             .expect("relinking the same identity to its owner should be idempotent");
 
@@ -4336,6 +4986,101 @@ mod tests {
             .execute(&pool)
             .await
             .expect("test users should be removed");
+    }
+
+    #[tokio::test]
+    async fn social_signup_does_not_claim_an_unverified_registration_email() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let email = format!("unverified-oauth-{}@example.com", Uuid::new_v4());
+        sqlx::query(
+            "INSERT INTO users
+             (id, email, email_normalized, display_name, password_hash)
+             VALUES ($1, $2, $2, 'Unverified registration', 'unused-test-hash')",
+        )
+        .bind(user_id)
+        .bind(&email)
+        .execute(&pool)
+        .await
+        .expect("unverified registration user should be inserted");
+
+        let social_user = SocialUser {
+            subject: format!("unverified-oauth-{}", Uuid::new_v4()),
+            email: Some(email.clone()),
+            email_verified: true,
+            display_name: "OAuth user".to_owned(),
+        };
+        let result = resolve_social_user(&pool, "google", &social_user).await;
+        assert!(
+            result.is_err(),
+            "OAuth signup must not claim an unverified local registration"
+        );
+
+        let linked = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (
+                SELECT 1 FROM external_identities
+                WHERE provider = 'google' AND provider_subject = $1
+             )",
+        )
+        .bind(&social_user.subject)
+        .fetch_one(&pool)
+        .await
+        .expect("external identity lookup should succeed");
+        assert!(
+            !linked,
+            "unverified account must not receive the OAuth identity"
+        );
+
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
+    }
+
+    #[tokio::test]
+    async fn concurrent_social_signup_resolves_to_one_user_and_account() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let social_user = SocialUser {
+            subject: format!("concurrent-social-{}", Uuid::new_v4()),
+            email: Some(format!("concurrent-social-{}@example.com", Uuid::new_v4())),
+            email_verified: true,
+            display_name: "Concurrent OAuth signup".to_owned(),
+        };
+
+        let (first, second) = tokio::join!(
+            resolve_social_user(&pool, "google", &social_user),
+            resolve_social_user(&pool, "google", &social_user),
+        );
+        let first_user_id = first.expect("first OAuth callback should resolve");
+        let second_user_id = second.expect("second OAuth callback should resolve");
+        assert_eq!(first_user_id, second_user_id);
+
+        let account_count =
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM accounts WHERE created_by = $1")
+                .bind(first_user_id)
+                .fetch_one(&pool)
+                .await
+                .expect("created account count should be readable");
+        assert_eq!(
+            account_count, 1,
+            "parallel callbacks must create one account"
+        );
+
+        sqlx::query("DELETE FROM accounts WHERE created_by = $1")
+            .bind(first_user_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be removed");
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(first_user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
     }
 
     #[tokio::test]
@@ -5999,20 +6744,16 @@ async fn update_member_status(
         }
     };
 
-    let membership = sqlx::query_as::<_, (Uuid, bool, String)>(
-        "SELECT m.id, COALESCE(bool_or(r.is_owner), FALSE), m.status \
-         FROM account_memberships m \
-         LEFT JOIN membership_roles mr ON mr.membership_id = m.id \
-         LEFT JOIN roles r ON r.id = mr.role_id AND r.account_id = m.account_id \
-         WHERE m.account_id = $1 AND m.user_id = $2 \
-         GROUP BY m.id FOR UPDATE OF m",
+    let membership = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id, status FROM account_memberships
+         WHERE account_id = $1 AND user_id = $2 FOR UPDATE",
     )
     .bind(claims.account_id)
     .bind(user_id)
     .fetch_optional(&mut *transaction)
     .await;
 
-    let (membership_id, _is_owner_from_lock, current_status) = match membership {
+    let (membership_id, current_status) = match membership {
         Ok(Some(row)) => row,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(error) => {
@@ -6110,20 +6851,16 @@ async fn remove_member(
             return ApiError::service_unavailable().into_response();
         }
     };
-    let membership = sqlx::query_as::<_, (Uuid, bool)>(
-        "SELECT m.id, COALESCE(bool_or(r.is_owner), FALSE) \
-         FROM account_memberships m \
-         LEFT JOIN membership_roles mr ON mr.membership_id = m.id \
-         LEFT JOIN roles r ON r.id = mr.role_id AND r.account_id = m.account_id \
-         WHERE m.account_id = $1 AND m.user_id = $2 \
-         GROUP BY m.id FOR UPDATE OF m",
+    let membership = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM account_memberships
+         WHERE account_id = $1 AND user_id = $2 FOR UPDATE",
     )
     .bind(claims.account_id)
     .bind(user_id)
     .fetch_optional(&mut *transaction)
     .await;
-    let (membership_id, _is_owner) = match membership {
-        Ok(Some(row)) => row,
+    let membership_id = match membership {
+        Ok(Some(id)) => id,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(error) => {
             tracing::error!(error = %error, "member removal lookup failed");
