@@ -852,6 +852,13 @@ async fn confirm_email_change(
         .execute(&mut *transaction)
         .await?;
         sqlx::query(
+            "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
             "UPDATE refresh_sessions SET revoked_at = NOW()
              WHERE user_id = $1 AND revoked_at IS NULL",
         )
