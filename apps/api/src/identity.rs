@@ -1798,16 +1798,50 @@ async fn logout(State(state): State<IdentityState>, headers: HeaderMap) -> Respo
 }
 
 #[allow(clippy::too_many_lines)]
+async fn lock_login_identity(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    row: &LoginRow,
+) -> Result<bool, sqlx::Error> {
+    let current_password_hash = sqlx::query_scalar::<_, String>(
+        "SELECT u.password_hash
+         FROM users u
+         JOIN account_memberships m ON m.user_id = u.id
+         WHERE u.id = $1 AND m.account_id = $2
+           AND m.status = 'active' AND u.email_verified_at IS NOT NULL
+         FOR UPDATE OF u, m",
+    )
+    .bind(row.user_id)
+    .bind(row.account_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    Ok(current_password_hash.as_deref() == Some(row.password_hash.as_str()))
+}
+
+#[allow(clippy::too_many_lines)]
 async fn issue_session(
     state: &IdentityState,
     row: LoginRow,
     user_agent: Option<String>,
 ) -> Response {
-    if let Err(error) = clear_login_failures(&state.pool, &row.email).await {
-        tracing::error!(error = %error, "successful login throttle reset failed");
-        return ApiError::service_unavailable().into_response();
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "login session transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    match lock_login_identity(&mut transaction, &row).await {
+        Ok(true) => {}
+        Ok(false) => return ApiError::unauthorized().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "login identity revalidation failed");
+            return ApiError::service_unavailable().into_response();
+        }
     }
-    let permissions = match load_permissions(&state.pool, row.user_id, row.account_id).await {
+
+    let permissions = match load_permissions(&mut *transaction, row.user_id, row.account_id).await {
         Ok(permissions) => permissions,
         Err(error) => {
             tracing::error!(error = %error, "login permission lookup failed");
@@ -1830,14 +1864,13 @@ async fn issue_session(
             return ApiError::service_unavailable().into_response();
         }
     };
-    let mut transaction = match state.pool.begin().await {
-        Ok(transaction) => transaction,
-        Err(error) => {
-            tracing::error!(error = %error, "login session transaction could not start");
-            return ApiError::service_unavailable().into_response();
-        }
-    };
+
     let result = async {
+        sqlx::query("DELETE FROM identity_login_attempt_limits WHERE email_hash = $1")
+            .bind(hash_token(&row.email))
+            .execute(&mut *transaction)
+            .await?;
+
         let has_prior_sessions = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (
                 SELECT 1 FROM refresh_sessions WHERE user_id = $1 AND account_id = $2
@@ -1877,6 +1910,7 @@ async fn issue_session(
         .bind(session_id)
         .execute(&mut *transaction)
         .await?;
+
         if has_prior_sessions && !known_browser && user_agent.is_some() {
             sqlx::query(
                 "INSERT INTO account_audit_events
@@ -1917,6 +1951,7 @@ async fn issue_session(
         Ok::<(), sqlx::Error>(())
     }
     .await;
+
     if let Err(error) = result {
         tracing::error!(error = %error, "login session persistence failed");
         return ApiError::service_unavailable().into_response();
@@ -4052,6 +4087,99 @@ mod tests {
             .await
             .expect("successful login should clear failures");
         assert!(!login_is_blocked(&pool, &email).await.expect("reset lookup"));
+    }
+
+    #[tokio::test]
+    async fn login_session_revalidation_rejects_changed_password_and_inactive_membership() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let email = format!("login-revalidation-{user_id}@example.com");
+        let old_hash = "old-password-hash".to_owned();
+
+        sqlx::query(
+            "INSERT INTO users
+             (id, email, email_normalized, display_name, password_hash, email_verified_at)
+             VALUES ($1, $2, $2, 'Login Revalidation Test', $3, NOW())",
+        )
+        .bind(user_id)
+        .bind(&email)
+        .bind(&old_hash)
+        .execute(&pool)
+        .await
+        .expect("test user should be inserted");
+        sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, 'Login Revalidation Test', $2)")
+            .bind(account_id)
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be inserted");
+        sqlx::query(
+            "INSERT INTO account_memberships (id, account_id, user_id, status)
+             VALUES ($1, $2, $3, 'active')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test membership should be inserted");
+
+        let row = LoginRow {
+            user_id,
+            email: email.clone(),
+            password_hash: old_hash,
+            account_id,
+            account_name: "Login Revalidation Test".to_owned(),
+        };
+
+        sqlx::query("UPDATE users SET password_hash = 'new-password-hash' WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test password should be changed");
+        let mut transaction = pool.begin().await.expect("transaction should start");
+        assert!(
+            !lock_login_identity(&mut transaction, &row)
+                .await
+                .expect("identity should be revalidated"),
+            "stale password verification must not create a session"
+        );
+        transaction.rollback().await.expect("transaction should roll back");
+
+        sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+            .bind(user_id)
+            .bind(&row.password_hash)
+            .execute(&pool)
+            .await
+            .expect("test password should be restored");
+        sqlx::query("UPDATE account_memberships SET status = 'suspended' WHERE user_id = $1 AND account_id = $2")
+            .bind(user_id)
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("test membership should be suspended");
+        let mut transaction = pool.begin().await.expect("transaction should start");
+        assert!(
+            !lock_login_identity(&mut transaction, &row)
+                .await
+                .expect("membership should be revalidated"),
+            "inactive membership must not create a session"
+        );
+        transaction.rollback().await.expect("transaction should roll back");
+
+        sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be removed");
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
     }
 
     #[test]
