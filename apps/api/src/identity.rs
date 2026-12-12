@@ -2991,15 +2991,14 @@ async fn resolve_social_user(
     }
     let email = verified_email
         .ok_or_else(|| "provider did not return a valid verified email".to_owned())?;
-    if let Some((user_id, email_verified)) =
-        sqlx::query_as::<_, (Uuid, bool)>(
-            "SELECT id, email_verified_at IS NOT NULL
-             FROM users WHERE email_normalized = $1",
-        )
-        .bind(&email)
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| "email lookup failed")?
+    if let Some((user_id, email_verified)) = sqlx::query_as::<_, (Uuid, bool)>(
+        "SELECT id, email_verified_at IS NOT NULL
+         FROM users WHERE email_normalized = $1",
+    )
+    .bind(&email)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| "email lookup failed")?
     {
         if !email_verified {
             return Err("email already registered but not verified".to_owned());
@@ -4893,7 +4892,10 @@ mod tests {
         .fetch_one(&pool)
         .await
         .expect("external identity lookup should succeed");
-        assert!(!linked, "unverified account must not receive the OAuth identity");
+        assert!(
+            !linked,
+            "unverified account must not receive the OAuth identity"
+        );
 
         sqlx::query("DELETE FROM users WHERE id = $1")
             .bind(user_id)
