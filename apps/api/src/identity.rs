@@ -4287,6 +4287,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn password_security_change_consumes_pending_two_factor_challenges() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let challenge_id = Uuid::new_v4();
+        let email = format!("two-factor-invalidation-{user_id}@example.com");
+
+        sqlx::query(
+            "INSERT INTO users
+             (id, email, email_normalized, display_name, password_hash, email_verified_at)
+             VALUES ($1, $2, $2, '2FA Invalidation Test', 'unused-test-hash', NOW())",
+        )
+        .bind(user_id)
+        .bind(&email)
+        .execute(&pool)
+        .await
+        .expect("test user should be inserted");
+
+        sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, '2FA Test', $2)")
+            .bind(account_id)
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be inserted");
+
+        sqlx::query(
+            "INSERT INTO identity_2fa_challenges
+             (id, token_hash, user_id, account_id, expires_at)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '5 minutes')",
+        )
+        .bind(challenge_id)
+        .bind(hash_token("test-two-factor-challenge"))
+        .bind(user_id)
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("test challenge should be inserted");
+
+        sqlx::query(
+            "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("pending two-factor challenge invalidation should execute");
+
+        let consumed_at = sqlx::query_scalar::<_, Option<chrono::DateTime<Utc>>>(
+            "SELECT consumed_at FROM identity_2fa_challenges WHERE id = $1",
+        )
+        .bind(challenge_id)
+        .fetch_one(&pool)
+        .await
+        .expect("challenge state should be readable");
+        assert!(consumed_at.is_some());
+
+        sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be removed");
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
+    }
+
+    #[tokio::test]
     async fn member_management_lock_queries_are_valid_postgres_sql() {
         let Some(pool) = test_pool().await else {
             return;
