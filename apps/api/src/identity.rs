@@ -2709,6 +2709,7 @@ async fn verify_telegram_id_token(
     Ok(claims)
 }
 
+#[allow(clippy::too_many_lines)]
 async fn link_social_identity(
     pool: &PgPool,
     user_id: Uuid,
@@ -4498,8 +4499,8 @@ mod tests {
             display_name: "Linked account".to_owned(),
         };
         let (first, second) = tokio::join!(
-            link_social_identity(&pool, first_user_id, "google", &social_user),
-            link_social_identity(&pool, second_user_id, "google", &social_user),
+            link_social_identity(&pool, first_user_id, None, "google", &social_user),
+            link_social_identity(&pool, second_user_id, None, "google", &social_user),
         );
         assert_ne!(first.is_ok(), second.is_ok());
 
@@ -4518,7 +4519,7 @@ mod tests {
         };
         assert_eq!(owner, winning_user_id);
 
-        link_social_identity(&pool, owner, "google", &social_user)
+        link_social_identity(&pool, owner, None, "google", &social_user)
             .await
             .expect("relinking the same identity to its owner should be idempotent");
 
