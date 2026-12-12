@@ -11,6 +11,19 @@ fail() {
 }
 
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || fail "copy .env.example to .env"
+if ! awk -F= '
+  /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=/ {
+    key = $1
+    gsub(/[[:space:]]/, "", key)
+    count[key]++
+    if (count[key] > 1) {
+      printf "Duplicate environment key: %s\\n", key > "/dev/stderr"
+      exit 1
+    }
+  }
+' "$ENV_FILE"; then
+  fail "environment file must not define a key more than once"
+fi
 grep -Eq '^ORVEX_DOMAIN=[A-Za-z0-9.-]+$' "$ENV_FILE" || fail "set a valid ORVEX_DOMAIN"
 grep -Eq '^ACME_EMAIL=[^[:space:]@]+@[^[:space:]@]+$' "$ENV_FILE" || fail "set ACME_EMAIL"
 grep -Eq '^CADDY_IMAGE=[^[:space:]]+@sha256:[a-f0-9]{64}$' "$ENV_FILE" || fail "CADDY_IMAGE must use a verified SHA-256 digest"
