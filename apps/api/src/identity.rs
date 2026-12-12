@@ -4873,7 +4873,26 @@ mod tests {
             )
             .await
         });
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                let waiting_for_user_lock = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (
+                        SELECT 1 FROM pg_stat_activity
+                        WHERE wait_event_type = 'Lock'
+                          AND query LIKE '%FROM users WHERE id = $1 FOR UPDATE%'
+                    )",
+                )
+                .fetch_one(&pool)
+                .await
+                .expect("PostgreSQL lock wait should be observable");
+                if waiting_for_user_lock {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("OAuth linking must reach the user-row lock");
 
         tokio::time::timeout(
             std::time::Duration::from_secs(2),
