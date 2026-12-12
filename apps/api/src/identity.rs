@@ -1298,6 +1298,14 @@ async fn reserve_registration_source(
     secret: &[u8],
     ip: IpAddr,
 ) -> Result<bool, sqlx::Error> {
+    // Source hashes older than a day cannot affect the one-hour registration window.
+    sqlx::query(
+        "DELETE FROM identity_registration_source_limits
+         WHERE updated_at < NOW() - INTERVAL '1 day'",
+    )
+    .execute(pool)
+    .await?;
+
     let reserved = sqlx::query_scalar::<_, bool>(
         "INSERT INTO identity_registration_source_limits
              (source_hash, window_started_at, request_count, updated_at)
@@ -4245,8 +4253,33 @@ mod tests {
         };
         let ip = IpAddr::V6(std::net::Ipv6Addr::from(*Uuid::new_v4().as_bytes()));
         let secret = b"registration-throttle-test-key";
+        let stale_hash = [0xA5_u8; 32];
+        sqlx::query(
+            "INSERT INTO identity_registration_source_limits
+             (source_hash, window_started_at, request_count, updated_at)
+             VALUES ($1, NOW() - INTERVAL '2 days', 10, NOW() - INTERVAL '2 days')
+             ON CONFLICT (source_hash) DO UPDATE SET updated_at = NOW() - INTERVAL '2 days'",
+        )
+        .bind(stale_hash.as_slice())
+        .execute(&pool)
+        .await
+        .expect("stale registration throttle row should be seeded");
 
-        for _ in 0..REGISTRATION_SOURCE_MAX_REQUESTS {
+        assert!(
+            reserve_registration_source(&pool, secret, ip)
+                .await
+                .expect("first registration request should be reserved")
+        );
+        let stale_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM identity_registration_source_limits WHERE source_hash = $1",
+        )
+        .bind(stale_hash.as_slice())
+        .fetch_one(&pool)
+        .await
+        .expect("stale row count should be available");
+        assert_eq!(stale_count, 0, "stale source hashes must be pruned");
+
+        for _ in 1..REGISTRATION_SOURCE_MAX_REQUESTS {
             assert!(
                 reserve_registration_source(&pool, secret, ip)
                     .await
