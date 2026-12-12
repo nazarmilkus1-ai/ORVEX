@@ -2821,6 +2821,16 @@ async fn link_social_identity(
     social_user: &SocialUser,
 ) -> Result<(), String> {
     let mut transaction = pool.begin().await.map_err(|_| "database unavailable")?;
+    let user_exists =
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(|_| "user lookup failed")?;
+    if user_exists.is_none() {
+        return Err("ORVEX user no longer exists".to_owned());
+    }
+
     if let Some(session_id) = session_id {
         let active_session = sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM refresh_sessions
@@ -2854,15 +2864,7 @@ async fn link_social_identity(
             return Err("linking membership is no longer active".to_owned());
         }
     }
-    let user_exists =
-        sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id = $1 FOR UPDATE")
-            .bind(user_id)
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(|_| "user lookup failed")?;
-    if user_exists.is_none() {
-        return Err("ORVEX user no longer exists".to_owned());
-    }
+
 
     let existing = sqlx::query_scalar::<_, Uuid>(
         "SELECT user_id FROM external_identities
