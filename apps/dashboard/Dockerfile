@@ -28,10 +28,11 @@ COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/nginx/html/ALPINE-THIRD-PARTY-NOTICES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-notice-map.tsv /usr/share/doc/ORVEX/apk-doc-notice-map.tsv
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-file-inventory.tsv /usr/share/doc/ORVEX/apk-doc-file-inventory.tsv
+# Keep the stock main-context PID directive, but point it at writable /tmp.
+# Replacing it avoids a duplicate directive from nginx -g.
+RUN sed -i -E 's#^[[:space:]]*pid[[:space:]]+[^;]+;#pid /tmp/nginx.pid;#' /etc/nginx/nginx.conf
 USER 101:101
 EXPOSE 8080
-# The stock image writes its PID under /run, which is not writable by the
-# non-root runtime user. Keep the PID on the writable /tmp tmpfs instead.
-CMD ["nginx", "-g", "daemon off; pid /tmp/nginx.pid;"]
+CMD ["nginx", "-g", "daemon off;"]
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1
