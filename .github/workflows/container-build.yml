@@ -145,6 +145,11 @@ jobs:
         run: |
           bash -n preflight.sh
           sudo bash preflight.sh
+          printf 'ORVEX_DOMAIN=attacker.invalid\\n' >> .env
+          if sudo bash preflight.sh; then
+            echo "Preflight unexpectedly accepted a duplicate environment key."
+            exit 1
+          fi
       - name: Verify secret material stays ignored
         run: |
           git init -q
