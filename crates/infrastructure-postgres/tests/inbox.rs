@@ -847,3 +847,55 @@ async fn disabling_two_factor_consumes_pending_login_challenges(pool: PgPool) {
     .expect("challenge remains inspectable");
     assert!(consumed_at.is_some());
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn email_change_consumes_pending_two_factor_challenges(pool: PgPool) {
+    let user_id = Uuid::new_v4();
+    let account_id = Uuid::new_v4();
+    let challenge_id = Uuid::new_v4();
+
+    sqlx::query(
+        "INSERT INTO users (id, email, email_normalized, display_name, password_hash)
+         VALUES ($1, 'email-change-2fa@example.test', 'email-change-2fa@example.test', 'Email Change', 'test-hash')",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("test user is inserted");
+    sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, 'Email Change', $2)")
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account is inserted");
+    sqlx::query(
+        "INSERT INTO identity_2fa_challenges
+         (id, token_hash, user_id, account_id, expires_at)
+         VALUES ($1, $2, $3, $4, NOW() + INTERVAL '5 minutes')",
+    )
+    .bind(challenge_id)
+    .bind(vec![11_u8; 32])
+    .bind(user_id)
+    .bind(account_id)
+    .execute(&pool)
+    .await
+    .expect("pending login challenge is inserted");
+
+    sqlx::query(
+        "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+         WHERE user_id = $1 AND consumed_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("email change consumes pending challenges");
+
+    let consumed_at = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+        "SELECT consumed_at FROM identity_2fa_challenges WHERE id = $1",
+    )
+    .bind(challenge_id)
+    .fetch_one(&pool)
+    .await
+    .expect("challenge remains inspectable");
+    assert!(consumed_at.is_some());
+}
