@@ -4794,6 +4794,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::too_many_lines)]
     async fn oauth_linking_uses_user_before_session_lock_order() {
         let Some(pool) = test_pool().await else {
             return;
