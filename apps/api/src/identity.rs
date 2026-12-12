@@ -1136,6 +1136,13 @@ async fn confirm_password_reset(
             .execute(&mut *transaction)
             .await?;
         sqlx::query(
+            "UPDATE identity_2fa_challenges SET consumed_at = NOW()
+             WHERE user_id = $1 AND consumed_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
             "INSERT INTO account_audit_events
              (id, account_id, actor_user_id, action, target_type, target_id, details)
              SELECT gen_random_uuid(), m.account_id, $1, 'auth.password_reset',
