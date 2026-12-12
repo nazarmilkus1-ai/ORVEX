@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { localizeApiError, setDocumentLocale } from "./i18n";
-import { ApiRequestError, loadOptionalResource } from "./dashboard-access";
+import { ApiRequestError, canAssignMemberRoles, loadOptionalResource } from "./dashboard-access";
 import { startPolling } from "./server-polling";
 import { classifyMspt, classifyTps, memoryUsagePercent } from "./server-monitoring";
 import { buildMetricChart, type HistoryMetric, type MetricHistoryPoint } from "./server-metrics";
@@ -1052,6 +1052,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   const [notice, setNotice] = useState<Notice | null>(null);
   const canReadMembers = session.permissions.includes("users.read");
   const canManageUsers = session.permissions.includes("users.manage");
+  const canAssignRoles = canAssignMemberRoles(session.permissions);
   const canReadRoles = session.permissions.includes("roles.read");
   const canManageRoles = session.permissions.includes("roles.manage");
   const canReadAudit = session.permissions.includes("audit.read");
@@ -1679,7 +1680,7 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
               <small>{member.roles.length ? member.roles.join(", ") : "Без ролі"} · {member.status}</small>
             </div>
             <div className="member-actions">
-              {canManageRoles && <select aria-label={`Призначити роль ${member.display_name}`} defaultValue="" onChange={(event) => void assignRole(member.user_id, event.target.value)} disabled={busy}>
+              {canAssignRoles && <select aria-label={`Призначити роль ${member.display_name}`} defaultValue="" onChange={(event) => void assignRole(member.user_id, event.target.value)} disabled={busy}>
                 <option value="">Призначити роль…</option>
                 {roles.filter((role) => !role.is_owner).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
               </select>}
