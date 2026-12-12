@@ -1503,14 +1503,15 @@ async fn login(
         let challenge_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let inserted = sqlx::query(
             "INSERT INTO identity_2fa_challenges
-             (id, token_hash, user_id, account_id, user_agent, expires_at)
-             VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '5 minutes')",
+             (id, token_hash, user_id, account_id, user_agent, password_hash_snapshot, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW() + INTERVAL '5 minutes')",
         )
         .bind(Uuid::new_v4())
         .bind(hash_token(&challenge_token))
         .bind(row.user_id)
         .bind(row.account_id)
         .bind(request_user_agent(&headers))
+        .bind(&row.password_hash)
         .execute(&state.pool)
         .await;
         if let Err(error) = inserted {
@@ -3218,16 +3219,30 @@ async fn social_exchange(
     };
     if requires_two_factor {
         let challenge_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let password_hash_snapshot = match sqlx::query_scalar::<_, String>(
+            "SELECT password_hash FROM users WHERE id = $1",
+        )
+        .bind(user_id)
+        .fetch_one(&state.pool)
+        .await
+        {
+            Ok(password_hash) => password_hash,
+            Err(error) => {
+                tracing::error!(error = %error, "social login password snapshot lookup failed");
+                return ApiError::service_unavailable().into_response();
+            }
+        };
         if let Err(error) = sqlx::query(
             "INSERT INTO identity_2fa_challenges
-             (id, token_hash, user_id, account_id, user_agent, expires_at)
-             VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '5 minutes')",
+             (id, token_hash, user_id, account_id, user_agent, password_hash_snapshot, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW() + INTERVAL '5 minutes')",
         )
         .bind(Uuid::new_v4())
         .bind(hash_token(&challenge_token))
         .bind(user_id)
         .bind(account.id)
         .bind(user_agent)
+        .bind(password_hash_snapshot)
         .execute(&state.pool)
         .await
         {
@@ -3908,8 +3923,9 @@ async fn verify_two_factor_login(
             return ApiError::service_unavailable().into_response();
         }
     };
-    let challenge = sqlx::query_as::<_, (Uuid, Uuid, Option<String>, i32, String)>(
-        "SELECT c.user_id, c.account_id, c.user_agent, c.attempts, u.email
+    let challenge = sqlx::query_as::<_, (Uuid, Uuid, Option<String>, i32, String, Option<String>)>(
+        "SELECT c.user_id, c.account_id, c.user_agent, c.attempts, u.email,
+                c.password_hash_snapshot
          FROM identity_2fa_challenges c
          JOIN users u ON u.id = c.user_id
          WHERE c.token_hash = $1 AND c.consumed_at IS NULL AND c.expires_at > NOW()
@@ -3918,8 +3934,9 @@ async fn verify_two_factor_login(
     .bind(hash_token(challenge_token))
     .fetch_optional(&mut *transaction)
     .await;
-    let (user_id, account_id, user_agent, attempts, user_email) = match challenge {
-        Ok(Some(challenge)) if challenge.3 < 5 => challenge,
+    let (user_id, account_id, user_agent, attempts, user_email, password_hash_snapshot) =
+        match challenge {
+        Ok(Some(challenge)) if challenge.3 < 5 && challenge.5.is_some() => challenge,
         Ok(_) => return ApiError::unauthorized().into_response(),
         Err(error) => {
             tracing::error!(error = %error, "two-factor login challenge lookup failed");
@@ -4100,6 +4117,9 @@ async fn verify_two_factor_login(
             return ApiError::service_unavailable().into_response();
         }
     };
+    if row.password_hash != password_hash_snapshot.expect("validated challenge snapshot") {
+        return ApiError::unauthorized().into_response();
+    }
     issue_session(&state, row, user_agent).await
 }
 
