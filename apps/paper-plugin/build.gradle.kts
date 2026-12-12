@@ -8,8 +8,6 @@ group = "dev.orvex"
 version = "0.1.0"
 
 repositories {
-    // Prefer the Google-hosted Central mirror; keep canonical Central as fallback.
-    maven("https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/")
 }
