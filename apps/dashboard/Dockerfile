@@ -30,5 +30,8 @@ COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-notice-map.tsv /usr/s
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-file-inventory.tsv /usr/share/doc/ORVEX/apk-doc-file-inventory.tsv
 USER 101:101
 EXPOSE 8080
+# The stock image writes its PID under /run, which is not writable by the
+# non-root runtime user. Keep the PID on the writable /tmp tmpfs instead.
+CMD ["nginx", "-g", "daemon off; pid /tmp/nginx.pid;"]
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1
