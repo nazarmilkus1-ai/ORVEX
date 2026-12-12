@@ -3219,19 +3219,18 @@ async fn social_exchange(
     };
     if requires_two_factor {
         let challenge_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-        let password_hash_snapshot = match sqlx::query_scalar::<_, String>(
-            "SELECT password_hash FROM users WHERE id = $1",
-        )
-        .bind(user_id)
-        .fetch_one(&state.pool)
-        .await
-        {
-            Ok(password_hash) => password_hash,
-            Err(error) => {
-                tracing::error!(error = %error, "social login password snapshot lookup failed");
-                return ApiError::service_unavailable().into_response();
-            }
-        };
+        let password_hash_snapshot =
+            match sqlx::query_scalar::<_, String>("SELECT password_hash FROM users WHERE id = $1")
+                .bind(user_id)
+                .fetch_one(&state.pool)
+                .await
+            {
+                Ok(password_hash) => password_hash,
+                Err(error) => {
+                    tracing::error!(error = %error, "social login password snapshot lookup failed");
+                    return ApiError::service_unavailable().into_response();
+                }
+            };
         if let Err(error) = sqlx::query(
             "INSERT INTO identity_2fa_challenges
              (id, token_hash, user_id, account_id, user_agent, password_hash_snapshot, expires_at)
@@ -3936,13 +3935,13 @@ async fn verify_two_factor_login(
     .await;
     let (user_id, account_id, user_agent, attempts, user_email, password_hash_snapshot) =
         match challenge {
-        Ok(Some(challenge)) if challenge.3 < 5 && challenge.5.is_some() => challenge,
-        Ok(_) => return ApiError::unauthorized().into_response(),
-        Err(error) => {
-            tracing::error!(error = %error, "two-factor login challenge lookup failed");
-            return ApiError::service_unavailable().into_response();
-        }
-    };
+            Ok(Some(challenge)) if challenge.3 < 5 && challenge.5.is_some() => challenge,
+            Ok(_) => return ApiError::unauthorized().into_response(),
+            Err(error) => {
+                tracing::error!(error = %error, "two-factor login challenge lookup failed");
+                return ApiError::service_unavailable().into_response();
+            }
+        };
     match login_is_blocked(&state.pool, &user_email).await {
         Ok(true) => return ApiError::unauthorized().into_response(),
         Ok(false) => {}
@@ -4117,10 +4116,8 @@ async fn verify_two_factor_login(
             return ApiError::service_unavailable().into_response();
         }
     };
-    if !two_factor_password_snapshot_matches(
-        password_hash_snapshot.as_deref(),
-        &row.password_hash,
-    ) {
+    if !two_factor_password_snapshot_matches(password_hash_snapshot.as_deref(), &row.password_hash)
+    {
         return ApiError::unauthorized().into_response();
     }
     issue_session(&state, row, user_agent).await
@@ -4183,7 +4180,10 @@ mod tests {
             Some("old-password-hash"),
             "new-password-hash"
         ));
-        assert!(!two_factor_password_snapshot_matches(None, "new-password-hash"));
+        assert!(!two_factor_password_snapshot_matches(
+            None,
+            "new-password-hash"
+        ));
     }
 
     #[tokio::test]
