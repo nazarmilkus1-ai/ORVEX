@@ -4147,7 +4147,10 @@ mod tests {
                 .expect("identity should be revalidated"),
             "stale password verification must not create a session"
         );
-        transaction.rollback().await.expect("transaction should roll back");
+        transaction
+            .rollback()
+            .await
+            .expect("transaction should roll back");
 
         sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
             .bind(user_id)
@@ -4168,7 +4171,10 @@ mod tests {
                 .expect("membership should be revalidated"),
             "inactive membership must not create a session"
         );
-        transaction.rollback().await.expect("transaction should roll back");
+        transaction
+            .rollback()
+            .await
+            .expect("transaction should roll back");
 
         sqlx::query("DELETE FROM accounts WHERE id = $1")
             .bind(account_id)
