@@ -16,3 +16,7 @@ export async function loadOptionalResource<T>(request: Promise<T>): Promise<T | 
     throw error;
   }
 }
+
+export function canAssignMemberRoles(permissions: string[]): boolean {
+  return permissions.includes("users.manage") || permissions.includes("roles.manage");
+}
