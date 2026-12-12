@@ -2942,7 +2942,7 @@ async fn resolve_social_user(
     // Sorting the keys gives every concurrent resolver the same lock acquisition order.
     let verified_email = social_user
         .email_verified
-        .then(|| social_user.email.as_deref())
+        .then_some(social_user.email.as_deref())
         .flatten()
         .map(str::trim)
         .map(str::to_lowercase)
