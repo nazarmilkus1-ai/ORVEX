@@ -449,6 +449,16 @@ async fn register(
         }
     };
 
+    // Serialize regular registration with OAuth signup for the same normalized email.
+    if let Err(error) = sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("social-email:{email}"))
+        .execute(&mut *transaction)
+        .await
+    {
+        tracing::error!(error = %error, "identity registration email lock failed");
+        return ApiError::service_unavailable().into_response();
+    }
+
     let insert_user = sqlx::query(
         "INSERT INTO users (id, email, email_normalized, display_name, password_hash) \
          VALUES ($1, $2, $3, $4, $5)",
@@ -2981,14 +2991,19 @@ async fn resolve_social_user(
     }
     let email = verified_email
         .ok_or_else(|| "provider did not return a valid verified email".to_owned())?;
-    if let Some(user_id) = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM users WHERE email_normalized = $1 AND email_verified_at IS NOT NULL",
-    )
-    .bind(&email)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| "email lookup failed")?
+    if let Some((user_id, email_verified)) =
+        sqlx::query_as::<_, (Uuid, bool)>(
+            "SELECT id, email_verified_at IS NOT NULL
+             FROM users WHERE email_normalized = $1",
+        )
+        .bind(&email)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| "email lookup failed")?
     {
+        if !email_verified {
+            return Err("email already registered but not verified".to_owned());
+        }
         link_social_identity(pool, user_id, None, provider, social_user).await?;
         resolution_lock
             .commit()
