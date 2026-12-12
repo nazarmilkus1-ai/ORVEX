@@ -4799,6 +4799,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn concurrent_social_signup_resolves_to_one_user_and_account() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let social_user = SocialUser {
+            subject: format!("concurrent-social-{}", Uuid::new_v4()),
+            email: Some(format!("concurrent-social-{}@example.com", Uuid::new_v4())),
+            email_verified: true,
+            display_name: "Concurrent OAuth signup".to_owned(),
+        };
+
+        let (first, second) = tokio::join!(
+            resolve_social_user(&pool, "google", &social_user),
+            resolve_social_user(&pool, "google", &social_user),
+        );
+        let first_user_id = first.expect("first OAuth callback should resolve");
+        let second_user_id = second.expect("second OAuth callback should resolve");
+        assert_eq!(first_user_id, second_user_id);
+
+        let account_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM accounts WHERE created_by = $1",
+        )
+        .bind(first_user_id)
+        .fetch_one(&pool)
+        .await
+        .expect("created account count should be readable");
+        assert_eq!(account_count, 1, "parallel callbacks must create one account");
+
+        sqlx::query("DELETE FROM accounts WHERE created_by = $1")
+            .bind(first_user_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be removed");
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(first_user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
+    }
+
+    #[tokio::test]
     async fn absolute_refresh_session_expiry_revokes_family_and_writes_audit_event() {
         let Some(pool) = test_pool().await else {
             return;
