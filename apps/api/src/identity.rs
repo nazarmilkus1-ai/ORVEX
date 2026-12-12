@@ -4796,6 +4796,118 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn oauth_linking_uses_user_before_session_lock_order() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let membership_id = Uuid::new_v4();
+        let session_id = Uuid::new_v4();
+        let subject = format!("lock-order-{}", Uuid::new_v4());
+        let email = format!("lock-order-{user_id}@example.com");
+
+        sqlx::query(
+            "INSERT INTO users
+             (id, email, email_normalized, display_name, password_hash, email_verified_at)
+             VALUES ($1, $2, $2, 'OAuth lock order test', 'unused-test-hash', NOW())",
+        )
+        .bind(user_id)
+        .bind(&email)
+        .execute(&pool)
+        .await
+        .expect("test user should be inserted");
+        sqlx::query("INSERT INTO accounts (id, name, created_by) VALUES ($1, 'OAuth lock order test', $2)")
+            .bind(account_id)
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be inserted");
+        sqlx::query(
+            "INSERT INTO account_memberships (id, account_id, user_id, status)
+             VALUES ($1, $2, $3, 'active')",
+        )
+        .bind(membership_id)
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test membership should be inserted");
+        sqlx::query(
+            "INSERT INTO refresh_sessions
+             (id, user_id, account_id, token_hash, expires_at)
+             VALUES ($1, $2, $3, $4, NOW() + INTERVAL '30 days')",
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .bind(account_id)
+        .bind(hash_token("oauth-lock-order-session"))
+        .execute(&pool)
+        .await
+        .expect("test refresh session should be inserted");
+
+        // Match password-change ordering: hold the user row before revoking sessions.
+        let mut password_change = pool.begin().await.expect("password transaction should start");
+        sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_one(&mut *password_change)
+            .await
+            .expect("password change should lock the user");
+
+        let linking_pool = pool.clone();
+        let linking = tokio::spawn(async move {
+            link_social_identity(
+                &linking_pool,
+                user_id,
+                Some(session_id),
+                "google",
+                &SocialUser {
+                    subject,
+                    email: Some("lock-order-provider@example.com".to_owned()),
+                    email_verified: true,
+                    display_name: "OAuth lock order test".to_owned(),
+                },
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            sqlx::query("UPDATE refresh_sessions SET revoked_at = NOW() WHERE id = $1")
+                .bind(session_id)
+                .execute(&mut *password_change),
+        )
+        .await
+        .expect("session revocation must not deadlock with OAuth linking")
+        .expect("password change should revoke the session");
+        password_change
+            .commit()
+            .await
+            .expect("password transaction should commit");
+
+        let link_result = tokio::time::timeout(std::time::Duration::from_secs(2), linking)
+            .await
+            .expect("OAuth linking should finish after password change")
+            .expect("OAuth linking task should not panic");
+        assert!(
+            link_result.is_err(),
+            "OAuth linking must reject the session revoked by password change"
+        );
+
+        sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("test account should be removed");
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
+    }
+
+    #[tokio::test]
     async fn social_identity_linking_cannot_claim_an_identity_owned_by_another_user() {
         let Some(pool) = test_pool().await else {
             return;
