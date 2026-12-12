@@ -4854,6 +4854,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn social_signup_does_not_claim_an_unverified_registration_email() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let user_id = Uuid::new_v4();
+        let email = format!("unverified-oauth-{}@example.com", Uuid::new_v4());
+        sqlx::query(
+            "INSERT INTO users
+             (id, email, email_normalized, display_name, password_hash)
+             VALUES ($1, $2, $2, 'Unverified registration', 'unused-test-hash')",
+        )
+        .bind(user_id)
+        .bind(&email)
+        .execute(&pool)
+        .await
+        .expect("unverified registration user should be inserted");
+
+        let social_user = SocialUser {
+            subject: format!("unverified-oauth-{}", Uuid::new_v4()),
+            email: Some(email.clone()),
+            email_verified: true,
+            display_name: "OAuth user".to_owned(),
+        };
+        let result = resolve_social_user(&pool, "google", &social_user).await;
+        assert!(
+            result.is_err(),
+            "OAuth signup must not claim an unverified local registration"
+        );
+
+        let linked = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (
+                SELECT 1 FROM external_identities
+                WHERE provider = 'google' AND provider_subject = $1
+             )",
+        )
+        .bind(&social_user.subject)
+        .fetch_one(&pool)
+        .await
+        .expect("external identity lookup should succeed");
+        assert!(!linked, "unverified account must not receive the OAuth identity");
+
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .expect("test user should be removed");
+    }
+
+    #[tokio::test]
     async fn concurrent_social_signup_resolves_to_one_user_and_account() {
         let Some(pool) = test_pool().await else {
             return;
