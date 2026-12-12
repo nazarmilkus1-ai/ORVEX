@@ -6110,20 +6110,16 @@ async fn remove_member(
             return ApiError::service_unavailable().into_response();
         }
     };
-    let membership = sqlx::query_as::<_, (Uuid, bool)>(
-        "SELECT m.id, COALESCE(bool_or(r.is_owner), FALSE) \
-         FROM account_memberships m \
-         LEFT JOIN membership_roles mr ON mr.membership_id = m.id \
-         LEFT JOIN roles r ON r.id = mr.role_id AND r.account_id = m.account_id \
-         WHERE m.account_id = $1 AND m.user_id = $2 \
-         GROUP BY m.id FOR UPDATE OF m",
+    let membership = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM account_memberships
+         WHERE account_id = $1 AND user_id = $2 FOR UPDATE",
     )
     .bind(claims.account_id)
     .bind(user_id)
     .fetch_optional(&mut *transaction)
     .await;
-    let (membership_id, _is_owner) = match membership {
-        Ok(Some(row)) => row,
+    let membership_id = match membership {
+        Ok(Some(id)) => id,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(error) => {
             tracing::error!(error = %error, "member removal lookup failed");
