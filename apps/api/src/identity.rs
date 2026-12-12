@@ -3309,6 +3309,7 @@ async fn record_failed_source_login(
     Ok(())
 }
 
+#[cfg(test)]
 async fn clear_login_failures(pool: &PgPool, email: &str) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM identity_login_attempt_limits WHERE email_hash = $1")
         .bind(hash_token(email))
