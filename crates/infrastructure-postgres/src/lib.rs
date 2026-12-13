@@ -648,7 +648,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn successful_identity_delivery_redacts_outbox_payload() {
+    async fn successful_identity_delivery_redacts_outbox_payload(pool: PgPool) {
         let repository = PostgresServerRepository::new(pool.clone());
         let identity_event_id = Uuid::new_v4();
         let server_event_id = Uuid::new_v4();
