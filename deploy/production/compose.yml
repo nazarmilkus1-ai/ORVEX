@@ -220,7 +220,7 @@ services:
 
 secrets:
   postgres_password:
-    file: ./secrets/postgres_password
+    file: ${ORVEX_SECRETS_DIR:-./secrets}/postgres_password
   api_database_url:
     file: ${ORVEX_SECRETS_DIR:-./secrets}/api_database_url
   jwt_secret:
