@@ -97,19 +97,21 @@ def build_package_notice_map(packages, installed_rows, notice_paths, package_sou
         if path not in notice_paths:
             continue
         direct_by_package.setdefault((package, version, ecosystem), []).append(path)
-        if ecosystem == "deb":
-            source_package = package_sources.get(package, package)
-            notices_by_source.setdefault(source_package, set()).add(path)
+        if ecosystem in ("deb", "apk"):
+            source_package = package_sources.get(package, package if ecosystem == "deb" else "")
+            if source_package:
+                notices_by_source.setdefault((ecosystem, source_package), set()).add(path)
     result = []
     for package in packages:
         name, version = package.get("name", "UNKNOWN"), package.get("versionInfo", "")
         ecosystem = package_type_from_purl(package_purl(package))
-        source_package = package_sources.get(name, name) if ecosystem == "deb" else ""
+        source_package = package_sources.get(name, name if ecosystem == "deb" else "") if ecosystem in ("deb", "apk") else ""
+        source_key = (ecosystem, source_package)
         paths = sorted(set(direct_by_package.get((name, version, ecosystem), [])))
         if paths:
             result.extend((name, version, ecosystem, source_package, path, "DIRECT_PACKAGE_PATH_MATCH") for path in paths)
-        elif ecosystem == "deb" and source_package in notices_by_source:
-            for path in sorted(notices_by_source[source_package]):
+        elif source_package and source_key in notices_by_source:
+            for path in sorted(notices_by_source[source_key]):
                 result.append((name, version, ecosystem, source_package, path, "SHARED_SOURCE_PACKAGE_CANDIDATE"))
         else:
             result.append((name, version, ecosystem, source_package, "", "NO_DIRECT_MATCH"))
@@ -122,6 +124,29 @@ def package_notice_counts(rows):
     shared = {row[0] for row in rows if row[5] == "SHARED_SOURCE_PACKAGE_CANDIDATE"}
     unmatched = {row[0] for row in rows if row[5] == "NO_DIRECT_MATCH"}
     return len(direct), len(shared), len(unmatched)
+
+
+def parse_apk_origins(content):
+    """Return installed Alpine binary package -> source package (origin) names."""
+    result = {}
+    current = {}
+    def flush():
+        package = current.get("P")
+        if package:
+            result[package] = current.get("o") or package
+    for raw in content.splitlines() + [""]:
+        if not raw:
+            flush()
+            current = {}
+            continue
+        if len(raw) < 2 or raw[1] != ":":
+            continue
+        key, value = raw[0], raw[2:]
+        if key == "P":
+            current["P"] = value
+        elif key == "o":
+            current["o"] = value
+    return result
 
 
 def parse_apk_installed(content):
@@ -260,6 +285,8 @@ def main():
     installed_rows = filter_installed_paths(installed_rows, image_paths)
     notice_paths = {path for path, _filename, _size, _digest in notice_rows}
     package_sources = parse_dpkg_status(dpkg_status or "")
+    if apk_database is not None:
+        package_sources.update(parse_apk_origins(apk_database))
     package_notice_rows = build_package_notice_map(
         [p for p in packages if package_purl(p).startswith(("pkg:deb/", "pkg:apk/"))],
         installed_rows,
@@ -328,7 +355,7 @@ def main():
               "- SBOM scanners can miss components or fail to determine license expressions.",
               "- License metadata is not a substitute for checking the actual license and notice text.",
               "- Legal files outside the scanned directories or with non-standard names may not be detected.",
-              "- Debian source-package names are read from dpkg status metadata. Shared-source notice candidates are not legal conclusions and require file-level source mapping.",
+              "- Debian source-package names are read from dpkg status metadata; Alpine source origins are read from the APK installed database. Shared-source notice candidates are not legal conclusions and require file-level source mapping.",
               "- Installed-file mappings are sourced from dpkg .list files or the Alpine installed database. They are package-manager records, not proof of source-file licensing or notice coverage.",
               "- The image build toolchain and intermediate builder-stage packages are excluded because they are not part of this final runtime image.",
               "- The report is a technical inventory, not legal advice or release clearance.", ""]
