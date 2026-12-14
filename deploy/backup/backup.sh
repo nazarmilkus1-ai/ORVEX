@@ -43,8 +43,8 @@ reject_database_url_password ORVEX_DATABASE_URL
 require_private_file PGPASSFILE
 require_private_file RESTIC_PASSWORD_FILE
 
-if [[ -n "${AWS_ACCESS_KEY_ID:-}" || -n "${AWS_SECRET_ACCESS_KEY:-}" || -n "${AWS_SESSION_TOKEN:-}" ]]; then
-  fail "Do not pass static AWS credentials through environment variables. Use AWS_SHARED_CREDENTIALS_FILE or an instance role."
+if [[ -n "${AWS_ACCESS_KEY_ID:-}" || -n "${AWS_SECRET_ACCESS_KEY:-}" || -n "${AWS_SESSION_TOKEN:-}" || -n "${MINIO_ACCESS_KEY:-}" || -n "${MINIO_SECRET_KEY:-}" ]]; then
+  fail "Do not pass static S3 credentials through environment variables. Use AWS_SHARED_CREDENTIALS_FILE or an instance role."
 fi
 if [[ -n "${AWS_SHARED_CREDENTIALS_FILE:-}" ]]; then
   require_private_file AWS_SHARED_CREDENTIALS_FILE
