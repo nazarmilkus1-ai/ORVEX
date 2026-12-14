@@ -1,6 +1,6 @@
 <!--
   ORVEX
-  A control plane for Minecraft Paper servers.
+  A server operations platform for Minecraft Paper.
 -->
 
 <div align="center">
@@ -9,7 +9,9 @@
 
 ### One control plane. Every Paper server.
 
-Manage connected Minecraft servers from one dashboard. ORVEX combines a Rust API, a web interface, PostgreSQL, and a lightweight Paper plugin.
+**A unified operations platform for Minecraft server owners.**
+
+Connect Paper servers to one dashboard. Manage access, inspect live server health, review activity, and deliver approved operations through a secure outbound connection.
 
 <p>
   <a href="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/rust.yml"><img alt="Rust CI" src="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/rust.yml/badge.svg"></a>
@@ -17,131 +19,310 @@ Manage connected Minecraft servers from one dashboard. ORVEX combines a Rust API
   <a href="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/paper-plugin.yml"><img alt="Paper Plugin CI" src="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/paper-plugin.yml/badge.svg"></a>
 </p>
 
-[Overview](#-overview) · [Features](#-what-works-today) · [Architecture](#-architecture) · [Quick start](#-quick-start) · [Security](#-security) · [Roadmap](#-roadmap)
+<p>
+  <img alt="Backend" src="https://img.shields.io/badge/backend-Rust-orange?logo=rust">
+  <img alt="Dashboard" src="https://img.shields.io/badge/dashboard-React%20%2B%20TypeScript-3178C6?logo=typescript">
+  <img alt="Database" src="https://img.shields.io/badge/database-PostgreSQL-4169E1?logo=postgresql">
+  <img alt="Minecraft" src="https://img.shields.io/badge/platform-Paper-2D2D2D">
+  <img alt="License" src="https://img.shields.io/badge/license-proprietary-8B5CF6">
+</p>
+
+[Product overview](#-product-overview) · [Current state](#-project-status) · [Capabilities](#-capabilities) · [Architecture](#-architecture) · [Development](#-local-development) · [Security](#-security) · [Roadmap](#-roadmap)
 
 </div>
 
 > [!WARNING]
-> **Early development. Not production-ready.** Core identity, authorization, server pairing, monitoring, remote commands, and log ingestion are implemented. Deployment hardening, external service configuration, security review, and extended operational testing are still outstanding. Treat this repository as an actively developed project, not as a production hosting panel.
+> **Active development. Not production-ready.**
+>
+> ORVEX has a working development and disposable staging foundation. Several major release changes are still open Draft pull requests. External provider setup, operational recovery tests, independent security review, and commercial license review remain incomplete. Do not use this repository as a production hosting panel yet.
 
 ---
 
-## ✦ Overview
+## ✦ Product overview
 
-Running a Minecraft server often means jumping between a hosting panel, console, monitoring tools, moderation plugins, and team chats.
+Minecraft server owners often need several separate tools for server status, player activity, moderation, team access, logs, and infrastructure operations.
 
-ORVEX is being built to bring server operations into one place:
+ORVEX is being developed to bring those workflows into one product:
 
 - **One dashboard** for multiple Paper servers.
-- **One identity system** for owners and staff.
-- **Granular access control** with custom roles and permissions.
-- **A secure server connection** initiated outbound by the Paper plugin.
-- **A modular foundation** for future moderation, backups, automation, and integrations.
+- **One account** with access to multiple server workspaces.
+- **Team access** with owner-managed roles and granular permissions.
+- **A dedicated Paper agent** that connects to ORVEX over an authenticated outbound channel.
+- **A central API and database** for identity, server state, events, and audit history.
+- **A separate Worker** for background processing and email delivery.
 
-ORVEX is a management platform, not a Minecraft hosting provider. It does not currently replace your hosting panel or in-game permission plugin.
+ORVEX is a server management and operations platform. It is not a Minecraft hosting provider, a VPS provider, or a replacement for the server's permission plugin.
 
-## ✦ What works today
+### Product principles
 
-| Capability | Implementation |
+| Principle | What it means |
 |---|---|
-| Identity | Registration, email verification, password login and recovery, profile preferences |
-| Account security | Argon2id, short-lived access tokens, rotating refresh sessions, login throttling, TOTP 2FA |
-| Authorization | Account memberships, protected Owner role, custom roles, granular permissions |
-| Team management | Invitations, member management, session controls and audit history |
-| API | Rust/Axum runtime, PostgreSQL, SQLx migrations, health and readiness endpoints |
-| Background processing | PostgreSQL transactional outbox/inbox, worker and SMTP publisher |
-| Server pairing | Single-use pairing tokens with a 10-minute expiry and server-specific credentials |
-| Agent Gateway | Authenticated WebSocket, protocol handshake, heartbeat and connection fencing |
-| Live monitoring | Online players, capacity, JVM memory, uptime, TPS and MSPT reporting |
-| Historical metrics | 24-hour and 7-day TPS/MSPT/RAM history |
-| Remote commands | Permission-checked command queue, durable deduplication journal, retries and execution outcomes |
-| Command feedback | Bounded output capture, up to 8 KiB and 100 lines per command |
-| Server logs | Authenticated ingestion, `logs.read` permission, seven-day retention and Dashboard history |
-| Live player directory | Account-scoped current presence, `players.read` permission, connection fencing and Dashboard table |
-| Dashboard | React/TypeScript interface for accounts, roles, sessions, audit events and server management |
-| Localization | Ukrainian, English and Russian |
+| Tenant isolation | Every account and server operation is scoped and authorized by the API. |
+| Least privilege | Team members receive only the permissions assigned to their role. |
+| Outbound connectivity | The Paper plugin initiates its connection. ORVEX does not require an inbound Minecraft-server port for its agent channel. |
+| Durable operations | Important commands and events have persistent state, bounded retries, and explicit outcomes. |
+| Observable behavior | Server telemetry, operational logs, request tracing, and metrics support diagnosis. |
+| Incremental releases | New capabilities are introduced behind tested, reviewable changes. |
 
-### Current limits
+## ✦ Project status
 
-- The initial integration targets **Paper 1.21.4** and **Java 21**.
-- Log capture attaches an INFO-and-higher Log4j2 appender to Paper's root logger. It does not read raw log files or grant host filesystem access.
-- Log filtering is best-effort. Third-party plugins can write sensitive data to their own log messages.
-- Command output is limited to 8 KiB / 100 lines. Terminal command history is retained for seven days, up to 500 records per server.
-- Server logs are retained for seven days, up to 10,000 records per server.
-- Backups, file management, plugin installation, world management, economy, player moderation, and scheduled automation are planned, not implemented.
-- SMTP delivery and social sign-in require external provider configuration.
-- CI results are evidence from automated checks. They are not a substitute for production deployment or a security review.
+<details>
+<summary><strong>Current release and development status</strong></summary>
 
-## ✦ How a server connects
+ORVEX is in active pre-release development. The repository has no production release declared in this README.
 
-```mermaid
-flowchart LR
-    Owner[Server owner] --> Dashboard[ORVEX Dashboard]
-    Dashboard --> API[ORVEX API]
-    API <--> DB[(PostgreSQL)]
-    API <--> Gateway[Agent WebSocket Gateway]
-    Gateway <-->|Outbound TLS WebSocket| Plugin[ORVEX Paper Plugin]
-    Plugin <--> Paper[Paper Server]
-```
+| Area | Current status | Notes |
+|---|---|---|
+| Rust API foundation | Implemented | Axum runtime, PostgreSQL pool, migrations, health/readiness and tracing. |
+| Identity and sessions | Implemented | Registration, login, password recovery, session rotation and account membership. |
+| Authorization | Implemented | Account-scoped membership, roles and permission checks. |
+| Dashboard | Implemented | React/TypeScript application for account and server workflows. |
+| Paper connection | Implemented | Pairing, server credentials and authenticated WebSocket protocol. |
+| Server telemetry | Implemented | Heartbeat, status, players, TPS/MSPT and memory metrics. |
+| Logs and command delivery | Implemented | Ingestion, permission checks, durable command journal and result history. |
+| Player directory | Implemented | Current online/offline presence and account-scoped records. |
+| Player moderation | In review | PR #6 adds audited kick, ban and unban workflows. Not merged into main. |
+| Reproducible dependencies | In review | PR #7 adds lock verification, SBOMs and dependency/license evidence. |
+| PostgreSQL backup/restore | In review | PR #8 adds encrypted Restic backup and non-destructive restore. |
+| Production deployment hardening | In review | PR #9 adds production Compose, secrets, TLS and monitoring configuration. |
+| External OAuth and SMTP | Configuration pending | Real provider credentials and end-to-end delivery tests are still required. |
+| Production operations | Not verified | No production infrastructure or recovery drill has been approved. |
+| Independent security review | Pending | Automated tests and focused reviews are not a certification. |
 
-1. The owner creates a server in the Dashboard.
-2. ORVEX issues a single-use pairing token that expires after 10 minutes.
-3. The owner configures the Paper plugin with the API URL and pairing token.
-4. The plugin exchanges the token for a server-specific credential.
-5. The plugin opens an outbound WebSocket connection to the Agent Gateway.
-6. The API authenticates the connection and accepts heartbeat, status, player snapshots, log, and supported command messages.
+### Open release pull requests
 
-The plugin does not require an inbound port on the Minecraft server for ORVEX connectivity. Use HTTPS/WSS in deployed environments. Plain HTTP is intended for localhost development.
+The current release work is intentionally split into a dependent sequence:
+
+| PR | Scope | Base | State |
+|---|---|---|---|
+| [#6](https://github.com/nazarmilkus1-ai/ORVEX/pull/6) | Audited player moderation | `main` | Draft · Open |
+| [#7](https://github.com/nazarmilkus1-ai/ORVEX/pull/7) | Reproducible dependency state and SBOM | `main` | Draft · Open |
+| [#8](https://github.com/nazarmilkus1-ai/ORVEX/pull/8) | Encrypted PostgreSQL backup and restore | PR #7 branch | Draft · Open |
+| [#9](https://github.com/nazarmilkus1-ai/ORVEX/pull/9) | Production deployment and secrets hardening | PR #8 branch | Draft · Open |
+
+**Required release order:** PR #6 → PR #7 → PR #8 → PR #9.
+
+PR #8 and PR #9 are stacked on their preceding branches. Their base branches must be updated only after the previous PR is merged and reviewed. Do not merge this chain out of order.
+
+### Verification snapshot
+
+The latest completed full staging verification on PR #9 exercised a disposable environment with:
+
+- PostgreSQL migrations and API readiness.
+- Identity and authorization.
+- Paper 1.21.4 startup and plugin pairing.
+- Authenticated WebSocket handshake and heartbeat.
+- Server status and TPS/MSPT history.
+- Log ingestion and permission-checked log history.
+- Command queue, execution and result handling.
+- Single-use pairing and credential revocation.
+
+This proves the tested CI scenario on its recorded commit. It does not prove production readiness.
+
+The latest README branch update is being validated by CI. Check the workflow badges above and the [Actions page](https://github.com/nazarmilkus1-ai/ORVEX/actions) for current results.
+
+## ✦ Capabilities
+
+The sections below distinguish functionality already present in the main development line from work that remains in review.
+
+### Identity and account security
+
+- Account registration and login.
+- Email verification and password recovery flows.
+- Argon2id password hashing.
+- Short-lived access tokens and rotating refresh sessions.
+- TOTP two-factor authentication and recovery codes.
+- OAuth integration code for Google, Discord and Telegram.
+- Session management, revocation and security audit events.
+- Rate limits for sensitive authentication operations.
+
+External OAuth and SMTP flows require real provider configuration and end-to-end verification.
+
+### Teams and permissions
+
+- One ORVEX identity can belong to multiple accounts.
+- Account membership separates access between workspaces.
+- Owner role and custom roles.
+- Permission checks enforced by the API.
+- Team invitations and membership management.
+- Audit history for supported administrative operations.
+
+### Paper server connection
+
+- Single-use pairing token with a 10-minute lifetime.
+- Server-specific credentials after pairing.
+- Authenticated WebSocket connection.
+- Heartbeat and connection lifecycle management.
+- Connection fencing to prevent an older connection from overwriting a newer one.
+- No inbound port requirement for the ORVEX agent connection.
+
+### Server monitoring
+
+- Server online/offline state.
+- Player count and capacity.
+- Online player directory.
+- JVM memory information.
+- TPS and MSPT telemetry.
+- Historical telemetry for supported metrics.
+- Live server log ingestion and Dashboard history.
+
+Log collection uses the Paper logging pipeline. Filtering is best-effort and cannot guarantee that every third-party plugin message is free of sensitive information.
+
+### Remote command operations
+
+- Permission-checked command queue.
+- Durable command IDs and local Paper journal.
+- Duplicate-delivery protection for recorded IDs.
+- Explicit execution results.
+- Bounded command output: up to 8 KiB and 100 lines.
+- Bounded history: up to 500 completed records and seven days.
+
+The plugin is not a remote operating-system shell. ORVEX does not provide unrestricted host command execution or arbitrary host-file access through the Paper agent.
+
+### Player moderation — PR #6, in review
+
+The open moderation change adds:
+
+- Kick online players.
+- Ban and unban players by Minecraft UUID.
+- Required reasons for kick and ban.
+- Permission checks for moderation and moderation history.
+- Request and result audit events.
+- Durable action journal and replay protection.
+- Protection against overwriting bans created by other systems.
+
+A live kick still needs an end-to-end test with a connected Minecraft client. This feature is not part of the merged main line while PR #6 remains open.
+
+### Backup and restore — PR #8, in review
+
+The open backup change adds:
+
+- Encrypted Restic repositories.
+- PostgreSQL logical backup.
+- Daily, weekly and monthly retention.
+- Archive verification and repository checks.
+- Non-destructive restore into an empty target database.
+- A systemd service and timer template.
+
+Production use still requires off-site storage, secure Restic password recovery, encrypted temporary storage, and a restore drill on the target infrastructure.
+
+### Deployment and observability — PR #9, in review
+
+The open deployment change adds:
+
+- Production Docker Compose topology.
+- Caddy-managed HTTPS and certificate renewal.
+- File-backed Docker secrets.
+- Private PostgreSQL and backend network.
+- API and Worker health and metrics endpoints.
+- Optional Prometheus, Alertmanager and Grafana.
+- Operational dashboard and alert rules.
+- Preflight checks for image digests and secret files.
+
+Real OAuth, SMTP and Alertmanager credentials are not included. The full monitoring runtime and external alert delivery still need verification.
 
 ## ✦ Architecture
 
-ORVEX uses a **modular monolith** with Clean Architecture / Ports and Adapters. PostgreSQL is the source of truth. Authorization is enforced by the API, not just by hiding Dashboard controls.
+ORVEX uses a modular backend organized around domain, application, and infrastructure boundaries. PostgreSQL is the persistent source of truth. The API enforces authorization for protected operations.
 
-| Layer | Stack |
-|---|---|
-| Backend | Rust, Axum, Tokio, Tower |
-| Data | PostgreSQL 17, SQLx |
-| Background jobs | Rust worker, transactional outbox/inbox |
-| Dashboard | React, TypeScript, Vite |
-| Minecraft integration | Java 21, Paper API, Gradle |
-| Agent transport | Authenticated WebSocket over TLS |
-| Automation | GitHub Actions |
+```mermaid
+flowchart TB
+    Owner[Server owner or staff] --> Web[React Dashboard]
+    Web -->|HTTPS REST| API[Rust API]
+    API <--> DB[(PostgreSQL)]
+    API <--> Queue[Outbox and Inbox]
+    Queue <--> Worker[Rust Worker]
+    Worker --> SMTP[SMTP provider]
+    API <-->|Authenticated WebSocket| Gateway[Agent Gateway]
+    Gateway <-->|Outbound TLS connection| Agent[Paper plugin]
+    Agent <--> Server[Paper server]
+```
 
-### Repository layout
+### Technology stack
+
+| Component | Technology | Responsibility |
+|---|---|---|
+| API | Rust, Axum, Tokio, Tower | HTTP API, identity, authorization and server operations. |
+| Domain | Rust | Domain models, invariants and business rules. |
+| Application | Rust | Use cases and application ports. |
+| Persistence | PostgreSQL 17, SQLx | Accounts, sessions, servers, events, metrics and audit data. |
+| Worker | Rust | Outbox processing and background delivery. |
+| Dashboard | React, TypeScript, Vite | Browser interface for owners and staff. |
+| Paper plugin | Java 21, Paper API, Gradle | Server-side agent and supported game operations. |
+| Agent transport | WebSocket over TLS | Authenticated server-to-platform communication. |
+| CI | GitHub Actions | Tests, builds, dependency verification and staging checks. |
+| Deployment | Docker Compose | Development, staging and planned production topology. |
+
+### Repository structure
 
 ```text
 ORVEX/
 ├── apps/
-│   ├── api/                     # HTTP API, identity and server endpoints
-│   ├── worker/                  # Outbox processing and email delivery
-│   ├── dashboard/               # React + TypeScript web application
-│   └── paper-plugin/            # Paper server integration
+│   ├── api/                       # Rust HTTP API and Agent Gateway
+│   ├── worker/                    # Background jobs and email delivery
+│   ├── dashboard/                 # React + TypeScript application
+│   └── paper-plugin/              # Paper server integration
 ├── crates/
-│   ├── domain/                  # Domain models and rules
-│   ├── application/              # Use cases and ports
-│   └── infrastructure-postgres/ # SQLx adapters and migrations
+│   ├── domain/                    # Domain models and rules
+│   ├── application/               # Use cases and ports
+│   └── infrastructure-postgres/   # SQLx adapters and migrations
 ├── deploy/
-│   └── staging/                 # Staging Compose setup and smoke tests
-└── .github/
-    └── workflows/               # CI pipelines
+│   ├── staging/                   # Disposable staging environment
+│   ├── production/                # Production deployment templates
+│   └── backup/                    # Backup and restore tooling
+├── docs/
+│   ├── security/                  # Security and migration notes
+│   └── legal/                     # License and dependency evidence
+├── .github/
+│   └── workflows/                 # CI pipelines
+└── README.md
 ```
 
-## ✦ Quick start
+Some deployment and backup directories are introduced by open stacked pull requests. Their presence in those branches does not mean they are deployed or production-approved.
 
-The repository is under active development. The following commands are for local development, not a production installation.
+## ✦ Connection lifecycle
+
+1. An owner creates a server entry in the Dashboard.
+2. ORVEX creates a short-lived, single-use pairing token.
+3. The operator configures the Paper plugin with the API address and pairing token.
+4. The plugin exchanges the token for a server-specific credential.
+5. The plugin opens an outbound authenticated WebSocket connection.
+6. The API validates the connection and assigns its active connection identity.
+7. The plugin sends heartbeat and supported telemetry.
+8. Authorized operations travel through the Agent Gateway and return an explicit result.
+
+Use HTTPS and WSS outside localhost development. Keep pairing tokens and server credentials private. Revoke a server credential if the server or its configuration is compromised.
+
+## ✦ Local development
+
+These steps are intended for contributors and local testing. They are not a production installation guide.
 
 ### Requirements
 
-- Rust stable, including `rustfmt` and `clippy`
-- PostgreSQL 17
-- Node.js 22
-- Java 21
-- Gradle 8.10.2
-- Paper 1.21.4 for plugin integration testing
+| Tool | Version / requirement |
+|---|---|
+| Rust | Stable toolchain, `rustfmt`, `clippy` |
+| PostgreSQL | 17 |
+| Node.js | 22 |
+| Java | 21 |
+| Gradle | 8.10.2 |
+| Minecraft server | Paper 1.21.4 for current integration tests |
+| Docker | Docker Engine and Compose plugin for staging |
 
-### 1. Backend API
+### 1. Clone the repository
 
-Configure the environment from [apps/api/.env.example](apps/api/.env.example). Set a PostgreSQL URL, a strong JWT signing secret, a separate TOTP encryption key, and the allowed browser origins. Keep real secrets out of Git.
+```bash
+git clone https://github.com/nazarmilkus1-ai/ORVEX.git
+cd ORVEX
+```
+
+### 2. Start PostgreSQL
+
+Create a development database and configure the API environment using [apps/api/.env.example](apps/api/.env.example). Set a local database URL, strong development-only signing secrets, TOTP encryption key, and allowed Dashboard origins.
+
+Never reuse development secrets in staging or production.
+
+### 3. Run the API
 
 From the repository root:
 
@@ -149,21 +330,21 @@ From the repository root:
 cargo run -p orvex-api
 ```
 
-The API validates configuration, connects to PostgreSQL, applies embedded migrations, and starts the HTTP listener.
+The API validates its configuration, connects to PostgreSQL, applies embedded migrations, and starts its HTTP listener.
 
-See [API documentation](apps/api/README.md) for configuration and endpoint details.
+See [API documentation](apps/api/README.md) for environment variables and endpoint details.
 
-### 2. Dashboard
+### 4. Run the Dashboard
 
 ```bash
 cd apps/dashboard
-npm install
+npm ci
 npm run dev
 ```
 
-If the API runs on a separate origin, configure `VITE_ORVEX_API_BASE_URL` and allow the exact Dashboard origin through `ORVEX_CORS_ALLOWED_ORIGINS`.
+Configure `VITE_ORVEX_API_BASE_URL` when the API is not served from the same origin. Add the exact Dashboard origin to `ORVEX_CORS_ALLOWED_ORIGINS`.
 
-Build and check:
+Useful checks:
 
 ```bash
 npm run typecheck
@@ -173,95 +354,147 @@ npm test
 
 See [Dashboard documentation](apps/dashboard/README.md).
 
-### 3. Background worker
+### 5. Run the Worker
 
-Configure [apps/worker/.env.example](apps/worker/.env.example) with the database and SMTP relay settings, then run:
+Configure [apps/worker/.env.example](apps/worker/.env.example) with the database and SMTP settings.
 
 ```bash
 cargo run -p orvex-worker
 ```
 
-The worker processes email events from the PostgreSQL outbox. A real SMTP provider is required for delivery.
+A real SMTP relay is required for actual email delivery. Use a test mailbox and disposable credentials during development.
 
-### 4. Paper plugin
-
-Build the plugin:
+### 6. Build the Paper plugin
 
 ```bash
 gradle -p apps/paper-plugin clean build
 ```
 
-Follow [Paper plugin setup](apps/paper-plugin/README.md) to configure pairing and connect a test server.
+Follow [Paper plugin setup](apps/paper-plugin/README.md) to configure a test server and pairing flow.
 
-## ✦ Staging
+### 7. Run staging checks
 
-A Docker Compose environment is provided in [deploy/staging](deploy/staging/).
+The disposable Compose environment and functional smoke scripts are maintained in [deploy/staging](deploy/staging/).
 
-It includes PostgreSQL, the API, Dashboard, and an optional email worker. The staging workflow builds the containers and runs functional checks, including a disposable Paper server integration when the required CI artifacts are available.
-
-Start with [the staging guide](deploy/staging/README.md). Use disposable credentials and test data only.
+Start with the [staging guide](deploy/staging/README.md). Use disposable credentials and test data only. Do not connect production servers to an unreviewed development instance.
 
 ## ✦ Security
 
-Security is a design requirement, but ORVEX has not completed an independent security review.
+Security controls are implemented throughout the API and agent protocol, but ORVEX has not completed an independent security assessment.
 
-Implemented safeguards include:
+### Implemented controls
 
 - Argon2id password hashing.
-- Short-lived access JWTs and rotating refresh sessions in HttpOnly cookies.
+- Short-lived access tokens and rotating refresh sessions.
 - Hashed one-time tokens and server credentials at rest.
-- TOTP-based two-factor authentication and recovery codes.
-- Email- and source-based login throttling.
+- TOTP two-factor authentication and recovery codes.
+- Authentication rate limits and session revocation.
 - Account- and server-scoped authorization.
-- Separate credentials for each connected server.
-- Single-use pairing tokens with a 10-minute expiry.
-- Authenticated WebSocket connections, message-size limits and connection fencing.
-- Audit events for supported security and administrative operations.
-- No credentials in WebSocket URLs.
+- Permission checks enforced by the API.
+- Single-use pairing tokens.
+- Authenticated WebSocket connections and connection fencing.
+- Bounded message and command output handling.
+- Audit events for supported administrative actions.
+- File-backed secret support in the proposed production deployment configuration.
 
-Before exposing an instance to real users, operators must configure TLS, secret storage, database backups, network restrictions, SMTP, OAuth provider credentials, monitoring, and deployment hardening.
+### Operational security still required
 
-The Paper plugin is intentionally not a remote host shell. ORVEX does not provide arbitrary operating-system command execution or unrestricted host-file access through the plugin.
+Before any real production deployment:
 
-For security issues, avoid publishing exploitable details in a public issue. Contact the repository owner privately through GitHub.
+- Configure HTTPS and WSS with a valid domain and certificate renewal.
+- Store secrets outside the repository and restrict file permissions.
+- Restrict database, metrics, and administration network access.
+- Configure off-site encrypted backups and test restoration.
+- Configure SMTP and OAuth providers using real credentials.
+- Configure and test alert delivery.
+- Review log retention and best-effort sensitive-data filtering.
+- Protect release tags and artifact publication permissions.
+- Complete independent security and infrastructure reviews.
+- Confirm recovery access to encryption keys and backup credentials.
+
+### Reporting a vulnerability
+
+Do not publish credentials, tokens, private server data, or exploitable vulnerability details in a public issue. Use GitHub's private vulnerability reporting if enabled for the repository, or contact the repository owner privately.
 
 ## ✦ Roadmap
 
-The next milestones focus on making the existing server-management flow dependable before expanding the product surface:
+Priorities are ordered around product reliability before expanding the feature surface.
 
-- [ ] Complete and stabilize end-to-end staging verification.
-- [ ] Improve operational visibility, diagnostics, and recovery tooling.
-- [ ] Add player moderation workflows with explicit permissions and audit events.
-- [ ] Design and implement backup workflows.
-- [ ] Expand the module system and integrations.
-- [ ] Complete deployment hardening and a security review.
+### Release readiness
 
-Roadmap priorities may change as implementation and testing progress.
+- [ ] Complete the PR #6 → #7 → #8 → #9 release sequence.
+- [ ] Verify a live-player kick with a connected Minecraft client.
+- [ ] Finish Debian and Alpine runtime package license mapping.
+- [ ] Configure real OAuth and SMTP providers and test their callbacks/delivery.
+- [ ] Test Alertmanager delivery to a real HTTPS receiver.
+- [ ] Run the full monitoring stack in staging.
+- [ ] Configure off-site backup storage and perform a target-infrastructure restore drill.
+- [ ] Verify encrypted temporary storage for backup operations.
+- [ ] Complete independent security and production operations reviews.
+- [ ] Protect release tags and validate image provenance before publishing.
 
-## ✦ Contributing
+### Product expansion
 
-Feedback, bug reports, and focused pull requests are welcome.
+- [ ] Expand server administration workflows.
+- [ ] Add more operational modules with explicit permissions and audit history.
+- [ ] Improve diagnostics, event history and recovery visibility.
+- [ ] Design a future C.M.C. capability that connects an AI assistant to a server. Its protocol, permissions and user experience are not designed yet.
+- [ ] Evaluate additional server platforms only after the Paper workflow is stable.
 
-Before submitting a change:
-
-- Check existing issues and project status.
-- Keep pull requests focused and include tests for behavior changes.
-- Preserve account and server tenant isolation.
-- Enforce permissions in the API and plugin protocol, not only in the UI.
-- Never commit credentials, tokens, passwords, private server data, or production configuration.
-- Run the relevant checks before opening a pull request.
+Roadmap entries are intentions, not promises or claims that implementation has started.
 
 ## ✦ Documentation
 
-- [API](apps/api/README.md)
-- [Dashboard](apps/dashboard/README.md)
-- [Paper plugin](apps/paper-plugin/README.md)
-- [Staging deployment](deploy/staging/README.md)
+| Document | Description |
+|---|---|
+| [API README](apps/api/README.md) | API setup and configuration. |
+| [Dashboard README](apps/dashboard/README.md) | Frontend setup and development. |
+| [Paper plugin README](apps/paper-plugin/README.md) | Plugin build and connection setup. |
+| [Staging guide](deploy/staging/README.md) | Disposable staging environment. |
+| [Migration release order](docs/security/MIGRATION_RELEASE_ORDER.md) | Required database migration sequence. |
+| [Dependency license audit](docs/legal/DEPENDENCY_LICENSE_AUDIT.md) | Application dependency license evidence. |
+| [Container license triage](docs/legal/CONTAINER_IMAGE_LICENSE_TRIAGE.md) | Runtime image package review and unresolved items. |
 
-## License
+## ✦ Contributing
+
+Focused feedback, bug reports, and pull requests are welcome.
+
+Before submitting a change:
+
+1. Check the existing issues and open pull requests.
+2. Keep the change focused and explain its purpose.
+3. Add tests for behavior changes.
+4. Preserve account and server tenant isolation.
+5. Enforce permissions in the API and protocol, not only in the UI.
+6. Never commit credentials, private keys, tokens, passwords, or production configuration.
+7. Run the relevant formatting, lint, test and build checks.
+8. Document operational limitations and migration ordering when applicable.
+
+For changes that affect database migrations, preserve the release order documented in [MIGRATION_RELEASE_ORDER.md](docs/security/MIGRATION_RELEASE_ORDER.md).
+
+## License and usage
 
 ORVEX is distributed under the **ORVEX Proprietary License**. All rights are reserved by the Copyright Holder, except for the limited permission to run unmodified object-code components described in [LICENSE](LICENSE).
 
-Viewing this public repository does not grant permission to copy, modify, redistribute, or create derivative works from the source code. Third-party components remain subject to their respective licenses.
+This repository is public and source-visible. Public visibility does not grant permission to copy, modify, redistribute, sublicense, or commercially exploit ORVEX source code. GitHub's platform terms still apply to viewing and forking public repositories. Third-party components remain subject to their own licenses.
 
-The Copyright Holder and licensing contact are identified in [LICENSE](LICENSE). The repository is public and source-visible. GitHub's Terms of Service still permit users to view and fork public repositories through GitHub functionality. The proprietary license does not grant broader rights to use, modify, redistribute, or commercially exploit ORVEX.
+Read [LICENSE](LICENSE) before using or distributing any ORVEX component.
+
+Third-party dependency information is maintained in:
+
+- [Third-party notices](docs/legal/THIRD_PARTY_NOTICES.md)
+- [Dependency license inventory](docs/legal/DEPENDENCY_LICENSE_INVENTORY.md)
+- [Dependency license audit](docs/legal/DEPENDENCY_LICENSE_AUDIT.md)
+- [Container image license triage](docs/legal/CONTAINER_IMAGE_LICENSE_TRIAGE.md)
+
+Container operating-system packages require separate review. Their presence in an SBOM or notice archive is not, by itself, commercial distribution clearance.
+
+---
+
+<div align="center">
+
+**ORVEX** · Built for server owners who want one place to operate their Paper network.
+
+<sub>Active development · Paper-first · Proprietary license</sub>
+
+</div>
