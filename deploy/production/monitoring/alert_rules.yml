@@ -22,6 +22,13 @@ groups:
           severity: warning
         annotations:
           summary: ORVEX API is returning sustained server errors
+      - alert: OrvexApiHighRequestLatency
+        expr: histogram_quantile(0.95, sum(rate(orvex_http_request_duration_seconds_bucket[5m])) by (le)) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: ORVEX API p95 request latency is above one second
       - alert: OrvexWorkerBatchErrors
         expr: increase(orvex_worker_batch_errors_total[10m]) > 0
         for: 1m
