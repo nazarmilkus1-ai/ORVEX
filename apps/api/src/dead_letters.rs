@@ -68,11 +68,7 @@ fn service(
     actor_id: Uuid,
     account_id: AccountId,
     permissions: &[String],
-) -> DeadLetterService<
-    PostgresServerRepository,
-    ClaimAuthorization,
-    PostgresInboxRepository,
-> {
+) -> DeadLetterService<PostgresServerRepository, ClaimAuthorization, PostgresInboxRepository> {
     DeadLetterService::new(
         PostgresServerRepository::new(pool.clone()),
         ClaimAuthorization {
@@ -129,12 +125,13 @@ async fn list_dead_letters(
         return ApiError::invalid_input().into_response();
     }
 
-    let cursor = query.before_at.zip(query.before_id).map(
-        |(dead_lettered_at, event_id)| DeadLetterCursor {
+    let cursor = query
+        .before_at
+        .zip(query.before_id)
+        .map(|(dead_lettered_at, event_id)| DeadLetterCursor {
             dead_lettered_at,
             event_id,
-        },
-    );
+        });
     let account_id = AccountId::from_uuid(claims.account_id);
     let workflow = service(&state.pool, actor_id, account_id, &claims.permissions);
 
@@ -223,8 +220,9 @@ fn map_dead_letter_error(error: DeadLetterError) -> Response {
         DeadLetterError::ServerNotFound => ApiError::not_found().into_response(),
         DeadLetterError::Forbidden => ApiError::forbidden().into_response(),
         DeadLetterError::InvalidInput => ApiError::invalid_input().into_response(),
-        DeadLetterError::AuthorizationUnavailable
-        | DeadLetterError::RepositoryUnavailable => ApiError::service_unavailable().into_response(),
+        DeadLetterError::AuthorizationUnavailable | DeadLetterError::RepositoryUnavailable => {
+            ApiError::service_unavailable().into_response()
+        }
     }
 }
 
@@ -249,19 +247,34 @@ mod tests {
         );
         assert!(
             !auth
-                .is_allowed(actor, account, ServerId::new(), DeadLetterPermission::Replay)
+                .is_allowed(
+                    actor,
+                    account,
+                    ServerId::new(),
+                    DeadLetterPermission::Replay
+                )
                 .await
                 .expect("authorization lookup should succeed")
         );
         assert!(
             !auth
-                .is_allowed(Uuid::new_v4(), account, ServerId::new(), DeadLetterPermission::View)
+                .is_allowed(
+                    Uuid::new_v4(),
+                    account,
+                    ServerId::new(),
+                    DeadLetterPermission::View
+                )
                 .await
                 .expect("authorization lookup should succeed")
         );
         assert!(
             !auth
-                .is_allowed(actor, AccountId::new(), ServerId::new(), DeadLetterPermission::View)
+                .is_allowed(
+                    actor,
+                    AccountId::new(),
+                    ServerId::new(),
+                    DeadLetterPermission::View
+                )
                 .await
                 .expect("authorization lookup should succeed")
         );
