@@ -179,3 +179,42 @@ Dashboard:
 4. Re-run the audit after any image or package update.
 
 **Release status:** API, Worker and Dashboard images remain uncleared for proprietary commercial distribution. The fresh artifacts improve the evidence inventory but do not resolve the remaining file-level mapping or legal compatibility review. This is a technical audit, not legal advice or release approval.
+
+
+## Container audit refresh on README commit. 14.12.2026
+
+The Container Build for PR #7 commit `53362eb155fd3df862d5453077f57405f8db2759115723b690b0f589fafbcf50` completed successfully. Downloaded and inspected the three audit ZIP artifacts from run `49290905986`:
+
+- API artifact `16753457326`, SHA-256 `8a675a7885e4f6db400e58f7523754b5a7b1d7d5e014e41f0dff29d63381f8a6`.
+- Worker artifact `16753053707`, SHA-256 `6f9b10412f04dbeefe4c72b970a49443929d534a4091b1252069d17652ef29f7`.
+- Dashboard artifact `16751727967`, SHA-256 `faf419b006fc031acd09e015d3afbcc93a2e1563ce0b8b3f9f0f187f6ba3d70f`.
+
+### Refreshed scanner counts
+
+| Image | Runtime packages | Declared NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---:|---:|---:|---:|---:|
+| API | 106 | 19 | 79 | 21 | 103 | 105 |
+| Worker | 91 | 14 | 68 | 15 | 89 | 90 |
+| Dashboard | 68 | 0 | 9 | 6 | 41 | 5 |
+
+The counts match the previous artifact set. This is a fresh artifact-level confirmation, not a new license conclusion.
+
+### Direct notice filename correlation rechecked
+
+- API: 104/106 Debian package names have a directly named copyright notice. The two exceptions remain `libgcc-s1` and `libstdc++6`.
+- Worker: 89/91 Debian package names have a directly named copyright notice. The same two GCC runtime exceptions remain.
+- Dashboard: five Nginx packages have corresponding COPYRIGHT files. The remaining 63 Alpine packages still need exact package/source metadata and file-level notice mapping.
+
+The inventory CSV and SPDX SBOM were inspected in each artifact. The audit output does not yet include a complete installed-file-to-source-package/license-stanza mapping. No package was reclassified and no original SPDX expression was changed.
+
+### CI status for the README commit
+
+All five workflows succeeded on exact commit `53362eb155fd3df862d5453077f57405f8db2759115723b690b0f589fafbcf50`:
+
+- Rust CI `49290905966`: success.
+- Container Build `49290905986`: success.
+- Generate and verify dependency locks `49290906015`: success.
+- Paper Plugin CI `49290906061`: success.
+- Dashboard CI `49290906165`: success.
+
+Container Build produced the three refreshed audit artifacts above. The image license review remains open. Counts and notices are evidence only, not legal compatibility conclusions or distribution clearance.
