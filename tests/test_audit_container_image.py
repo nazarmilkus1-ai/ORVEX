@@ -122,11 +122,11 @@ class PackageNoticeMapTests(unittest.TestCase):
             [("libcurl", "8.12.1-r1", "apk", "usr/lib/libcurl.so.4", "apk-installed-db")],
             {bundle},
             {"libcurl": "curl"},
-            {"curl": {bundle}},
+            {"curl": {(bundle, "LICENSE_TEXT")}},
         )
         self.assertEqual(rows, [(
             "libcurl", "8.12.1-r1", "apk", "curl", bundle,
-            "SHARED_SOURCE_PACKAGE_CANDIDATE"
+            "SHARED_SOURCE_PACKAGE_CANDIDATE", "LICENSE_TEXT"
         )])
 
     def test_reports_direct_notice_path_match_and_unmatched_package(self):
@@ -150,8 +150,8 @@ class PackageNoticeMapTests(unittest.TestCase):
             packages, installed, {"usr/share/doc/demo/copyright"}
         )
         self.assertEqual(rows, [
-            ("demo", "1.0", "deb", "demo", "usr/share/doc/demo/copyright", "DIRECT_PACKAGE_PATH_MATCH"),
-            ("other", "2.0", "deb", "other", "", "NO_DIRECT_MATCH"),
+            ("demo", "1.0", "deb", "demo", "usr/share/doc/demo/copyright", "DIRECT_PACKAGE_PATH_MATCH", "COPYRIGHT_NOTICE"),
+            ("other", "2.0", "deb", "other", "", "NO_DIRECT_MATCH", "NONE"),
         ])
 
 
