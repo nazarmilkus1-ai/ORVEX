@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 
-bundle_file="\${1:?bundle output path is required}"
-manifest_file="\${2:?manifest output path is required}"
-bundle_image_path="\${3:-usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt}"
+bundle_file="${1:?bundle output path is required}"
+manifest_file="${2:?manifest output path is required}"
+bundle_image_path="${3:-usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt}"
 database="/lib/apk/db/installed"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
