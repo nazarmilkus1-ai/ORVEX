@@ -42,7 +42,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: ORVEX worker is repeatedly retrying outbox delivery\n      - alert: OrvexWorkerNoRecentBatchCompletion
+          summary: ORVEX worker is repeatedly retrying outbox delivery
+      - alert: OrvexWorkerNoRecentBatchCompletion
         expr: time() - orvex_worker_last_batch_timestamp_seconds > 3600
         for: 2m
         labels:
