@@ -447,14 +447,14 @@ def main():
               f"- Installed package-file mappings recorded: {len(installed_rows)} (see package-files.csv).",
               "- package-notice-map.csv reports exact notice-path matches from each package manager file list. NO_DIRECT_MATCH means only that no exact package-owned notice path was found; shared source-package notices require manual mapping.",
               "- package-source-map.csv records each APK binary package's source origin and exact aports Git commit from the installed APK database, where available.",
-              "- apk-doc-notice-map.tsv records exact-version Alpine -doc package files harvested in a separate build stage and mapped to runtime packages by APK source origin.",
+              "- apk-doc-notice-map.tsv records legal-named files harvested from exact-version Alpine -doc packages in a separate build stage and mapped to runtime packages by APK source origin.",
               "", "## Scope limits", "",
               "- SBOM scanners can miss components or fail to determine license expressions.",
               "- License metadata is not a substitute for checking the actual license and notice text.",
               "- Legal files outside the scanned directories or with non-standard names may not be detected.",
               "- Debian source-package names are read from dpkg status metadata; Alpine source origins and aports Git commit IDs are read from the APK installed database. A commit ID pins the source-recipe repository snapshot, not the license of each installed binary or notice coverage; shared-source notice candidates still require file-level source mapping.",
               "- Installed-file mappings are sourced from dpkg .list files or the Alpine installed database. They are package-manager records, not proof of source-file licensing or notice coverage.",
-              "- Alpine documentation notices are sourced from exact-version -doc subpackages selected by the docs meta package. Only legal-named files are bundled; unrelated manuals and documentation stay outside the runtime image.",
+              "- Alpine documentation notices are sourced from exact-version -doc subpackages selected for runtime source origins. The docs meta package supplies the baseline, and matching source-version packages are added separately. Only legal-named files are bundled; unrelated manuals and documentation stay outside the runtime image.",
               "- The image build toolchain and intermediate builder-stage packages are excluded because they are not part of this final runtime image.",
               "- The report is a technical inventory, not legal advice or release clearance.", ""]
     (args.output_dir / "CONTAINER_IMAGE_LICENSE_AUDIT.md").write_text("\n".join(lines), encoding="utf-8")
