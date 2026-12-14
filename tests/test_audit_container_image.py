@@ -157,6 +157,70 @@ o:openssl
         })
 
 
+class ApkPackageMetadataTests(unittest.TestCase):
+    def test_maps_source_origin_and_exact_aports_commit(self):
+        commit = "a" * 40
+        database = f"""P:libssl3
+V:3.3.3-r0
+o:openssl
+c:{commit}
+
+P:libcrypto3
+V:3.3.3-r0
+o:openssl
+c:{commit.upper()}
+"""
+        self.assertEqual(AUDIT.parse_apk_package_metadata(database), {
+            "libssl3": ("openssl", commit),
+            "libcrypto3": ("openssl", commit),
+        })
+
+    def test_rejects_missing_or_malformed_commit_without_losing_origin(self):
+        database = """P:busybox-binsh
+V:1.37.0-r12
+o:busybox
+c:not-a-git-commit
+
+P:tzdata
+V:2025b-r0
+"""
+        self.assertEqual(AUDIT.parse_apk_package_metadata(database), {
+            "busybox-binsh": ("busybox", ""),
+            "tzdata": ("tzdata", ""),
+        })
+        self.assertEqual(AUDIT.parse_apk_origins(database), {
+            "busybox-binsh": "busybox",
+            "tzdata": "tzdata",
+        })
+
+
+class PackageSourceMapTests(unittest.TestCase):
+    def test_builds_exact_apk_source_commit_rows_only_for_apk_packages(self):
+        commit = "b" * 40
+        packages = [
+            {"name": "libssl3", "versionInfo": "3.3.3-r0",
+             "externalRefs": [{"referenceLocator": "pkg:apk/alpine/libssl3@3.3.3-r0"}]},
+            {"name": "demo", "versionInfo": "1.0",
+             "externalRefs": [{"referenceLocator": "pkg:deb/debian/demo@1.0"}]},
+        ]
+        rows = AUDIT.build_package_source_rows(
+            packages, {"libssl3": "openssl"}, {"libssl3": commit}
+        )
+        self.assertEqual(rows, [(
+            "libssl3", "3.3.3-r0", "openssl", commit,
+            f"https://github.com/alpinelinux/aports/commit/{commit}"
+        )])
+
+    def test_keeps_rows_when_apk_commit_is_unavailable(self):
+        packages = [{
+            "name": "tzdata", "versionInfo": "2025b-r0",
+            "externalRefs": [{"referenceLocator": "pkg:apk/alpine/tzdata@2025b-r0"}]
+        }]
+        self.assertEqual(AUDIT.build_package_source_rows(packages, {}, {}), [
+            ("tzdata", "2025b-r0", "tzdata", "", "")
+        ])
+
+
 class ApkInstalledDatabaseTests(unittest.TestCase):
     def test_maps_files_to_current_directory_and_package_version(self):
         database = """P:nginx

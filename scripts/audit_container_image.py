@@ -126,14 +126,21 @@ def package_notice_counts(rows):
     return len(direct), len(shared), len(unmatched)
 
 
-def parse_apk_origins(content):
-    """Return installed Alpine binary package -> source package (origin) names."""
+def parse_apk_package_metadata(content):
+    """Return Alpine binary package -> (source origin, exact aports commit)."""
     result = {}
     current = {}
+
     def flush():
         package = current.get("P")
-        if package:
-            result[package] = current.get("o") or package
+        if not package:
+            return
+        origin = current.get("o") or package
+        commit = current.get("c", "").lower()
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            commit = ""
+        result[package] = (origin, commit)
+
     for raw in content.splitlines() + [""]:
         if not raw:
             flush()
@@ -146,7 +153,33 @@ def parse_apk_origins(content):
             current["P"] = value
         elif key == "o":
             current["o"] = value
+        elif key == "c":
+            current["c"] = value
     return result
+
+
+def parse_apk_origins(content):
+    """Return installed Alpine binary package -> source package (origin) names."""
+    return {
+        package: metadata[0]
+        for package, metadata in parse_apk_package_metadata(content).items()
+    }
+
+
+def build_package_source_rows(packages, package_sources, package_source_commits):
+    """Build exact APK binary-to-source recipe revision evidence rows."""
+    rows = []
+    for package in packages:
+        purl = package_purl(package)
+        if not purl.startswith("pkg:apk/"):
+            continue
+        name = package.get("name", "UNKNOWN")
+        version = package.get("versionInfo", "")
+        source_package = package_sources.get(name, name)
+        commit = package_source_commits.get(name, "")
+        commit_url = f"https://github.com/alpinelinux/aports/commit/{commit}" if commit else ""
+        rows.append((name, version, source_package, commit, commit_url))
+    return sorted(rows, key=lambda row: (row[2], row[0], row[1]))
 
 
 def parse_apk_installed(content):
@@ -285,8 +318,16 @@ def main():
     installed_rows = filter_installed_paths(installed_rows, image_paths)
     notice_paths = {path for path, _filename, _size, _digest in notice_rows}
     package_sources = parse_dpkg_status(dpkg_status or "")
+    package_source_commits = {}
     if apk_database is not None:
-        package_sources.update(parse_apk_origins(apk_database))
+        apk_metadata = parse_apk_package_metadata(apk_database)
+        package_sources.update({name: metadata[0] for name, metadata in apk_metadata.items()})
+        package_source_commits.update({
+            name: metadata[1] for name, metadata in apk_metadata.items() if metadata[1]
+        })
+    package_source_rows = build_package_source_rows(
+        packages, package_sources, package_source_commits
+    )
     package_notice_rows = build_package_notice_map(
         [p for p in packages if package_purl(p).startswith(("pkg:deb/", "pkg:apk/"))],
         installed_rows,
@@ -297,6 +338,10 @@ def main():
         writer = csv.writer(handle)
         writer.writerow(["package", "version", "ecosystem", "source_package", "notice_path", "mapping_status"])
         writer.writerows(package_notice_rows)
+    with (args.output_dir / "package-source-map.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["package", "version", "source_package", "source_commit", "source_commit_url"])
+        writer.writerows(package_source_rows)
     with (args.output_dir / "package-files.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["package", "version", "ecosystem", "installed_path", "evidence_source"])
@@ -306,6 +351,8 @@ def main():
         writer.writeheader()
         writer.writerows(rows)
     direct_notice_packages, shared_source_notice_packages, unmatched_notice_packages = package_notice_counts(package_notice_rows)
+    pinned_source_packages = sum(bool(row[3]) for row in package_source_rows)
+    unique_source_commits = {row[3] for row in package_source_rows if row[3]}
     lines = [
         f"# Container image license audit: {args.image}", "",
         f"- Image reference: {args.image}", f"- Runtime distribution: {distro}",
@@ -321,7 +368,9 @@ def main():
         f"- Runtime legal-text files extracted: {len(notice_rows)}",
         f"- Packages with direct installed-path notice matches: {direct_notice_packages}",
         f"- Packages with shared-source notice candidates: {shared_source_notice_packages}",
-        f"- Packages without direct or shared-source notice matches: {unmatched_notice_packages}", "",
+        f"- Packages without direct or shared-source notice matches: {unmatched_notice_packages}",
+        f"- APK source packages with exact recipe commits: {pinned_source_packages} (see package-source-map.csv)",
+        f"- Distinct APK source recipe commits: {len(unique_source_commits)}", "",
         "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, and /usr/local/share/licenses. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
         "", "## Packages by ecosystem", "", "| Ecosystem | Package records |", "|---|---:|"
     ]
@@ -351,11 +400,12 @@ def main():
               "The accompanying package-inventory.csv contains detected package name, version, ecosystem, license expression, and package URL.",
               f"- Installed package-file mappings recorded: {len(installed_rows)} (see package-files.csv).",
               "- package-notice-map.csv reports exact notice-path matches from each package manager file list. NO_DIRECT_MATCH means only that no exact package-owned notice path was found; shared source-package notices require manual mapping.",
+              "- package-source-map.csv records each APK binary package's source origin and exact aports Git commit from the installed APK database, where available.",
               "", "## Scope limits", "",
               "- SBOM scanners can miss components or fail to determine license expressions.",
               "- License metadata is not a substitute for checking the actual license and notice text.",
               "- Legal files outside the scanned directories or with non-standard names may not be detected.",
-              "- Debian source-package names are read from dpkg status metadata; Alpine source origins are read from the APK installed database. Shared-source notice candidates are not legal conclusions and require file-level source mapping.",
+              "- Debian source-package names are read from dpkg status metadata; Alpine source origins and aports Git commit IDs are read from the APK installed database. A commit ID pins the source-recipe repository snapshot, not the license of each installed binary or notice coverage; shared-source notice candidates still require file-level source mapping.",
               "- Installed-file mappings are sourced from dpkg .list files or the Alpine installed database. They are package-manager records, not proof of source-file licensing or notice coverage.",
               "- The image build toolchain and intermediate builder-stage packages are excluded because they are not part of this final runtime image.",
               "- The report is a technical inventory, not legal advice or release clearance.", ""]
