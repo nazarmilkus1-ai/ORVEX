@@ -45,7 +45,7 @@ o:old-version
             fake_apk.write_text(
                 """#!/bin/sh
 set -eu
-if [ "$1" = "-q" ] && [ "$2" = "search" ]; then
+if [ "$1" = "search" ] && [ "$2" = "--exact" ]; then
     requested=""
     for arg in "$@"; do requested="$arg"; done
     case "$requested" in

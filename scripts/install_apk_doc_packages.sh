@@ -3,7 +3,7 @@ set -eu
 
 database="/lib/apk/db/installed"
 if [ "$#" -gt 0 ]; then database="$1"; fi
-apk_bin="$(printenv APK_BIN 2>/dev/null || printf apk)"
+apk_bin="${APK_BIN:-apk}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
@@ -40,7 +40,7 @@ while IFS="$tab" read -r source_package source_version; do
     [ -n "$source_package" ] || continue
     doc_package="$source_package-doc"
     expected="$doc_package-$source_version"
-    available="$("$apk_bin" -q search --exact --all "$doc_package" 2>/dev/null || true)"
+    available="$("$apk_bin" search --exact --all "$doc_package" 2>/dev/null || true)"
     if printf '%s\n' "$available" | grep -Fqx "$expected"; then
         printf '%s=%s\n' "$doc_package" "$source_version" >> "$work/doc-package-constraints.txt"
     fi

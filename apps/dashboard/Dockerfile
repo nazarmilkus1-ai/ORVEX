@@ -1,7 +1,7 @@
 FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10 AS alpine-legal
 COPY scripts/install_apk_doc_packages.sh /usr/local/bin/install_apk_doc_packages
 COPY scripts/collect_apk_doc_notices.sh /usr/local/bin/collect_apk_doc_notices
-RUN apk add --no-cache docs \
+RUN apk add docs \
     && chmod +x /usr/local/bin/install_apk_doc_packages /usr/local/bin/collect_apk_doc_notices \
     && /usr/local/bin/install_apk_doc_packages \
     && mkdir -p /tmp/orvex-alpine-notices \
