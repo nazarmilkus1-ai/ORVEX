@@ -16,6 +16,7 @@ if [ ! -r "$database" ]; then
 fi
 
 mkdir -p "$(dirname "$bundle_file")" "$(dirname "$manifest_file")" "$(dirname "$inventory_file")"
+: > "$work/notice-files.tsv"
 awk '
 function emit_package(    i, path, base, lower_base, origin) {
     if (package_name !~ /-doc$/) return
@@ -60,7 +61,6 @@ function emit_package(    i, path, base, lower_base, origin) {
     }
 }
 END { emit_package() }
-: > "$work/notice-files.tsv"
 ' notice_output="$work/notice-files.tsv" "$database" | sort -u > "$work/doc-files.tsv"
 sort -u "$work/notice-files.tsv" -o "$work/notice-files.tsv"
 
