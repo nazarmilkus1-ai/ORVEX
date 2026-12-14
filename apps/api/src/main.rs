@@ -149,7 +149,10 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     Ok(())
 }
 
-fn build_protected_dead_letter_routes(pool: sqlx::PgPool, auth_state: AuthState) -> Router {
+fn build_protected_dead_letter_routes(
+    pool: sqlx::PgPool,
+    auth_state: AuthState,
+) -> Router<AppState> {
     let dead_letter_state = dead_letters::DeadLetterState::new(pool);
     dead_letters::protected_routes()
         .route_layer(middleware::from_fn_with_state(auth_state, authenticate))
