@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: ORVEX
+    orgId: 1
+    folder: ORVEX
+    type: file
+    disableDeletion: true
+    editable: false
+    options:
+      path: /var/lib/grafana/dashboards
