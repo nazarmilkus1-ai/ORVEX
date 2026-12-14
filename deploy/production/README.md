@@ -5,6 +5,7 @@ This is a single-host production topology template. It does not deploy anything 
 ## Network layout
 
 - Caddy is the only service publishing host ports. It terminates HTTPS and obtains/renews certificates through ACME.
+- Dashboard Nginx emits a Content-Security-Policy: scripts and API connections are same-origin only; styles allow the current Google Fonts stylesheet and inline style attributes used by the responsive metrics UI; fonts are limited to Google Fonts and local assets.
 - Dashboard is reachable by Caddy on the edge network and reaches API through the private backend network.
 - API, PostgreSQL and the optional worker have no published host ports.
 - PostgreSQL is attached only to an internal Docker network. There is no public database listener.
