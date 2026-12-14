@@ -4,7 +4,9 @@ set -eu
 bundle_file="${1:?bundle output path is required}"
 manifest_file="${2:?manifest output path is required}"
 bundle_image_path="${3:-usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt}"
-database="/lib/apk/db/installed"
+inventory_file="${4:-$(dirname "$manifest_file")/apk-doc-file-inventory.tsv}"
+database="${APK_INSTALLED_DB:-/lib/apk/db/installed}"
+root="${APK_DOC_ROOT:-/}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
@@ -13,7 +15,7 @@ if [ ! -r "$database" ]; then
     exit 1
 fi
 
-mkdir -p "$(dirname "$bundle_file")" "$(dirname "$manifest_file")"
+mkdir -p "$(dirname "$bundle_file")" "$(dirname "$manifest_file")" "$(dirname "$inventory_file")"
 awk '
 function emit_package(    i, path, base, lower_base, origin) {
     if (package_name !~ /-doc$/) return
@@ -27,10 +29,13 @@ function emit_package(    i, path, base, lower_base, origin) {
         base = path
         sub(/^.*\//, "", base)
         lower_base = tolower(base)
+        if (path ~ /^usr\/share\/(doc|licenses)\//) {
+            printf "%s\t%s\t%s\t%s\n", origin, package_name, version, path
+        }
         if (path ~ /^usr\/share\/licenses\// ||
             (path ~ /^usr\/share\/doc\// &&
-             lower_base ~ /^(license|licence|copying|notice|copyright|patents|unlicense)([._ -].*)?$/)) {
-            printf "%s\t%s\t%s\t%s\n", origin, package_name, version, path
+             lower_base ~ /(^|[._ -])(licenses?|licences?|copy|copying|copyrights?|notices?|patents?|unlicense|legal)([._ -]|$)/)) {
+            printf "%s\t%s\t%s\t%s\n", origin, package_name, version, path > notice_output
         }
     }
 }
@@ -55,7 +60,8 @@ function emit_package(    i, path, base, lower_base, origin) {
     }
 }
 END { emit_package() }
-' "$database" | sort -u > "$work/notice-files.tsv"
+' notice_output="$work/notice-files.tsv" "$database" | sort -u > "$work/doc-files.tsv"
+sort -u "$work/notice-files.tsv" -o "$work/notice-files.tsv"
 
 : > "$bundle_file"
 printf '%s\n' "# Alpine Linux runtime package notices" \
@@ -63,11 +69,43 @@ printf '%s\n' "# Alpine Linux runtime package notices" \
     "Each section preserves its source package, binary doc package, original path and SHA-256." \
     >> "$bundle_file"
 printf 'source_package\tdoc_package\tdoc_version\tsource_path\tbundled_path\tsha256\n' > "$manifest_file"
+printf 'source_package\tdoc_package\tdoc_version\tdoc_path\tfile_class\tsize_bytes\tsha256\n' > "$inventory_file"
+
+root_prefix="${root%/}"
+[ -n "$root_prefix" ] || root_prefix="/"
+tab="$(printf '\t')"
+while IFS="$tab" read -r source_package doc_package doc_version doc_path; do
+    if [ "$root_prefix" = "/" ]; then file="/$doc_path"; else file="$root_prefix/$doc_path"; fi
+    [ -f "$file" ] || continue
+    base="${doc_path##*/}"
+    lower_base="$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')"
+    digest=""
+    size="$(wc -c < "$file" | tr -d '[:space:]')"
+    case "$doc_path" in
+        usr/share/licenses/*)
+            file_class="LICENSE_DIRECTORY_FILE"
+            digest="$(sha256sum "$file" | awk '{print $1}')"
+            ;;
+        *)
+            case "$lower_base" in
+                *license*|*licence*|copy|copying*|*copyright*|*notice*|*patent*|*unlicense*|*legal*)
+                    file_class="LEGAL_NAME_CANDIDATE"
+                    digest="$(sha256sum "$file" | awk '{print $1}')"
+                    ;;
+                *)
+                    file_class="OTHER_DOC_FILE"
+                    ;;
+            esac
+            ;;
+    esac
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "$source_package" "$doc_package" "$doc_version" "$doc_path" "$file_class" "$size" "$digest" \
+        >> "$inventory_file"
+done < "$work/doc-files.tsv"
 
 count=0
-tab="$(printf '\t')"
 while IFS="$tab" read -r source_package doc_package doc_version source_path; do
-    file="/$source_path"
+    if [ "$root_prefix" = "/" ]; then file="/$source_path"; else file="$root_prefix/$source_path"; fi
     [ -f "$file" ] || continue
     digest="$(sha256sum "$file" | awk '{print $1}')"
     printf '\n\n============================================================\n' >> "$bundle_file"
@@ -86,4 +124,6 @@ if [ "$count" -eq 0 ]; then
     exit 1
 fi
 
+inventory_count="$(awk 'END { print NR > 0 ? NR - 1 : 0 }' "$inventory_file")"
 echo "Collected $count Alpine documentation-package legal files."
+echo "Indexed $inventory_count files across exact-version Alpine -doc packages."

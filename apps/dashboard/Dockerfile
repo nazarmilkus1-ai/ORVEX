@@ -8,7 +8,8 @@ RUN apk add docs \
     && /usr/local/bin/collect_apk_doc_notices \
         /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt \
         /tmp/orvex-alpine-notices/apk-doc-notice-map.tsv \
-        usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt
+        usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt \
+        /tmp/orvex-alpine-notices/apk-doc-file-inventory.tsv
 
 FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS builder
 WORKDIR /app
@@ -24,6 +25,7 @@ COPY docs/legal/THIRD_PARTY_NOTICES.md /usr/share/nginx/html/THIRD_PARTY_NOTICES
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/nginx/html/ALPINE-THIRD-PARTY-NOTICES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-notice-map.tsv /usr/share/doc/ORVEX/apk-doc-notice-map.tsv
+COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-file-inventory.tsv /usr/share/doc/ORVEX/apk-doc-file-inventory.tsv
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1
