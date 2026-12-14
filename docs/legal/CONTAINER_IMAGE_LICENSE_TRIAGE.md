@@ -218,3 +218,59 @@ All five workflows succeeded on exact commit `53362eb155fd3df862d5453077f57405f8
 - Dashboard CI `49290906165`: success.
 
 Container Build produced the three refreshed audit artifacts above. The image license review remains open. Counts and notices are evidence only, not legal compatibility conclusions or distribution clearance.
+
+
+## Installed-file and notice-path inventory refresh. 14.12.2026
+
+Verified Container Build run `49309562342` on PR #7 head `0e8638ff571cbd90d218bf6f5e2b69da22557df970b44ed5f0baf2528a19a7de`. All five workflows succeeded on this exact head: Rust CI, Container Build, dependency-lock verification, Paper Plugin CI, and Dashboard CI. Container Build jobs also succeeded for parser unit tests, staging Compose validation, all three image builds, and the full staging stack smoke test.
+
+Downloaded and inspected the three final-runtime audit bundles:
+
+- API artifact `16763341638`, SHA-256 `6ca8da7fc23abdd501281508ff2369dfaf1238de408cd28c7df352157baeb791`.
+- Worker artifact `16763770305`, SHA-256 `57ddb83a40ecab35f635661de5835261fa0ed191a5babd62c5eee0c0d2b8e58c`.
+- Dashboard artifact `16763531084`, SHA-256 `d65504f7b38f39f2d060f21a88f5bc0435b03c0b5be532862f4541cb611feffe`.
+
+### Installed-file inventory coverage
+
+The refreshed `package-files.csv` now maps installed paths for every SBOM package in all three runtime images:
+
+| Image | Runtime packages | Packages represented in file inventory | Installed file paths |
+|---|---:|---:|---:|
+| API | 106 | 106 | 3,204 |
+| Worker | 91 | 91 | 3,153 |
+| Dashboard | 68 | 68 | 1,362 |
+
+Debian multiarch package names are normalized before matching the dpkg file lists to SBOM package records. Installed paths are filtered against files and links present in the exported runtime filesystem, so directory-only entries and paths absent from the final image are excluded.
+
+### Exact package-owned notice path correlation
+
+The new `package-notice-map.csv` compares each package manager file list with legal-text paths extracted from the same final image:
+
+| Image | Direct package-to-notice path match | No direct match |
+|---|---:|---:|
+| API | 104 / 106 | 2 |
+| Worker | 89 / 91 | 2 |
+| Dashboard | 5 / 68 | 63 |
+
+- API and Worker: the only packages without a direct package-owned notice path are `libgcc-s1` and `libstdc++6`. Both are GCC runtime packages. Their source-package relationship and applicable GCC copyright/license stanzas still need explicit verification against dpkg source metadata and installed binary contents.
+- Dashboard: all five Nginx packages have an exact installed-path match to their package-specific `usr/share/licenses/<package>/COPYRIGHT` file. The other 63 packages have no exact package-owned notice path. This is not proof that 63 packages lack required notices: shared source packages, Alpine package metadata, and bundled component notices remain to be correlated. In particular, `tzdata` has no direct path match in this artifact.
+- A direct path match establishes package ownership of a notice file according to package-manager metadata. It does not establish that every installed binary or bundled file is covered by the notice.
+
+### Refreshed scanner counts
+
+| Image | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---:|---:|---:|---:|---:|
+| API | 106 | 19 | 79 | 21 | 103 | 105 |
+| Worker | 91 | 14 | 68 | 15 | 89 | 90 |
+| Dashboard | 68 | 0 | 9 | 6 | 41 | 5 |
+
+These are scanner findings, not counts of incompatible packages. Original SPDX expressions remain unchanged.
+
+### Next review steps
+
+1. Read Debian dpkg status source-package metadata and correlate `libgcc-s1` and `libstdc++6` with the exact GCC source package and the installed GCC runtime file set.
+2. For Alpine, correlate each package with its exact source package/version and the corresponding source copyright/license files. Prioritize `tzdata`, `aom-libs`, `libmd`, `xz-libs`, and packages with custom SPDX terms.
+3. Keep candidate shared-source mappings separate from direct package-owned notice matches. Do not automatically convert either into SPDX conclusions.
+4. Keep all images uncleared for proprietary commercial distribution until file-level scope and required notice obligations receive review.
+
+The refreshed audit is technical evidence, not legal advice or release approval. PR #7 remains Draft/open/unmerged. No merge, production deployment, or main-branch change was performed by this audit refresh.
