@@ -107,14 +107,8 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         }
     });
 
-    let publisher = SmtpEmailPublisher::new(
-        &relay,
-        port,
-        &username,
-        &password,
-        &from,
-        &public_base_url,
-    )?;
+    let publisher =
+        SmtpEmailPublisher::new(&relay, port, &username, &password, &from, &public_base_url)?;
     let worker = OutboxWorker::new(repository, publisher, worker_id.clone(), 10, 30)?
         .with_event_types(vec![
             "identity.email_verification_requested".to_owned(),
@@ -261,9 +255,7 @@ async fn handle_metrics_connection(
 async fn healthcheck() -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut stream = TcpStream::connect("127.0.0.1:9090").await?;
     stream
-        .write_all(
-            b"GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-        )
+        .write_all(b"GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
         .await?;
     let mut response = Vec::new();
     stream.read_to_end(&mut response).await?;
@@ -281,9 +273,7 @@ fn unix_timestamp() -> u64 {
 
 fn required(name: &str) -> Result<String, Box<dyn Error + Send + Sync>> {
     let file_name = format!("{name}_FILE");
-    let direct = env::var(name)
-        .ok()
-        .filter(|value| !value.trim().is_empty());
+    let direct = env::var(name).ok().filter(|value| !value.trim().is_empty());
     let file = env::var(&file_name)
         .ok()
         .filter(|value| !value.trim().is_empty());
