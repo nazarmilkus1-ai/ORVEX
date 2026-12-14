@@ -43,10 +43,10 @@ services:
     networks: [orvex-backend]
 
   api:
-    build:
-      context: ../..
-      dockerfile: apps/api/Dockerfile
-    image: orvex-api:${ORVEX_RELEASE:?Set ORVEX_RELEASE}
+    image: ${ORVEX_API_IMAGE:?Set ORVEX_API_IMAGE to a digest-pinned release image}
+    labels:
+      org.opencontainers.image.version: ${ORVEX_RELEASE:?Set ORVEX_RELEASE}
+      org.opencontainers.image.source: https://github.com/nazarmilkus1-ai/ORVEX
     restart: unless-stopped
     environment:
       ORVEX_BIND: 0.0.0.0
@@ -89,10 +89,10 @@ services:
     networks: [orvex-backend, orvex-egress]
 
   dashboard:
-    build:
-      context: ../..
-      dockerfile: apps/dashboard/Dockerfile
-    image: orvex-dashboard:${ORVEX_RELEASE:?Set ORVEX_RELEASE}
+    image: ${ORVEX_DASHBOARD_IMAGE:?Set ORVEX_DASHBOARD_IMAGE to a digest-pinned release image}
+    labels:
+      org.opencontainers.image.version: ${ORVEX_RELEASE:?Set ORVEX_RELEASE}
+      org.opencontainers.image.source: https://github.com/nazarmilkus1-ai/ORVEX
     restart: unless-stopped
     depends_on:
       api:
@@ -113,10 +113,10 @@ services:
 
   worker:
     profiles: ["email"]
-    build:
-      context: ../..
-      dockerfile: apps/worker/Dockerfile
-    image: orvex-worker:${ORVEX_RELEASE:?Set ORVEX_RELEASE}
+    image: ${ORVEX_WORKER_IMAGE:?Set ORVEX_WORKER_IMAGE to a digest-pinned release image}
+    labels:
+      org.opencontainers.image.version: ${ORVEX_RELEASE:?Set ORVEX_RELEASE}
+      org.opencontainers.image.source: https://github.com/nazarmilkus1-ai/ORVEX
     restart: unless-stopped
     environment:
       ORVEX_DATABASE_URL_FILE: /run/secrets/api_database_url
