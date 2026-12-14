@@ -35,23 +35,24 @@ Provision these files using a host secret manager or a controlled offline proced
 
 The PostgreSQL password and API database URL must contain the same password. URL-encode reserved characters in the URL. Use independent random values for database, JWT and TOTP secrets. The Compose file-backed secrets are bind-mounted, so Docker Compose does not remap their UID/GID/mode. Set the directory to root:10001 mode 0710. Set postgres_password to root:root mode 0400 because the PostgreSQL entrypoint reads it as root. Set api_database_url, jwt_secret, totp_encryption_key, smtp_password, all three OAuth client-secret files, grafana_admin_password and alertmanager_webhook_url to root:10001 mode 0440 so the ORVEX UID/GID 10001 process can read them. Use a dedicated host group with GID 10001 and no unrelated human members. Add the deployment account to this group so it can traverse the secrets directory and read the application secret files. The PostgreSQL password remains root-only. The preflight checks these exact ownership and permission values. It also requires `.env` to be owned by root:root with mode 0600. Keep an encrypted offline recovery copy of the TOTP key and database credentials. Rotate credentials through a planned maintenance procedure, not by replacing files without coordinating dependent services.
 
-The Compose secrets in this template are file-backed Docker secrets. A host secret manager should materialize the files before Compose starts. This is not a remote secret-manager integration and Docker standalone file-backed secrets are not encrypted at rest by Docker. Protect the host disk and secret directory.
+The API, Worker and Dashboard images are published by the tag-triggered release workflow to GHCR. Production Compose consumes only immutable digest references. If the GHCR packages are private, authenticate the host with a least-privilege token that has `read:packages`; never put the token in `.env`. The release artifact records image digests and source commit labels. The Compose secrets in this template are file-backed Docker secrets. A host secret manager should materialize the files before Compose starts. This is not a remote secret-manager integration and Docker standalone file-backed secrets are not encrypted at rest by Docker. Protect the host disk and secret directory.
 
 OAuth client-secret files are mounted read-only into the API. Keep a disabled provider's secret file empty and leave its client ID and redirect URI empty. To enable a provider, populate its client-secret file and set its client ID and exact HTTPS callback URL in .env. Configure all three values together. The API rejects partial provider configuration at startup. Callback URLs must match the provider console and use the exact path /api/v1/auth/oauth/<provider>/callback.
 
 ## Configure
 
 1. Copy .env.example to .env, keep `ORVEX_SECRETS_DIR` aligned with the directory holding every Compose secret, and set the real domain and ACME contact. Protect `.env` as root:root mode 0600 (`sudo chown root:root .env && sudo chmod 0600 .env`). The preflight rejects weaker permissions.
-2. Replace Caddy, PostgreSQL, Prometheus, Alertmanager and Grafana image placeholders with verified immutable image references in name:tag@sha256:<64 hex> form. Do not deploy placeholder values.
+2. Create a version tag (`v0.1.0`, for example) for the reviewed release commit. The `Release container images` workflow builds API, Worker and Dashboard, publishes them to GHCR, and uploads an `orvex-release-image-lock-*` artifact with digest-pinned references. Download that artifact and copy its three `ORVEX_*_IMAGE` values into `.env`. Set `ORVEX_RELEASE` to the same version without the leading `v`. Replace Caddy, PostgreSQL, Prometheus, Alertmanager and Grafana placeholders with verified immutable `name:tag@sha256:<64 hex>` references. Do not deploy placeholders.
 3. Create the secret files listed above. Generate secrets with a cryptographically secure random generator. Create empty `secrets/grafana_admin_password` and `secrets/alertmanager_webhook_url` files when monitoring is disabled. When enabling monitoring, set a unique Grafana password and put the HTTPS webhook URL on one line in `secrets/alertmanager_webhook_url`. The receiver must accept the standard Alertmanager webhook JSON payload. Keep the URL secret.
 4. Confirm DNS A/AAAA records point to this host and inbound TCP 80/443 are allowed.
 5. Confirm the backend subnet does not overlap with existing networks.
 6. Set the secret directory to root:10001 mode 0710, postgres_password to root:root mode 0400, and the remaining secret files to root:10001 mode 0440.
 7. Run sudo bash preflight.sh. It validates image digests, file permissions and the Compose model without starting services.
 
-Build and start:
+Pull and start:
 
-    docker compose --env-file .env -f compose.yml build
+    docker login ghcr.io -u YOUR_GITHUB_USERNAME
+    docker compose --env-file .env -f compose.yml pull
     docker compose --env-file .env -f compose.yml up -d
     docker compose --env-file .env -f compose.yml ps
     docker compose --env-file .env -f compose.yml logs -f caddy api dashboard postgres
