@@ -124,6 +124,229 @@ for secret in postgres_password api_database_url jwt_secret totp_encryption_key 
         [[ -s "$path" ]] || fail "grafana_admin_password must not be empty when enabling monitoring"
       fi
       ;;
+    alertmanager_webhook_url)
+      if [[ "$ENABLE_MONITORING" == true ]]; then
+        [[ -s "$path" ]] || fail "alertmanager_webhook_url must not be empty when enabling monitoring"
+        grep -Eq '^https://[^[:space:]]+
+      # Empty files keep disabled OAuth providers optional; API config validates enabled triplets.
+      ;;
+    *)
+      [[ -s "$path" ]] || fail "$secret must not be empty"
+      ;;
+  esac
+done
+
+if [[ "$ENABLE_EMAIL" == true ]]; then
+  grep -Eq '^ORVEX_SMTP_RELAY=[A-Za-z0-9.-]+$' "$ENV_FILE" || fail "set ORVEX_SMTP_RELAY to the SMTP relay hostname"
+  smtp_port="$(sed -n 's/^ORVEX_SMTP_PORT=//p' "$ENV_FILE")"
+  [[ "$smtp_port" =~ ^[0-9]+$ ]] && (( smtp_port >= 1 && smtp_port <= 65535 )) || fail "ORVEX_SMTP_PORT must be between 1 and 65535"
+  grep -Eq '^ORVEX_SMTP_USERNAME=.+$' "$ENV_FILE" || fail "set ORVEX_SMTP_USERNAME"
+  grep -Eq '^ORVEX_EMAIL_FROM=.*[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+.*$' "$ENV_FILE" || fail "set a valid ORVEX_EMAIL_FROM address"
+  if grep -Eq '^(ORVEX_SMTP_RELAY=smtp\.example\.com|ORVEX_SMTP_USERNAME=replace-me|ORVEX_EMAIL_FROM=.*@example\.com)' "$ENV_FILE"; then
+    fail "replace the SMTP example values before enabling email"
+  fi
+fi
+
+if [[ "$ENABLE_MONITORING" == true ]]; then
+  grep -Eq '^GRAFANA_ADMIN_USER=[A-Za-z0-9._-]{3,64}$' "$ENV_FILE" || fail "set a valid GRAFANA_ADMIN_USER"
+fi
+
+grep -Eq '^ORVEX_RELEASE=[A-Za-z0-9._-]+$' "$ENV_FILE" || fail "set ORVEX_RELEASE"
+docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
+printf 'Production preflight passed. No services were started.\n'
+ "$ENV_FILE" || fail "ALERTMANAGER_IMAGE must use a verified SHA-256 digest"
+
+[[ -d "$SECRETS_DIR" && ! -L "$SECRETS_DIR" ]] || fail "create the secrets directory"
+dir_metadata="$(stat -c '%u:%g:%a' "$SECRETS_DIR")"
+[[ "$dir_metadata" == "0:10001:710" ]] || fail "secrets directory must be owned by root:10001 with mode 710"
+
+for secret in postgres_password api_database_url jwt_secret totp_encryption_key smtp_password google_client_secret discord_client_secret telegram_client_secret grafana_admin_password; do
+  path="$SECRETS_DIR/$secret"
+  [[ -f "$path" && ! -L "$path" ]] || fail "missing regular secret file: $secret"
+  metadata="$(stat -c '%u:%g:%a' "$path")"
+  if [[ "$secret" == "postgres_password" ]]; then
+    [[ "$metadata" == "0:0:400" ]] || fail "postgres_password must be root:root mode 400"
+  else
+    [[ "$metadata" == "0:10001:440" ]] || fail "$secret must be root:10001 mode 440 for the non-root app user"
+  fi
+  case "$secret" in
+    smtp_password)
+      if [[ "$ENABLE_EMAIL" == true ]]; then
+        [[ -s "$path" ]] || fail "smtp_password must not be empty when enabling email"
+      fi
+      ;;
+    grafana_admin_password)
+      if [[ "$ENABLE_MONITORING" == true ]]; then
+        [[ -s "$path" ]] || fail "grafana_admin_password must not be empty when enabling monitoring"
+      fi
+      ;;
+    google_client_secret|discord_client_secret|telegram_client_secret)
+      # Empty files keep disabled OAuth providers optional; API config validates enabled triplets.
+      ;;
+    *)
+      [[ -s "$path" ]] || fail "$secret must not be empty"
+      ;;
+  esac
+done
+
+if [[ "$ENABLE_EMAIL" == true ]]; then
+  grep -Eq '^ORVEX_SMTP_RELAY=[A-Za-z0-9.-]+$' "$ENV_FILE" || fail "set ORVEX_SMTP_RELAY to the SMTP relay hostname"
+  smtp_port="$(sed -n 's/^ORVEX_SMTP_PORT=//p' "$ENV_FILE")"
+  [[ "$smtp_port" =~ ^[0-9]+$ ]] && (( smtp_port >= 1 && smtp_port <= 65535 )) || fail "ORVEX_SMTP_PORT must be between 1 and 65535"
+  grep -Eq '^ORVEX_SMTP_USERNAME=.+$' "$ENV_FILE" || fail "set ORVEX_SMTP_USERNAME"
+  grep -Eq '^ORVEX_EMAIL_FROM=.*[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+.*$' "$ENV_FILE" || fail "set a valid ORVEX_EMAIL_FROM address"
+  if grep -Eq '^(ORVEX_SMTP_RELAY=smtp\.example\.com|ORVEX_SMTP_USERNAME=replace-me|ORVEX_EMAIL_FROM=.*@example\.com)' "$ENV_FILE"; then
+    fail "replace the SMTP example values before enabling email"
+  fi
+fi
+
+if [[ "$ENABLE_MONITORING" == true ]]; then
+  grep -Eq '^GRAFANA_ADMIN_USER=[A-Za-z0-9._-]{3,64}$' "$ENV_FILE" || fail "set a valid GRAFANA_ADMIN_USER"
+fi
+
+grep -Eq '^ORVEX_RELEASE=[A-Za-z0-9._-]+$' "$ENV_FILE" || fail "set ORVEX_RELEASE"
+docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
+printf 'Production preflight passed. No services were started.\n'
+ "$path" || fail "alertmanager_webhook_url must contain one HTTPS webhook URL"
+      fi
+      ;;
+    google_client_secret|discord_client_secret|telegram_client_secret)
+      # Empty files keep disabled OAuth providers optional; API config validates enabled triplets.
+      ;;
+    *)
+      [[ -s "$path" ]] || fail "$secret must not be empty"
+      ;;
+  esac
+done
+
+if [[ "$ENABLE_EMAIL" == true ]]; then
+  grep -Eq '^ORVEX_SMTP_RELAY=[A-Za-z0-9.-]+$' "$ENV_FILE" || fail "set ORVEX_SMTP_RELAY to the SMTP relay hostname"
+  smtp_port="$(sed -n 's/^ORVEX_SMTP_PORT=//p' "$ENV_FILE")"
+  [[ "$smtp_port" =~ ^[0-9]+$ ]] && (( smtp_port >= 1 && smtp_port <= 65535 )) || fail "ORVEX_SMTP_PORT must be between 1 and 65535"
+  grep -Eq '^ORVEX_SMTP_USERNAME=.+$' "$ENV_FILE" || fail "set ORVEX_SMTP_USERNAME"
+  grep -Eq '^ORVEX_EMAIL_FROM=.*[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+.*$' "$ENV_FILE" || fail "set a valid ORVEX_EMAIL_FROM address"
+  if grep -Eq '^(ORVEX_SMTP_RELAY=smtp\.example\.com|ORVEX_SMTP_USERNAME=replace-me|ORVEX_EMAIL_FROM=.*@example\.com)' "$ENV_FILE"; then
+    fail "replace the SMTP example values before enabling email"
+  fi
+fi
+
+if [[ "$ENABLE_MONITORING" == true ]]; then
+  grep -Eq '^GRAFANA_ADMIN_USER=[A-Za-z0-9._-]{3,64}$' "$ENV_FILE" || fail "set a valid GRAFANA_ADMIN_USER"
+fi
+
+grep -Eq '^ORVEX_RELEASE=[A-Za-z0-9._-]+$' "$ENV_FILE" || fail "set ORVEX_RELEASE"
+docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
+printf 'Production preflight passed. No services were started.\n'
+ "$ENV_FILE" || fail "GRAFANA_IMAGE must use a verified SHA-256 digest"
+grep -Eq '^ALERTMANAGER_IMAGE=[^[:space:]]+@sha256:[a-f0-9]{64}
+
+[[ -d "$SECRETS_DIR" && ! -L "$SECRETS_DIR" ]] || fail "create the secrets directory"
+dir_metadata="$(stat -c '%u:%g:%a' "$SECRETS_DIR")"
+[[ "$dir_metadata" == "0:10001:710" ]] || fail "secrets directory must be owned by root:10001 with mode 710"
+
+for secret in postgres_password api_database_url jwt_secret totp_encryption_key smtp_password google_client_secret discord_client_secret telegram_client_secret grafana_admin_password; do
+  path="$SECRETS_DIR/$secret"
+  [[ -f "$path" && ! -L "$path" ]] || fail "missing regular secret file: $secret"
+  metadata="$(stat -c '%u:%g:%a' "$path")"
+  if [[ "$secret" == "postgres_password" ]]; then
+    [[ "$metadata" == "0:0:400" ]] || fail "postgres_password must be root:root mode 400"
+  else
+    [[ "$metadata" == "0:10001:440" ]] || fail "$secret must be root:10001 mode 440 for the non-root app user"
+  fi
+  case "$secret" in
+    smtp_password)
+      if [[ "$ENABLE_EMAIL" == true ]]; then
+        [[ -s "$path" ]] || fail "smtp_password must not be empty when enabling email"
+      fi
+      ;;
+    grafana_admin_password)
+      if [[ "$ENABLE_MONITORING" == true ]]; then
+        [[ -s "$path" ]] || fail "grafana_admin_password must not be empty when enabling monitoring"
+      fi
+      ;;
+    google_client_secret|discord_client_secret|telegram_client_secret)
+      # Empty files keep disabled OAuth providers optional; API config validates enabled triplets.
+      ;;
+    *)
+      [[ -s "$path" ]] || fail "$secret must not be empty"
+      ;;
+  esac
+done
+
+if [[ "$ENABLE_EMAIL" == true ]]; then
+  grep -Eq '^ORVEX_SMTP_RELAY=[A-Za-z0-9.-]+$' "$ENV_FILE" || fail "set ORVEX_SMTP_RELAY to the SMTP relay hostname"
+  smtp_port="$(sed -n 's/^ORVEX_SMTP_PORT=//p' "$ENV_FILE")"
+  [[ "$smtp_port" =~ ^[0-9]+$ ]] && (( smtp_port >= 1 && smtp_port <= 65535 )) || fail "ORVEX_SMTP_PORT must be between 1 and 65535"
+  grep -Eq '^ORVEX_SMTP_USERNAME=.+$' "$ENV_FILE" || fail "set ORVEX_SMTP_USERNAME"
+  grep -Eq '^ORVEX_EMAIL_FROM=.*[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+.*$' "$ENV_FILE" || fail "set a valid ORVEX_EMAIL_FROM address"
+  if grep -Eq '^(ORVEX_SMTP_RELAY=smtp\.example\.com|ORVEX_SMTP_USERNAME=replace-me|ORVEX_EMAIL_FROM=.*@example\.com)' "$ENV_FILE"; then
+    fail "replace the SMTP example values before enabling email"
+  fi
+fi
+
+if [[ "$ENABLE_MONITORING" == true ]]; then
+  grep -Eq '^GRAFANA_ADMIN_USER=[A-Za-z0-9._-]{3,64}$' "$ENV_FILE" || fail "set a valid GRAFANA_ADMIN_USER"
+fi
+
+grep -Eq '^ORVEX_RELEASE=[A-Za-z0-9._-]+$' "$ENV_FILE" || fail "set ORVEX_RELEASE"
+docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
+printf 'Production preflight passed. No services were started.\n'
+ "$ENV_FILE" || fail "ALERTMANAGER_IMAGE must use a verified SHA-256 digest"
+
+[[ -d "$SECRETS_DIR" && ! -L "$SECRETS_DIR" ]] || fail "create the secrets directory"
+dir_metadata="$(stat -c '%u:%g:%a' "$SECRETS_DIR")"
+[[ "$dir_metadata" == "0:10001:710" ]] || fail "secrets directory must be owned by root:10001 with mode 710"
+
+for secret in postgres_password api_database_url jwt_secret totp_encryption_key smtp_password google_client_secret discord_client_secret telegram_client_secret grafana_admin_password; do
+  path="$SECRETS_DIR/$secret"
+  [[ -f "$path" && ! -L "$path" ]] || fail "missing regular secret file: $secret"
+  metadata="$(stat -c '%u:%g:%a' "$path")"
+  if [[ "$secret" == "postgres_password" ]]; then
+    [[ "$metadata" == "0:0:400" ]] || fail "postgres_password must be root:root mode 400"
+  else
+    [[ "$metadata" == "0:10001:440" ]] || fail "$secret must be root:10001 mode 440 for the non-root app user"
+  fi
+  case "$secret" in
+    smtp_password)
+      if [[ "$ENABLE_EMAIL" == true ]]; then
+        [[ -s "$path" ]] || fail "smtp_password must not be empty when enabling email"
+      fi
+      ;;
+    grafana_admin_password)
+      if [[ "$ENABLE_MONITORING" == true ]]; then
+        [[ -s "$path" ]] || fail "grafana_admin_password must not be empty when enabling monitoring"
+      fi
+      ;;
+    google_client_secret|discord_client_secret|telegram_client_secret)
+      # Empty files keep disabled OAuth providers optional; API config validates enabled triplets.
+      ;;
+    *)
+      [[ -s "$path" ]] || fail "$secret must not be empty"
+      ;;
+  esac
+done
+
+if [[ "$ENABLE_EMAIL" == true ]]; then
+  grep -Eq '^ORVEX_SMTP_RELAY=[A-Za-z0-9.-]+$' "$ENV_FILE" || fail "set ORVEX_SMTP_RELAY to the SMTP relay hostname"
+  smtp_port="$(sed -n 's/^ORVEX_SMTP_PORT=//p' "$ENV_FILE")"
+  [[ "$smtp_port" =~ ^[0-9]+$ ]] && (( smtp_port >= 1 && smtp_port <= 65535 )) || fail "ORVEX_SMTP_PORT must be between 1 and 65535"
+  grep -Eq '^ORVEX_SMTP_USERNAME=.+$' "$ENV_FILE" || fail "set ORVEX_SMTP_USERNAME"
+  grep -Eq '^ORVEX_EMAIL_FROM=.*[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+.*$' "$ENV_FILE" || fail "set a valid ORVEX_EMAIL_FROM address"
+  if grep -Eq '^(ORVEX_SMTP_RELAY=smtp\.example\.com|ORVEX_SMTP_USERNAME=replace-me|ORVEX_EMAIL_FROM=.*@example\.com)' "$ENV_FILE"; then
+    fail "replace the SMTP example values before enabling email"
+  fi
+fi
+
+if [[ "$ENABLE_MONITORING" == true ]]; then
+  grep -Eq '^GRAFANA_ADMIN_USER=[A-Za-z0-9._-]{3,64}$' "$ENV_FILE" || fail "set a valid GRAFANA_ADMIN_USER"
+fi
+
+grep -Eq '^ORVEX_RELEASE=[A-Za-z0-9._-]+$' "$ENV_FILE" || fail "set ORVEX_RELEASE"
+docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
+printf 'Production preflight passed. No services were started.\n'
+ "$path" || fail "alertmanager_webhook_url must contain one HTTPS webhook URL"
+      fi
+      ;;
     google_client_secret|discord_client_secret|telegram_client_secret)
       # Empty files keep disabled OAuth providers optional; API config validates enabled triplets.
       ;;
