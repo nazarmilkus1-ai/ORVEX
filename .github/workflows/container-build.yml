@@ -162,7 +162,7 @@ jobs:
             exit 1
           fi
           sudo chmod 600 .env
-          cp -a secrets secrets-alt
+          sudo cp -a secrets secrets-alt
           sudo sed -i 's#^ORVEX_SECRETS_DIR=.*#ORVEX_SECRETS_DIR=./secrets-alt#' .env
           sudo bash preflight.sh
           sudo sed -i 's#^ORVEX_SECRETS_DIR=.*#ORVEX_SECRETS_DIR=./secrets#' .env
