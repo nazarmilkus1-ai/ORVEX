@@ -91,6 +91,25 @@ class PackageNoticeMapTests(unittest.TestCase):
         ))
         self.assertEqual(AUDIT.package_notice_counts(rows), (1, 1, 0))
 
+    def test_maps_apk_subpackage_to_shared_origin_notice_candidate(self):
+        packages = [
+            {"name": "nginx", "versionInfo": "1.27.5-r1", "externalRefs": [{"referenceLocator": "pkg:apk/alpine/nginx@1.27.5-r1"}]},
+            {"name": "nginx-module-geoip", "versionInfo": "1.27.5-r1", "externalRefs": [{"referenceLocator": "pkg:apk/alpine/nginx-module-geoip@1.27.5-r1"}]},
+        ]
+        installed = [
+            ("nginx", "1.27.5-r1", "apk", "usr/share/licenses/nginx/COPYRIGHT", "apk-installed-db"),
+            ("nginx-module-geoip", "1.27.5-r1", "apk", "usr/lib/nginx/modules/ngx_http_geoip_module.so", "apk-installed-db"),
+        ]
+        rows = AUDIT.build_package_notice_map(
+            packages, installed, {"usr/share/licenses/nginx/COPYRIGHT"},
+            {"nginx": "nginx", "nginx-module-geoip": "nginx"}
+        )
+        self.assertEqual(rows[1], (
+            "nginx-module-geoip", "1.27.5-r1", "apk", "nginx",
+            "usr/share/licenses/nginx/COPYRIGHT", "SHARED_SOURCE_PACKAGE_CANDIDATE"
+        ))
+        self.assertEqual(AUDIT.package_notice_counts(rows), (1, 1, 0))
+
     def test_reports_direct_notice_path_match_and_unmatched_package(self):
         packages = [
             {
@@ -115,6 +134,27 @@ class PackageNoticeMapTests(unittest.TestCase):
             ("demo", "1.0", "deb", "demo", "usr/share/doc/demo/copyright", "DIRECT_PACKAGE_PATH_MATCH"),
             ("other", "2.0", "deb", "other", "", "NO_DIRECT_MATCH"),
         ])
+
+
+class ApkOriginTests(unittest.TestCase):
+    def test_maps_binary_packages_to_source_origins(self):
+        database = """P:nginx-module-geoip
+V:1.27.5-r1
+o:nginx
+
+P:libssl3
+V:3.3.3-r0
+o:openssl
+"""
+        self.assertEqual(AUDIT.parse_apk_origins(database), {
+            "nginx-module-geoip": "nginx",
+            "libssl3": "openssl",
+        })
+
+    def test_defaults_missing_origin_to_package_name(self):
+        self.assertEqual(AUDIT.parse_apk_origins("P:tzdata\nV:2025b-r0\n"), {
+            "tzdata": "tzdata",
+        })
 
 
 class ApkInstalledDatabaseTests(unittest.TestCase):
