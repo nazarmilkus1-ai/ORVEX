@@ -122,8 +122,6 @@ restore.sh checks that the target database has no user tables, views, sequences 
 - Restic encrypts backup contents. Protect the repository password separately from the object storage credentials and keep an offline recovery copy.
 - PostgreSQL passwords are read from PGPASSFILE, not passed in process arguments. The file must be mode 0600. Database URLs must not contain passwords.
 - Static AWS credentials are read from AWS_SHARED_CREDENTIALS_FILE with mode 0600. Prefer an instance role. Never place AWS secret keys in EnvironmentFile or process environment.
-- PostgreSQL passwords are read from PGPASSFILE, not passed in process arguments. The file must be mode 0600. Database URLs must not contain passwords.
-- Static AWS credentials are read from AWS_SHARED_CREDENTIALS_FILE with mode 0600. Prefer an instance role. Never place AWS secret keys in EnvironmentFile or process environment.
 - The temporary pg_dump archive is plaintext while the backup runs. TMPDIR must be on an encrypted filesystem or a protected encrypted volume. The service uses mode 0600 files, a private temporary namespace and removes the temporary directory on exit.
 - Use a separate bucket/prefix and credentials for each environment. Restrict access and enable provider-side versioning/object lock where available.
 - Test restoration on a schedule. A backup that has never been restored is not a verified recovery path.
