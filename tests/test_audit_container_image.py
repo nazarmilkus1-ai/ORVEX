@@ -41,6 +41,14 @@ class InstalledPathFilteringTests(unittest.TestCase):
 
 
 class PackageNoticeMapTests(unittest.TestCase):
+    def test_counts_distinct_packages_not_multiple_notice_paths(self):
+        rows = [
+            ("ca-certificates", "1", "deb", "usr/share/doc/ca-certificates/copyright", "DIRECT_PACKAGE_PATH_MATCH"),
+            ("ca-certificates", "1", "deb", "usr/share/doc/ca-certificates/examples/copyright", "DIRECT_PACKAGE_PATH_MATCH"),
+            ("libgcc-s1", "1", "deb", "", "NO_DIRECT_MATCH"),
+        ]
+        self.assertEqual(AUDIT.package_notice_counts(rows), (1, 1))
+
     def test_reports_direct_notice_path_match_and_unmatched_package(self):
         packages = [
             {

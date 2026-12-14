@@ -86,6 +86,13 @@ def build_package_notice_map(packages, installed_rows, notice_paths):
     return result
 
 
+def package_notice_counts(rows):
+    """Count distinct packages, not notice paths, in the mapping summary."""
+    direct = {row[0] for row in rows if row[4] == "DIRECT_PACKAGE_PATH_MATCH"}
+    unmatched = {row[0] for row in rows if row[4] == "NO_DIRECT_MATCH"}
+    return len(direct), len(unmatched)
+
+
 def parse_apk_installed(content):
     """Parse Alpine's installed database (F: directory + R: relative file)."""
     rows = []
@@ -234,6 +241,7 @@ def main():
         writer = csv.DictWriter(handle, fieldnames=["name", "version", "type", "license_declared", "license_concluded", "unresolved_license_refs", "review", "purl"])
         writer.writeheader()
         writer.writerows(rows)
+    direct_notice_packages, unmatched_notice_packages = package_notice_counts(package_notice_rows)
     lines = [
         f"# Container image license audit: {args.image}", "",
         f"- Image reference: {args.image}", f"- Runtime distribution: {distro}",
@@ -247,8 +255,8 @@ def main():
         f"- Packages without a usable license expression: {len(missing)}",
         f"- Packages flagged for manual license review: {len(review_rows)}",
         f"- Runtime legal-text files extracted: {len(notice_rows)}",
-        f"- Packages with direct installed-path notice matches: {sum(1 for row in package_notice_rows if row[4] == 'DIRECT_PACKAGE_PATH_MATCH')}",
-        f"- Packages without direct installed-path notice matches: {sum(1 for row in package_notice_rows if row[4] == 'NO_DIRECT_MATCH')}", "",
+        f"- Packages with direct installed-path notice matches: {direct_notice_packages}",
+        f"- Packages without direct installed-path notice matches: {unmatched_notice_packages}", "",
         "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, and /usr/local/share/licenses. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
         "", "## Packages by ecosystem", "", "| Ecosystem | Package records |", "|---|---:|"
     ]
