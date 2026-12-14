@@ -432,6 +432,9 @@ jobs:
             exit 1
           fi
 
+          printf 'ci-restic-password\\n' > "${RESTIC_PASSWORD_FILE}"
+          chmod 600 "${RESTIC_PASSWORD_FILE}"
+
           if PGPASSWORD=forbidden bash deploy/backup/backup.sh; then
             echo "Backup unexpectedly accepted PGPASSWORD."
             exit 1
@@ -445,8 +448,6 @@ jobs:
             exit 1
           fi
 
-          printf 'ci-restic-password\\n' > "${RESTIC_PASSWORD_FILE}"
-          chmod 600 "${RESTIC_PASSWORD_FILE}"
           restic init
 
           psql --set ON_ERROR_STOP=1 <<'SQL'
