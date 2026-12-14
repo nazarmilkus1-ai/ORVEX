@@ -35,7 +35,7 @@ function emit_package(    i, path, base, lower_base, origin) {
         if (path ~ /^usr\/share\/licenses\// ||
             (path ~ /^usr\/share\/doc\// &&
              lower_base ~ /(^|[._ -])(licenses?|licences?|copy|copying|copyrights?|notices?|patents?|unlicense|legal)([._ -]|$)/)) {
-            printf "%s\t%s\t%s\t%s\n", origin, package_name, version, path > notice_output
+            printf "%s\t%s\t%s\t%s\n", origin, package_name, version, path >> notice_output
         }
     }
 }
@@ -60,6 +60,7 @@ function emit_package(    i, path, base, lower_base, origin) {
     }
 }
 END { emit_package() }
+: > "$work/notice-files.tsv"
 ' notice_output="$work/notice-files.tsv" "$database" | sort -u > "$work/doc-files.tsv"
 sort -u "$work/notice-files.tsv" -o "$work/notice-files.tsv"
 
@@ -124,6 +125,6 @@ if [ "$count" -eq 0 ]; then
     exit 1
 fi
 
-inventory_count="$(awk 'END { print NR > 0 ? NR - 1 : 0 }' "$inventory_file")"
+inventory_count="$(awk 'END { if (NR > 0) print NR - 1; else print 0 }' "$inventory_file")"
 echo "Collected $count Alpine documentation-package legal files."
 echo "Indexed $inventory_count files across exact-version Alpine -doc packages."
