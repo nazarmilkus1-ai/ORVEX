@@ -29,8 +29,9 @@ Provision these files using a host secret manager or a controlled offline proced
 | secrets/google_client_secret | Google OAuth client secret. Keep empty while Google sign-in is disabled. |
 | secrets/discord_client_secret | Discord OAuth client secret. Keep empty while Discord sign-in is disabled. |
 | secrets/telegram_client_secret | Telegram OAuth client secret. Keep empty while Telegram sign-in is disabled. |
+| secrets/grafana_admin_password | Grafana administrator password. Required only for the monitoring profile. |
 
-The PostgreSQL password and API database URL must contain the same password. URL-encode reserved characters in the URL. Use independent random values for database, JWT and TOTP secrets. The Compose file-backed secrets are bind-mounted, so Docker Compose does not remap their UID/GID/mode. Set the directory to root:10001 mode 0710. Set postgres_password to root:root mode 0400 because the PostgreSQL entrypoint reads it as root. Set api_database_url, jwt_secret, totp_encryption_key, smtp_password and all three OAuth client-secret files to root:10001 mode 0440 so the ORVEX UID/GID 10001 process can read them. Use a dedicated host group with GID 10001 and no unrelated human members. Add the deployment account to this group so it can traverse the secrets directory and read the application secret files. The PostgreSQL password remains root-only. The preflight checks these exact ownership and permission values. Keep an encrypted offline recovery copy of the TOTP key and database credentials. Rotate credentials through a planned maintenance procedure, not by replacing files without coordinating dependent services.
+The PostgreSQL password and API database URL must contain the same password. URL-encode reserved characters in the URL. Use independent random values for database, JWT and TOTP secrets. The Compose file-backed secrets are bind-mounted, so Docker Compose does not remap their UID/GID/mode. Set the directory to root:10001 mode 0710. Set postgres_password to root:root mode 0400 because the PostgreSQL entrypoint reads it as root. Set api_database_url, jwt_secret, totp_encryption_key, smtp_password, all three OAuth client-secret files and grafana_admin_password to root:10001 mode 0440 so the ORVEX UID/GID 10001 process can read them. Use a dedicated host group with GID 10001 and no unrelated human members. Add the deployment account to this group so it can traverse the secrets directory and read the application secret files. The PostgreSQL password remains root-only. The preflight checks these exact ownership and permission values. Keep an encrypted offline recovery copy of the TOTP key and database credentials. Rotate credentials through a planned maintenance procedure, not by replacing files without coordinating dependent services.
 
 The Compose secrets in this template are file-backed Docker secrets. A host secret manager should materialize the files before Compose starts. This is not a remote secret-manager integration and Docker standalone file-backed secrets are not encrypted at rest by Docker. Protect the host disk and secret directory.
 
@@ -39,7 +40,7 @@ OAuth client-secret files are mounted read-only into the API. Keep a disabled pr
 ## Configure
 
 1. Copy .env.example to .env and set the real domain and ACME contact.
-2. Replace both image placeholders with verified immutable image references in name:tag@sha256:<64 hex> form. Do not deploy the placeholder values.
+2. Replace Caddy, PostgreSQL, Prometheus and Grafana image placeholders with verified immutable image references in name:tag@sha256:<64 hex> form. Do not deploy placeholder values.
 3. Create the secret files listed above. Generate secrets with a cryptographically secure random generator.
 4. Confirm DNS A/AAAA records point to this host and inbound TCP 80/443 are allowed.
 5. Confirm the backend subnet does not overlap with existing networks.
@@ -57,6 +58,17 @@ Enable email delivery only after replacing the SMTP example values in `.env`, se
 
     sudo bash preflight.sh --email
     docker compose --env-file .env -f compose.yml --profile email up -d --build
+
+## Private monitoring profile
+
+The optional monitoring profile runs Prometheus and Grafana on the internal backend network. Prometheus scrapes API `/metrics` and the email Worker on port 9090. The Worker exposes `/health/live`, database-backed `/health/ready`, and Prometheus counters for batch errors, claimed/published/retried events, lease loss and last successful poll time. Docker marks the Worker unhealthy when PostgreSQL readiness fails.
+
+Create `secrets/grafana_admin_password` with a unique strong password and apply root:10001 ownership and mode 0440. Validate and start both profiles:
+
+    sudo bash preflight.sh --monitoring
+    docker compose --env-file .env -f compose.yml --profile email --profile monitoring up -d --build
+
+Grafana is bound to host loopback port 3000 and Prometheus to loopback port 9090. Do not expose either port in the firewall. For remote administration, use an SSH tunnel to the host. Open Grafana at http://127.0.0.1:3000 after connecting the tunnel. Prometheus alerts are evaluated, but this configuration does not deliver notifications. Configure Alertmanager or an external alert receiver before production. Worker metrics are process-local counters and reset after restart. Queue depth, SMTP provider delivery confirmation, backup and TLS monitoring are not yet instrumented.
 
 ## Verification and recovery
 
@@ -76,7 +88,8 @@ The backup job and this deployment stack are separate. Do not assume that a runn
 
 - Use a managed secret manager with audit/rotation policy for a multi-host or team-operated environment.
 - Configure off-host encrypted backups and prove restoration.
-- Add external monitoring, alerting and tested incident recovery.
+- Configure Alertmanager or an external notification receiver and test alert delivery.
+- Add backup-job, TLS certificate, queue-depth and SMTP-provider monitoring. Current Prometheus rules evaluate API/Worker scrape health, API 5xx rate, Worker batch errors and Worker poll freshness.
 - Complete a third-party security review and provider-specific OAuth/SMTP tests.
 - Pin and review all image digests before each release.
 - Review firewall, SSH access, host patching, Docker daemon access and encrypted host storage.
