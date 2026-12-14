@@ -19,6 +19,10 @@ class DpkgListTests(unittest.TestCase):
             ("example", "1.2.3", "deb", "usr/share/doc/example/copyright", "dpkg-info-list"),
         ])
 
+    def test_strips_multiarch_qualifier_for_sbom_matching(self):
+        self.assertEqual(AUDIT.normalize_dpkg_package_name("libc6:amd64"), "libc6")
+        self.assertEqual(AUDIT.normalize_dpkg_package_name("libc6"), "libc6")
+
     def test_ignores_empty_lines_and_directory_entries(self):
         self.assertEqual(AUDIT.parse_dpkg_list("/usr/share/example/\n\n", "example", "1"), [])
 

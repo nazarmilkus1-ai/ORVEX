@@ -43,6 +43,11 @@ def only_unresolved_refs(expression, extracted):
     residual = re.sub(r"[()\s]", "", residual)
     return bool(refs) and not residual
 
+def normalize_dpkg_package_name(package):
+    """Strip a dpkg multiarch qualifier when matching SPDX package names."""
+    return package.split(":", 1)[0]
+
+
 def parse_dpkg_list(content, package, version):
     """Return normalized installed paths from one dpkg .list file."""
     rows = []
@@ -177,7 +182,7 @@ def main():
                         if item.get("name", "").lower() == package_name.lower()
                         and package_purl(item).startswith("pkg:deb/")), None)
         if package:
-            installed_rows.extend(parse_dpkg_list(content, package_name, package.get("versionInfo", "")))
+            installed_rows.extend(parse_dpkg_list(content, package.get("name", package_name), package.get("versionInfo", "")))
     if apk_database is not None:
         installed_rows.extend(parse_apk_installed(apk_database))
     with (args.output_dir / "package-files.csv").open("w", newline="", encoding="utf-8") as handle:
