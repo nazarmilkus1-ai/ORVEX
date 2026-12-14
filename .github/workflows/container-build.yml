@@ -151,6 +151,18 @@ jobs:
           sudo chmod 440 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret secrets/grafana_admin_password secrets/alertmanager_webhook_url
           sudo chown root:root .env
           sudo chmod 600 .env
+      - name: Validate Dashboard security headers
+        run: |
+          set -euo pipefail
+          grep -Fq "Content-Security-Policy" apps/dashboard/nginx.conf
+          grep -Fq "script-src 'self'" apps/dashboard/nginx.conf
+          grep -Fq "connect-src 'self'" apps/dashboard/nginx.conf
+          grep -Fq "https://fonts.googleapis.com" apps/dashboard/nginx.conf
+          grep -Fq "https://fonts.gstatic.com" apps/dashboard/nginx.conf
+          if grep -Eq "script-src[^;]*unsafe-inline|script-src[^;]*unsafe-eval" apps/dashboard/nginx.conf; then
+            echo "Dashboard CSP must not allow inline or evaluated scripts."
+            exit 1
+          fi
       - name: Validate production preflight
         working-directory: deploy/production
         run: |
