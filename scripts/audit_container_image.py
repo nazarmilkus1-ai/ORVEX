@@ -88,39 +88,63 @@ def package_type_from_purl(purl):
     return purl.split("/", 1)[0].removeprefix("pkg:") if purl else "unknown"
 
 
+def notice_kind_from_path(path):
+    """Classify the kind of legal text without treating patent notices as licenses."""
+    basename = path.rsplit("/", 1)[-1].lower()
+    if basename.startswith("patents"):
+        return "PATENT_NOTICE"
+    if basename.startswith(("license", "licence", "copying", "unlicense")):
+        return "LICENSE_TEXT"
+    if basename.startswith(("copyright", "notice")):
+        return "COPYRIGHT_NOTICE"
+    return "OTHER_LEGAL_TEXT"
+
+
 def build_package_notice_map(packages, installed_rows, notice_paths, package_sources=None, external_source_notices=None):
-    """Correlate direct notices and candidates shared by binary/source package origins."""
+    """Correlate package-owned notices and shared source notices, preserving document kind."""
     package_sources = package_sources or {}
     direct_by_package = {}
     notices_by_source = {}
     for package, version, ecosystem, path, _source in installed_rows:
         if path not in notice_paths:
             continue
-        direct_by_package.setdefault((package, version, ecosystem), []).append(path)
+        direct_by_package.setdefault((package, version, ecosystem), set()).add(
+            (path, notice_kind_from_path(path))
+        )
         if ecosystem in ("deb", "apk"):
             source_package = package_sources.get(package, package if ecosystem == "deb" else "")
             if source_package:
-                notices_by_source.setdefault((ecosystem, source_package), set()).add(path)
-    for source_package, paths in (external_source_notices or {}).items():
-        for path in paths:
+                notices_by_source.setdefault((ecosystem, source_package), set()).add(
+                    (path, notice_kind_from_path(path))
+                )
+    for source_package, candidates in (external_source_notices or {}).items():
+        for candidate in candidates:
+            if isinstance(candidate, tuple) and len(candidate) == 2:
+                path, kind = candidate
+            else:
+                path, kind = candidate, "OTHER_LEGAL_TEXT"
             if path in notice_paths:
-                notices_by_source.setdefault(("apk", source_package), set()).add(path)
+                notices_by_source.setdefault(("apk", source_package), set()).add((path, kind))
     result = []
     for package in packages:
         name, version = package.get("name", "UNKNOWN"), package.get("versionInfo", "")
         ecosystem = package_type_from_purl(package_purl(package))
         source_package = package_sources.get(name, name if ecosystem == "deb" else "") if ecosystem in ("deb", "apk") else ""
         source_key = (ecosystem, source_package)
-        paths = sorted(set(direct_by_package.get((name, version, ecosystem), [])))
-        if paths:
-            result.extend((name, version, ecosystem, source_package, path, "DIRECT_PACKAGE_PATH_MATCH") for path in paths)
+        direct = sorted(direct_by_package.get((name, version, ecosystem), set()))
+        if direct:
+            result.extend(
+                (name, version, ecosystem, source_package, path, "DIRECT_PACKAGE_PATH_MATCH", kind)
+                for path, kind in direct
+            )
         elif source_package and source_key in notices_by_source:
-            for path in sorted(notices_by_source[source_key]):
-                result.append((name, version, ecosystem, source_package, path, "SHARED_SOURCE_PACKAGE_CANDIDATE"))
+            result.extend(
+                (name, version, ecosystem, source_package, path, "SHARED_SOURCE_PACKAGE_CANDIDATE", kind)
+                for path, kind in sorted(notices_by_source[source_key])
+            )
         else:
-            result.append((name, version, ecosystem, source_package, "", "NO_DIRECT_MATCH"))
+            result.append((name, version, ecosystem, source_package, "", "NO_DIRECT_MATCH", "NONE"))
     return result
-
 
 def package_notice_counts(rows):
     """Count distinct packages by evidence class, not by number of notice paths."""
@@ -249,7 +273,7 @@ def parse_apk_doc_notice_map(content):
             continue
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             continue
-        result.setdefault(source_package, set()).add(bundled_path)
+        result.setdefault(source_package, set()).add((bundled_path, notice_kind_from_path(source_path)))
     return result
 
 
@@ -381,7 +405,7 @@ def main():
         (args.output_dir / "apk-doc-notice-map.tsv").write_text(apk_doc_notice_manifest, encoding="utf-8")
     with (args.output_dir / "package-notice-map.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["package", "version", "ecosystem", "source_package", "notice_path", "mapping_status"])
+        writer.writerow(["package", "version", "ecosystem", "source_package", "notice_path", "mapping_status", "notice_kind"])
         writer.writerows(package_notice_rows)
     with (args.output_dir / "package-source-map.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
@@ -396,6 +420,15 @@ def main():
         writer.writeheader()
         writer.writerows(rows)
     direct_notice_packages, shared_source_notice_packages, unmatched_notice_packages = package_notice_counts(package_notice_rows)
+    notice_kind_package_counts = {
+        kind: len({row[0] for row in package_notice_rows if row[6] == kind})
+        for kind in ("LICENSE_TEXT", "PATENT_NOTICE", "COPYRIGHT_NOTICE", "OTHER_LEGAL_TEXT")
+    }
+    patent_only_packages = {
+        row[0] for row in package_notice_rows
+        if row[6] == "PATENT_NOTICE"
+        and not any(other[0] == row[0] and other[6] in ("LICENSE_TEXT", "COPYRIGHT_NOTICE") for other in package_notice_rows)
+    }
     pinned_source_packages = sum(bool(row[3]) for row in package_source_rows)
     unique_source_commits = {row[3] for row in package_source_rows if row[3]}
     lines = [
@@ -416,6 +449,10 @@ def main():
         f"- Packages without direct or shared-source notice matches: {unmatched_notice_packages}",
         f"- APK source packages with exact recipe commits: {pinned_source_packages} (see package-source-map.csv)",
         f"- Distinct APK source recipe commits: {len(unique_source_commits)}",
+        f"- Packages mapped to license/copying texts: {notice_kind_package_counts['LICENSE_TEXT']}",
+        f"- Packages mapped to patent notices: {notice_kind_package_counts['PATENT_NOTICE']}",
+        f"- Packages mapped to copyright notices: {notice_kind_package_counts['COPYRIGHT_NOTICE']}",
+        f"- Packages with patent-only notice candidates: {len(patent_only_packages)}", "",
         f"- Alpine source origins with extracted -doc notices: {len(apk_doc_notice_sources)}", "",
         "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, and /usr/local/share/licenses. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
         "", "## Packages by ecosystem", "", "| Ecosystem | Package records |", "|---|---:|"
@@ -445,12 +482,12 @@ def main():
     lines += ["", "## Full package inventory", "",
               "The accompanying package-inventory.csv contains detected package name, version, ecosystem, license expression, and package URL.",
               f"- Installed package-file mappings recorded: {len(installed_rows)} (see package-files.csv).",
-              "- package-notice-map.csv reports exact notice-path matches from each package manager file list. NO_DIRECT_MATCH means only that no exact package-owned notice path was found; shared source-package notices require manual mapping.",
+              "- package-notice-map.csv reports exact notice-path matches from each package manager file list. Its notice_kind column distinguishes LICENSE_TEXT, PATENT_NOTICE and COPYRIGHT_NOTICE; a patent-only candidate is not a substitute for a license text. NO_DIRECT_MATCH means only that no exact package-owned notice path was found; shared source-package notices require manual mapping.",
               "- package-source-map.csv records each APK binary package's source origin and exact aports Git commit from the installed APK database, where available.",
               "- apk-doc-notice-map.tsv records legal-named files harvested from exact-version Alpine -doc packages in a separate build stage and mapped to runtime packages by APK source origin.",
               "", "## Scope limits", "",
               "- SBOM scanners can miss components or fail to determine license expressions.",
-              "- License metadata is not a substitute for checking the actual license and notice text.",
+              "- License metadata is not a substitute for checking the actual license and notice text. PATENTS files are tracked separately and do not satisfy license-text coverage on their own.",
               "- Legal files outside the scanned directories or with non-standard names may not be detected.",
               "- Debian source-package names are read from dpkg status metadata; Alpine source origins and aports Git commit IDs are read from the APK installed database. A commit ID pins the source-recipe repository snapshot, not the license of each installed binary or notice coverage; shared-source notice candidates still require file-level source mapping.",
               "- Installed-file mappings are sourced from dpkg .list files or the Alpine installed database. They are package-manager records, not proof of source-file licensing or notice coverage.",

@@ -87,7 +87,7 @@ class PackageNoticeMapTests(unittest.TestCase):
         )
         self.assertEqual(rows[1], (
             "libgcc-s1", "12.2", "deb", "gcc-12",
-            "usr/share/doc/gcc-12-base/copyright", "SHARED_SOURCE_PACKAGE_CANDIDATE"
+            "usr/share/doc/gcc-12-base/copyright", "SHARED_SOURCE_PACKAGE_CANDIDATE", "COPYRIGHT_NOTICE"
         ))
         self.assertEqual(AUDIT.package_notice_counts(rows), (1, 1, 0))
 
@@ -106,7 +106,7 @@ class PackageNoticeMapTests(unittest.TestCase):
         )
         self.assertEqual(rows[1], (
             "nginx-module-geoip", "1.27.5-r1", "apk", "nginx",
-            "usr/share/licenses/nginx/COPYRIGHT", "SHARED_SOURCE_PACKAGE_CANDIDATE"
+            "usr/share/licenses/nginx/COPYRIGHT", "SHARED_SOURCE_PACKAGE_CANDIDATE", "COPYRIGHT_NOTICE"
         ))
         self.assertEqual(AUDIT.package_notice_counts(rows), (1, 1, 0))
 
@@ -162,8 +162,8 @@ curl\tcurl-doc\t8.12.1-r1\tusr/share/licenses/curl/COPYING\tusr/share/licenses/O
 openssl\topenssl-doc\t3.3.3-r0\tusr/share/doc/openssl/LICENSE\tusr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 """
         self.assertEqual(AUDIT.parse_apk_doc_notice_map(manifest), {
-            "curl": {"usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt"},
-            "openssl": {"usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt"},
+            "curl": {("usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt", "LICENSE_TEXT")},
+            "openssl": {("usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt", "LICENSE_TEXT")},
         })
 
     def test_rejects_nonlegal_paths_invalid_hashes_and_non_doc_packages(self):
@@ -286,6 +286,28 @@ R:UTC
     def test_ignores_records_without_package_name(self):
         self.assertEqual(AUDIT.parse_apk_installed("V:1\nF:usr/bin\nR:tool\n"), [])
 
+    def test_classifies_patent_and_license_documents_separately(self):
+        self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/LICENSE"), "LICENSE_TEXT")
+        self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/PATENTS"), "PATENT_NOTICE")
+        self.assertEqual(AUDIT.notice_kind_from_path("usr/share/licenses/nginx/COPYRIGHT"), "COPYRIGHT_NOTICE")
+
+    def test_patent_only_shared_source_candidate_is_not_a_license_text(self):
+        package = {
+            "name": "libsharpyuv", "versionInfo": "1.4.0-r0",
+            "externalRefs": [{"referenceLocator": "pkg:apk/alpine/libsharpyuv@1.4.0-r0"}],
+        }
+        bundle = "usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt"
+        rows = AUDIT.build_package_notice_map(
+            [package],
+            [("libsharpyuv", "1.4.0-r0", "apk", "usr/lib/libsharpyuv.so.0", "apk-installed-db")],
+            {bundle},
+            {"libsharpyuv": "libwebp"},
+            {"libwebp": {(bundle, "PATENT_NOTICE")}},
+        )
+        self.assertEqual(rows, [(
+            "libsharpyuv", "1.4.0-r0", "apk", "libwebp", bundle,
+            "SHARED_SOURCE_PACKAGE_CANDIDATE", "PATENT_NOTICE"
+        )])
 
 if __name__ == "__main__":
     unittest.main()
