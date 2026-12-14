@@ -110,3 +110,72 @@ These package pages are source-package metadata, not a substitute for matching t
 | Dashboard | 68 | 6 | 9 | 41 |
 
 These are scanner/audit counts, not counts of incompatible packages. No container image receives distribution clearance from this review. Preserve original SBOM expressions until exact source-to-binary mapping is complete.
+
+
+## Повторна перевірка артефактів на точному head PR #7. 14.12.2026
+
+Перевірено три audit ZIP artifacts із Container Build run `48875548683`, commit `d83d85776674ba03ea758a735f61e514532bc7a39a950e6fe6d201c6d1546e22`:
+
+- API artifact `16568583431`, Debian 12.15.
+- Worker artifact `16570265373`, Debian 12.15.
+- Dashboard artifact `16570175342`, Alpine 3.21.3.
+
+Артефакти завантажено та перевірено безпосередньо. Дані нижче замінюють старі audit counts для цього commit. Старі evidence mappings не переносяться на нові версії пакетів без перевірки.
+
+### Актуальні counts
+
+| Image | Runtime packages | Declared NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---:|---:|---:|---:|---:|
+| API | 106 | 19 | 79 | 21 | 103 | 105 |
+| Worker | 91 | 14 | 68 | 15 | 89 | 90 |
+| Dashboard | 68 | 0 | 9 | 6 | 41 | 5 |
+
+Counts are scanner findings, not counts of incompatible packages. A package with a usable SPDX expression can still require manual review because the expression combines licenses for separate files or components.
+
+### Direct package-to-notice filename correlation
+
+The audit ZIPs were checked for copyright files whose extracted path directly names the installed package:
+
+- Debian API: 104 of 106 package names have a matching `/usr/share/doc/<package>/copyright` artifact. `libgcc-s1` and `libstdc++6` do not have separately named files in the extracted set; both belong to the GCC source-package family and need source-to-binary mapping against the `gcc-12-base` notice.
+- Debian Worker: 89 of 91 package names have a matching direct notice. The same two GCC runtime packages lack separately named files.
+- Alpine Dashboard: five Nginx packages have corresponding `/usr/share/licenses/<package>/COPYRIGHT` files. The other 63 packages have no directly named legal file in the extracted set. This does not mean all 63 are missing notices: Alpine package metadata, source package records and bundled component notices need separate correlation.
+
+A direct filename match proves only that a package-named notice was present in the image. It does not establish that every installed binary or bundled file is covered by the notice.
+
+### Current packages without a usable SPDX expression
+
+API:
+- `base-files 12.4+deb12u15`
+- `debian-archive-keyring 2023.3+deb12u2`
+- `gcc-12-base 12.2.0-14+deb12u1`
+- `libc-bin 2.36-9+deb12u14`, `libc6 2.36-9+deb12u14`
+- `libcrypt1 1:4.4.33-2`
+- `libgcc-s1 12.2.0-14+deb12u1`, `libstdc++6 12.2.0-14+deb12u1`
+- `libgcrypt20 1.10.1-3+deb12u1`
+- `libgnutls30 3.7.9-2+deb12u7`
+- MIT Kerberos packages: `libgssapi-krb5-2`, `libk5crypto3`, `libkrb5-3`, `libkrb5support0`, all `1.20.1-2+deb12u5`
+- `librtmp1 2.4+20151223.gitfa8646d.1-2+b2`
+- `libselinux1 3.4-1+b6`
+- `libsemanage-common 3.4-1`, `libsemanage2 3.4-1+b5`
+- `libssh2-1 1.10.0-3+deb12u1`
+- `libtasn1-6 4.19.0-2+deb12u1`
+- `tzdata 2026f-0+deb12u1`
+
+Worker has the same list except API-only MIT Kerberos packages, `librtmp1`, and `libssh2-1`.
+
+Dashboard:
+- `nginx 1.27.5-r1`
+- `nginx-module-geoip 1.27.5-r1`
+- `nginx-module-image-filter 1.27.5-r1`
+- `nginx-module-njs 1.27.5.0.8.10-r1`
+- `nginx-module-xslt 1.27.5-r1`
+- `tzdata 2025b-r0`
+
+### Next technical steps
+
+1. Debian: correlate each installed binary and executable with its exact Debian source package and copyright stanza. Prioritize GCC runtime, glibc, libxcrypt, GnuTLS, Kerberos and archive keyring.
+2. Alpine: retrieve exact v3.21 source package records for the installed versions and map package file lists to source copyright/license files. Do not use current package pages for older package versions.
+3. Preserve every original SPDX expression. Add reviewed conclusions only to a separate evidence ledger with package version, source package/version, installed file list, license stanza and source URL.
+4. Re-run the audit after any image or package update.
+
+**Release status:** API, Worker and Dashboard images remain uncleared for proprietary commercial distribution. The fresh artifacts improve the evidence inventory but do not resolve the remaining file-level mapping or legal compatibility review. This is a technical audit, not legal advice or release approval.
