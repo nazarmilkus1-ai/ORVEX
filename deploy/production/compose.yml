@@ -139,6 +139,13 @@ services:
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
     cpus: 0.50
+    expose: ["9090"]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/orvex-worker", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     networks: [orvex-backend, orvex-egress]
 
 secrets:
