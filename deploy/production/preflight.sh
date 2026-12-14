@@ -33,7 +33,7 @@ grep -Eq '^POSTGRES_IMAGE=[^[:space:]]+@sha256:[a-f0-9]{64}$' "$ENV_FILE" || fai
 dir_metadata="$(stat -c '%u:%g:%a' "$SECRETS_DIR")"
 [[ "$dir_metadata" == "0:10001:710" ]] || fail "secrets directory must be owned by root:10001 with mode 710"
 
-for secret in postgres_password api_database_url jwt_secret totp_encryption_key smtp_password; do
+for secret in postgres_password api_database_url jwt_secret totp_encryption_key smtp_password google_client_secret discord_client_secret telegram_client_secret; do
   path="$SECRETS_DIR/$secret"
   [[ -f "$path" && ! -L "$path" ]] || fail "missing regular secret file: $secret"
   metadata="$(stat -c '%u:%g:%a' "$path")"
@@ -42,9 +42,19 @@ for secret in postgres_password api_database_url jwt_secret totp_encryption_key 
   else
     [[ "$metadata" == "0:10001:440" ]] || fail "$secret must be root:10001 mode 440 for the non-root app user"
   fi
-  if [[ "$secret" != "smtp_password" || "${1:-}" == "--email" ]]; then
-    [[ -s "$path" ]] || fail "$secret must not be empty"
-  fi
+  case "$secret" in
+    smtp_password)
+      if [[ "${1:-}" == "--email" ]]; then
+        [[ -s "$path" ]] || fail "smtp_password must not be empty when enabling email"
+      fi
+      ;;
+    google_client_secret|discord_client_secret|telegram_client_secret)
+      # Empty files keep disabled OAuth providers optional; API config validates enabled triplets.
+      ;;
+    *)
+      [[ -s "$path" ]] || fail "$secret must not be empty"
+      ;;
+  esac
 done
 
 grep -Eq '^ORVEX_RELEASE=[A-Za-z0-9._-]+$' "$ENV_FILE" || fail "set ORVEX_RELEASE"
