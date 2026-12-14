@@ -4,7 +4,9 @@ use email::SmtpEmailPublisher;
 use orvex_infrastructure_postgres::PostgresServerRepository;
 use orvex_worker::OutboxWorker;
 use std::{
-    env, error::Error, fs,
+    env,
+    error::Error,
+    fs,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -105,8 +107,14 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         }
     });
 
-    let publisher =
-        SmtpEmailPublisher::new(&relay, port, &username, &password, &from, &public_base_url)?;
+    let publisher = SmtpEmailPublisher::new(
+        &relay,
+        port,
+        &username,
+        &password,
+        &from,
+        &public_base_url,
+    )?;
     let worker = OutboxWorker::new(repository, publisher, worker_id.clone(), 10, 30)?
         .with_event_types(vec![
             "identity.email_verification_requested".to_owned(),
@@ -151,7 +159,9 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
                         u64::try_from(report.lease_lost).unwrap_or(u64::MAX),
                         Ordering::Relaxed,
                     );
-                    metrics.last_batch_timestamp_seconds.store(unix_timestamp(), Ordering::Relaxed);
+                    metrics
+                        .last_batch_timestamp_seconds
+                        .store(unix_timestamp(), Ordering::Relaxed);
                     if report.claimed > 0 {
                         tracing::info!(
                             claimed = report.claimed,
