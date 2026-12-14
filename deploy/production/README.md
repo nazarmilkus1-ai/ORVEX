@@ -41,7 +41,7 @@ OAuth client-secret files are mounted read-only into the API. Keep a disabled pr
 
 1. Copy .env.example to .env and set the real domain and ACME contact.
 2. Replace Caddy, PostgreSQL, Prometheus and Grafana image placeholders with verified immutable image references in name:tag@sha256:<64 hex> form. Do not deploy placeholder values.
-3. Create the secret files listed above. Generate secrets with a cryptographically secure random generator.
+3. Create the secret files listed above. Generate secrets with a cryptographically secure random generator. Create an empty `secrets/grafana_admin_password` file when monitoring is disabled, or set a unique strong password when enabling monitoring.
 4. Confirm DNS A/AAAA records point to this host and inbound TCP 80/443 are allowed.
 5. Confirm the backend subnet does not overlap with existing networks.
 6. Set the secret directory to root:10001 mode 0710, postgres_password to root:root mode 0400, and the remaining secret files to root:10001 mode 0440.
