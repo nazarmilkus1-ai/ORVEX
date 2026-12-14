@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+async-trait = "0.1"
 argon2 = { version = "0.5", features = ["rand"] }
 aes-gcm = "0.10"
 base64 = "0.22"
