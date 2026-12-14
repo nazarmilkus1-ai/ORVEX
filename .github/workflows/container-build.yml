@@ -144,8 +144,8 @@ jobs:
           : > secrets/google_client_secret
           : > secrets/discord_client_secret
           : > secrets/telegram_client_secret
-          printf 'ci-grafana-password\\n' > secrets/grafana_admin_password
-          printf 'https://alerts.ci.invalid/webhook\\n' > secrets/alertmanager_webhook_url
+          printf 'ci-grafana-password\n' > secrets/grafana_admin_password
+          printf 'https://alerts.ci.invalid/webhook\n' > secrets/alertmanager_webhook_url
           sudo chown root:10001 secrets
           sudo chmod 710 secrets
           sudo chown root:0 secrets/postgres_password
@@ -191,19 +191,19 @@ jobs:
             -e 's#ORVEX_SMTP_USERNAME=.*#ORVEX_SMTP_USERNAME=ci-user#' \
             -e 's#ORVEX_EMAIL_FROM=.*#ORVEX_EMAIL_FROM=ORVEX <ci@invalid.example>#' \
             .env
-          printf 'ci-smtp-password\\n' | sudo tee secrets/smtp_password >/dev/null
+          printf 'ci-smtp-password\n' | sudo tee secrets/smtp_password >/dev/null
           sudo chown root:10001 secrets/smtp_password
           sudo chmod 440 secrets/smtp_password
           sudo bash preflight.sh --email
           sudo bash preflight.sh --monitoring
-          printf 'http://insecure.ci.invalid/webhook\\n' | sudo tee secrets/alertmanager_webhook_url >/dev/null
+          printf 'http://insecure.ci.invalid/webhook\n' | sudo tee secrets/alertmanager_webhook_url >/dev/null
           if sudo bash preflight.sh --monitoring; then
             echo "Monitoring preflight unexpectedly accepted a non-HTTPS webhook."
             exit 1
           fi
-          printf 'https://alerts.ci.invalid/webhook\\n' | sudo tee secrets/alertmanager_webhook_url >/dev/null
+          printf 'https://alerts.ci.invalid/webhook\n' | sudo tee secrets/alertmanager_webhook_url >/dev/null
           sudo bash preflight.sh --monitoring
-          printf 'ORVEX_DOMAIN=attacker.invalid\\n' | sudo tee -a .env >/dev/null
+          printf 'ORVEX_DOMAIN=attacker.invalid\n' | sudo tee -a .env >/dev/null
           if sudo bash preflight.sh; then
             echo "Preflight unexpectedly accepted a duplicate environment key."
             exit 1
@@ -443,7 +443,7 @@ jobs:
           export ORVEX_DATABASE_URL="postgres://postgres@127.0.0.1:5432/orvex_test"
           export PGPASSFILE="${RUNNER_TEMP}/postgres.pgpass"
           export ORVEX_RESTORE_PGPASSFILE="${RUNNER_TEMP}/postgres.pgpass"
-          printf '127.0.0.1:5432:orvex_test:postgres:postgres\\n127.0.0.1:5432:orvex_restore:postgres:postgres\\n127.0.0.1:5432:postgres:postgres:postgres\\n' > "${PGPASSFILE}"
+          printf '127.0.0.1:5432:orvex_test:postgres:postgres\n127.0.0.1:5432:orvex_restore:postgres:postgres\n127.0.0.1:5432:postgres:postgres:postgres\n' > "${PGPASSFILE}"
           chmod 600 "${PGPASSFILE}"
           export RESTIC_REPOSITORY="${RUNNER_TEMP}/orvex-restic-repository"
           export RESTIC_PASSWORD_FILE="${RUNNER_TEMP}/restic-password"
@@ -460,7 +460,7 @@ jobs:
             exit 1
           fi
 
-          printf 'ci-restic-password\\n' > "${RESTIC_PASSWORD_FILE}"
+          printf 'ci-restic-password\n' > "${RESTIC_PASSWORD_FILE}"
           chmod 600 "${RESTIC_PASSWORD_FILE}"
 
           if PGPASSWORD=forbidden bash deploy/backup/backup.sh; then
