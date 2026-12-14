@@ -491,7 +491,7 @@ jobs:
           snapshot_count="$(restic snapshots --json | jq -er 'length')"
           test "${snapshot_count}" -eq 1
 
-          createdb orvex_restore
+          createdb --no-password orvex_restore
           export ORVEX_RESTORE_DATABASE_URL="postgres://postgres@127.0.0.1:5432/orvex_restore"
           bash deploy/backup/restore.sh "${snapshot_id}"
           # The second restore must be refused because the target is no longer empty.
