@@ -116,11 +116,3 @@ done
 
 docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
 printf 'Production preflight passed. No services were started.\n'
- "$ENV_FILE" || fail "set ORVEX_RELEASE"
-release_version="$(sed -n 's/^ORVEX_RELEASE=//p' "$ENV_FILE")"
-for image_variable in ORVEX_API_IMAGE ORVEX_WORKER_IMAGE ORVEX_DASHBOARD_IMAGE; do
-  image_reference="$(sed -n "s/^${image_variable}=//p" "$ENV_FILE")"
-  [[ "$image_reference" =~ ^[^[:space:]@]+:${release_version}@sha256:[a-f0-9]{64}$ ]] || fail "$image_variable must use ORVEX_RELEASE and a SHA-256 digest"
-done
-docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
-printf 'Production preflight passed. No services were started.\n'
