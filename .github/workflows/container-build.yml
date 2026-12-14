@@ -321,7 +321,7 @@ jobs:
             if gradle -p apps/paper-plugin clean build shadowJar 2>&1 | tee "${log_file}"; then
               exit 0
             fi
-            if ! grep -Eqi 'HTTP 429|status code 429|Too Many Requests' "${log_file}"; then
+            if ! grep -Eqi 'HTTP 429|status code 429|Too Many Requests|HTTP 502|status code 502|Bad Gateway' "${log_file}"; then
               echo "Gradle failed for a reason other than Maven rate limiting; not retrying."
               exit 1
             fi
@@ -330,7 +330,7 @@ jobs:
               exit 1
             fi
             delay=$((attempt * 30))
-            echo "Maven Central returned HTTP 429. Retrying Gradle in ${delay}s (attempt ${attempt}/4)."
+            echo "Maven Central returned HTTP 429. Retrying Gradle in ${delay}s (attempt ${attempt}/6)."
             sleep "${delay}"
           done
       - name: Download Paper 1.21.4 server
