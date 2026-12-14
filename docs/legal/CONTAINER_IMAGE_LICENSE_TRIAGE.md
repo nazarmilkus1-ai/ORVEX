@@ -430,3 +430,63 @@ The Dashboard inventory contains 68 binary packages across 58 distinct APK sourc
 - `openssl`: `libcrypto3`, `libssl3`.
 
 The current final-image legal-text set contains no additional source-owned notice path for these groups. Source origin is therefore retained as evidence metadata, not converted automatically into a shared notice candidate. All 63 Dashboard packages without a direct/shared notice mapping remain open for source archive, file-level license and required-notice review.
+
+
+## Exact Alpine source recipe commit inventory. 14 Dec 2026
+
+The container audit now reads both source-origin and repository-commit metadata from the APK installed database and emits `package-source-map.csv`. The table preserves the binary package name and version, source origin, full 40-character aports commit, and direct commit URL. A commit is recorded only when the value is a valid full Git hash; missing or malformed values remain blank. This is source-revision evidence, not a license conclusion.
+
+### Fresh Dashboard source-revision results
+
+Container Build run `49369799984`, commit `60ebcb12ef3eb6c59391b041dd9a936fbfe15b39bfa37913901c53b3b7547821`:
+
+- Dashboard artifact `16798633073`, ZIP SHA-256 `6ffcb4acc09f676fd1f5f72cc38b53d411099867b9703e867d3ec3736d6c74d9`.
+- `package-source-map.csv` SHA-256 `6df8e9ffdc4c8df6c01cc7ac4f5f7d82952d18c6a5757654feddf158fb3fceb1`.
+- 68 binary package rows, 58 source origins, 63 rows with exact aports commits, and 47 distinct commit IDs.
+- Five packages have no valid `c:` commit value in the installed APK database: `nginx 1.27.5-r1`, `nginx-module-geoip 1.27.5-r1`, `nginx-module-image-filter 1.27.5-r1`, `nginx-module-njs 1.27.5.0.8.10-r1`, and `nginx-module-xslt 1.27.5-r1`. No commit was guessed from a version-only lookup.
+- The five Nginx packages still have package-owned COPYRIGHT paths in the final image. The absence of a source commit is separate from that notice-path evidence.
+
+The API artifact `16799326069` (SHA-256 `dfb5b758e9cff81702fee3e2cfcdf4d22392bdc93de281eb8a2ccd72df6fe562`) and Worker artifact `16796949816` (SHA-256 `a881316f28e9776a448dbc76770db3b079ad83b8b5412e32d8de2241055361a2`) each contain only the CSV header because those runtime images use Debian packages, not APK packages.
+
+### Exact-version source recipe cross-check
+
+The full commit links are in `package-source-map.csv`. Twelve important source origins were opened at the exact commit recorded by the installed APK metadata. The version and revision below match the image inventory and the exact APKBUILD at that commit:
+
+| Runtime package/version | Source package | Exact source commit | APKBUILD license metadata |
+|---|---|---|---|
+| `busybox 1.37.0-r12` | `busybox` | [9c496089](https://github.com/alpinelinux/aports/blob/9c49608930ef6a9936750e9e39edec56b3db9cd5/main/busybox/APKBUILD) | `GPL-2.0-only` |
+| `curl 8.12.1-r1` / `libcurl` | `curl` | [f7044762](https://github.com/alpinelinux/aports/blob/f7044762c3757181b5b0f7689cbf305a07215887/main/curl/APKBUILD) | `curl` custom identifier. Keep unresolved; do not translate automatically. |
+| `openssl 3.3.3-r0` / `libssl3` / `libcrypto3` | `openssl` | [ddbf4a43](https://github.com/alpinelinux/aports/blob/ddbf4a43b534e1e2da4ccb72bdc4ffcd9b85ce03/main/openssl/APKBUILD) | `Apache-2.0` |
+| `gettext 0.22.5-r0` | `gettext` | [c49ded5d](https://github.com/alpinelinux/aports/blob/c49ded5d54b708768165f7a99589464cd5c5eeee/main/gettext/APKBUILD) | Source: `GPL-3.0-or-later AND LGPL-2.1-or-later AND MIT`; the recipe separately marks libintl as `LGPL-2.1-or-later`. |
+| `musl 1.2.5-r9` | `musl` | [efd4d5df](https://github.com/alpinelinux/aports/blob/efd4d5df7be0ea48d98512671f676fc5ceb14899/main/musl/APKBUILD) | musl: `MIT`; musl-utils has a distinct `MIT AND BSD-2-Clause AND GPL-2.0-or-later` expression. |
+| `ncurses 6.5_p20241006-r3` | `ncurses` | [2cf24c79](https://github.com/alpinelinux/aports/blob/2cf24c798675a7f7deb2603c350d4adc7b59c8bb/main/ncurses/APKBUILD) | `X11` |
+| `ca-certificates 20241121-r1` | `ca-certificates` | [707ff77a](https://github.com/alpinelinux/aports/blob/707ff77afebd8ef5bd60f3a5dd1b08f8c480f531/main/ca-certificates/APKBUILD) | `MPL-2.0 AND MIT` |
+| `libwebp 1.4.0-r0` | `libwebp` | [9e9632ef](https://github.com/alpinelinux/aports/blob/9e9632efda29b66bba6f82b0010a94660831760e/main/libwebp/APKBUILD) | `BSD-3-Clause` |
+| `libuuid 2.40.4-r1` | `util-linux` | [67123673](https://github.com/alpinelinux/aports/blob/67123673d9594a0de26838c585ce77ac2e75e7de/main/util-linux/APKBUILD) | Multi-license source recipe with per-file/subpackage license assignments. Inspect the libuuid-specific section; do not apply the source-wide expression to the shared library. |
+| `zstd-libs 1.5.6-r2` | `zstd` | [5c2ddf18](https://github.com/alpinelinux/aports/blob/5c2ddf18f193dafdd25ae7391d96c7e30766eecd/main/zstd/APKBUILD) | `BSD-3-Clause OR GPL-2.0-or-later` |
+| `freetype 2.13.3-r0` | `freetype` | [9404f860](https://github.com/alpinelinux/aports/blob/9404f86086f8e5c970b156336e71c56828a1e587/main/freetype/APKBUILD) | `FTL OR GPL-2.0-or-later` |
+| `libgcrypt 1.10.3-r1` | `libgcrypt` | [40176cc1](https://github.com/alpinelinux/aports/blob/40176cc16c5dfa243d502fa9e1f7b9e68ebcad0b/main/libgcrypt/APKBUILD) | `LGPL-2.1-or-later AND GPL-2.0-or-later` |
+
+These are exact source recipe declarations for the installed source revisions. They do not establish that every term applies to each binary package or every file in a subpackage. The `curl` identifier remains non-standard. The util-linux source recipe has per-file license assignments, so the `libuuid` section needs dedicated file-level mapping. Preserve the scanner's original SBOM expressions until that mapping is complete.
+
+### Refreshed license and notice counts
+
+| Image | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts | Direct notice paths | Shared-source candidates | No direct/shared notice candidate |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| API | 106 | 19 | 79 | 21 | 103 | 105 | 104 | 2 | 0 |
+| Worker | 91 | 14 | 68 | 15 | 89 | 90 | 89 | 2 | 0 |
+| Dashboard | 68 | 0 | 9 | 6 | 41 | 5 | 5 | 0 | 63 |
+
+No SBOM expressions were rewritten. The 63 Dashboard packages without a direct or shared-source notice candidate remain open for review. Source commits reduce uncertainty about the exact recipe snapshot but do not provide automatic notice coverage or legal clearance.
+
+### CI state for this code commit
+
+On exact commit `60ebcb12ef3eb6c59391b041dd9a936fbfe15b39bfa37913901c53b3b7547821`:
+
+- Container audit parser tests: 17 passed.
+- Rust CI `49369799949`: success.
+- Paper Plugin CI `49369800255`: success.
+- Dependency-lock verification `49369799929`: success.
+- Container Build `49369799984`: Compose validation, parser tests, and all three runtime image builds succeeded; the full staging stack verification was still running when this entry was recorded.
+
+PR #7 remains Draft/open/unmerged. All three images remain uncleared for proprietary commercial distribution pending file-level source mapping, notice review, and legal compatibility assessment. This is a technical evidence record, not legal advice or release approval.
