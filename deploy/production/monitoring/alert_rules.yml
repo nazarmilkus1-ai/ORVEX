@@ -36,10 +36,16 @@ groups:
           severity: warning
         annotations:
           summary: ORVEX worker encountered outbox processing errors
-      - alert: OrvexWorkerNoRecentPoll
-        expr: time() - orvex_worker_last_batch_timestamp_seconds > 180
+      - alert: OrvexWorkerRepeatedDeliveryRetries
+        expr: increase(orvex_worker_events_retried_total[10m]) >= 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: ORVEX worker is repeatedly retrying outbox delivery\n      - alert: OrvexWorkerNoRecentBatchCompletion
+        expr: time() - orvex_worker_last_batch_timestamp_seconds > 3600
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: ORVEX worker has not completed a batch poll recently
+          summary: ORVEX worker has not completed an outbox batch for one hour
