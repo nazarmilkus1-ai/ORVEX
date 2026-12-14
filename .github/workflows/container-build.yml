@@ -35,6 +35,7 @@ on:
       - "deploy/staging/**"
       - "deploy/backup/**"
       - "deploy/production/**"
+      - "deploy/backup/**"
       - "scripts/audit_container_image.py"
       - "scripts/collect_apk_doc_notices.sh"
       - "docs/legal/**"
@@ -404,7 +405,6 @@ jobs:
           sudo apt-get install --yes postgresql-client restic jq
       - name: Exercise backup, retention, and restore
         env:
-          PGPASSWORD: postgres
           PGHOST: 127.0.0.1
           PGPORT: "5432"
           PGUSER: postgres
@@ -412,7 +412,11 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          export ORVEX_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/orvex_test"
+          export ORVEX_DATABASE_URL="postgres://postgres@127.0.0.1:5432/orvex_test"
+          export PGPASSFILE="${RUNNER_TEMP}/postgres.pgpass"
+          export ORVEX_RESTORE_PGPASSFILE="${RUNNER_TEMP}/postgres.pgpass"
+          printf '127.0.0.1:5432:orvex_test:postgres:postgres\n127.0.0.1:5432:orvex_restore:postgres:postgres\n' > "${PGPASSFILE}"
+          chmod 600 "${PGPASSFILE}"
           export RESTIC_REPOSITORY="${RUNNER_TEMP}/orvex-restic-repository"
           export RESTIC_PASSWORD_FILE="${RUNNER_TEMP}/restic-password"
           export ORVEX_BACKUP_LOCK_FILE="${RUNNER_TEMP}/backup.lock"
@@ -438,7 +442,7 @@ jobs:
           test "${snapshot_count}" -eq 1
 
           createdb orvex_restore
-          export ORVEX_RESTORE_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/orvex_restore"
+          export ORVEX_RESTORE_DATABASE_URL="postgres://postgres@127.0.0.1:5432/orvex_restore"
           bash deploy/backup/restore.sh "${snapshot_id}"
           # The second restore must be refused because the target is no longer empty.
           if bash deploy/backup/restore.sh "${snapshot_id}"; then
