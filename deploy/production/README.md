@@ -61,11 +61,11 @@ Enable email delivery only after replacing the SMTP example values in `.env`, se
 
 ## Private monitoring profile
 
-The optional monitoring profile runs Prometheus and Grafana on the internal backend network. Prometheus scrapes API `/metrics` and the email Worker on port 9090. The Worker exposes `/health/live`, database-backed `/health/ready`, and Prometheus counters for batch errors, claimed/published/retried events, lease loss and last successful poll time. Docker marks the Worker unhealthy when PostgreSQL readiness fails.
+The optional monitoring profile runs Prometheus and Grafana on the internal backend network. Prometheus scrapes API `/metrics` and the email Worker on port 9090. The Worker exposes `/health/live`, database-backed `/health/ready`, and Prometheus counters for batch errors, claimed/published/retried events, lease loss, repeated delivery retries and the last completed batch timestamp. Docker marks the Worker unhealthy when PostgreSQL readiness fails.
 
 Create `secrets/grafana_admin_password` with a unique strong password and apply root:10001 ownership and mode 0440. Validate and start both profiles:
 
-    sudo bash preflight.sh --monitoring
+    sudo bash preflight.sh --email --monitoring
     docker compose --env-file .env -f compose.yml --profile email --profile monitoring up -d --build
 
 Grafana is bound to host loopback port 3000 and Prometheus to loopback port 9090. Do not expose either port in the firewall. For remote administration, use an SSH tunnel to the host. Open Grafana at http://127.0.0.1:3000 after connecting the tunnel. Prometheus alerts are evaluated, but this configuration does not deliver notifications. Configure Alertmanager or an external alert receiver before production. Worker metrics are process-local counters and reset after restart. Queue depth, SMTP provider delivery confirmation, backup and TLS monitoring are not yet instrumented.
@@ -89,7 +89,7 @@ The backup job and this deployment stack are separate. Do not assume that a runn
 - Use a managed secret manager with audit/rotation policy for a multi-host or team-operated environment.
 - Configure off-host encrypted backups and prove restoration.
 - Configure Alertmanager or an external notification receiver and test alert delivery.
-- Add backup-job, TLS certificate, queue-depth and SMTP-provider monitoring. Current Prometheus rules evaluate API/Worker scrape health, API 5xx rate, Worker batch errors and Worker poll freshness.
+- Add backup-job, TLS certificate, queue-depth and SMTP-provider monitoring. Current Prometheus rules evaluate API/Worker scrape health, API 5xx rate, API p95 latency, Worker batch errors, repeated delivery retries and stale batch completion.
 - Complete a third-party security review and provider-specific OAuth/SMTP tests.
 - Pin and review all image digests before each release.
 - Review firewall, SSH access, host patching, Docker daemon access and encrypted host storage.
