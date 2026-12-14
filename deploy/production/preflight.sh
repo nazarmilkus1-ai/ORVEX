@@ -45,41 +45,16 @@ for secret in postgres_password api_database_url jwt_secret totp_encryption_key 
   case "$secret" in
     smtp_password)
       if [[ "${1:-}" == "--email" ]]; then
-        [[ -s "$path" ]] || fail "smtp_password must not be empty when enabling email"
-      fi
-      ;;
-    google_client_secret|discord_client_secret|telegram_client_secret)
-      # Empty files keep disabled OAuth providers optional; API config validates enabled triplets.
-      ;;
-    *)
-      [[ -s "$path" ]] || fail "$secret must not be empty"
-      ;;
-  esac
-done
-
-if [[ "${1:-}" == "--email" ]]; then
-  grep -Eq '^ORVEX_SMTP_RELAY=[A-Za-z0-9.-]+ || fail "set ORVEX_RELEASE"
-docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
-printf 'Production preflight passed. No services were started.\n'
- "$ENV_FILE" || fail "set ORVEX_SMTP_RELAY to the SMTP relay hostname"
+  grep -Eq '^ORVEX_SMTP_RELAY=[A-Za-z0-9.-]+$' "$ENV_FILE" || fail "set ORVEX_SMTP_RELAY to the SMTP relay hostname"
   smtp_port="$(sed -n 's/^ORVEX_SMTP_PORT=//p' "$ENV_FILE")"
   [[ "$smtp_port" =~ ^[0-9]+$ ]] && (( smtp_port >= 1 && smtp_port <= 65535 )) || fail "ORVEX_SMTP_PORT must be between 1 and 65535"
-  grep -Eq '^ORVEX_SMTP_USERNAME=.+ || fail "set ORVEX_RELEASE"
-docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
-printf 'Production preflight passed. No services were started.\n'
- "$ENV_FILE" || fail "set ORVEX_SMTP_USERNAME"
-  grep -Eq '^ORVEX_EMAIL_FROM=.*[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+.* || fail "set ORVEX_RELEASE"
-docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
-printf 'Production preflight passed. No services were started.\n'
- "$ENV_FILE" || fail "set a valid ORVEX_EMAIL_FROM address"
+  grep -Eq '^ORVEX_SMTP_USERNAME=.+$' "$ENV_FILE" || fail "set ORVEX_SMTP_USERNAME"
+  grep -Eq '^ORVEX_EMAIL_FROM=.*[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+.*$' "$ENV_FILE" || fail "set a valid ORVEX_EMAIL_FROM address"
   if grep -Eq '^(ORVEX_SMTP_RELAY=smtp\.example\.com|ORVEX_SMTP_USERNAME=replace-me|ORVEX_EMAIL_FROM=.*@example\.com)' "$ENV_FILE"; then
     fail "replace the SMTP example values before enabling email"
   fi
 fi
 
-grep -Eq '^ORVEX_RELEASE=[A-Za-z0-9._-]+ || fail "set ORVEX_RELEASE"
-docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
-printf 'Production preflight passed. No services were started.\n'
- "$ENV_FILE" || fail "set ORVEX_RELEASE"
+grep -Eq '^ORVEX_RELEASE=[A-Za-z0-9._-]+$' "$ENV_FILE" || fail "set ORVEX_RELEASE"
 docker compose --env-file "$ENV_FILE" -f compose.yml config --quiet
 printf 'Production preflight passed. No services were started.\n'
