@@ -53,8 +53,9 @@ Build and start:
     docker compose --env-file .env -f compose.yml ps
     docker compose --env-file .env -f compose.yml logs -f caddy api dashboard postgres
 
-Enable email delivery only after configuring a real SMTP relay and the SMTP password file:
+Enable email delivery only after replacing the SMTP example values in `.env`, setting the SMTP account password in `secrets/smtp_password`, and applying the documented file permissions. Validate the email profile before starting it:
 
+    sudo bash preflight.sh --email
     docker compose --env-file .env -f compose.yml --profile email up -d --build
 
 ## Verification and recovery
