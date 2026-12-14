@@ -100,25 +100,28 @@ Monitor the systemd service result and alert on missed or failed backups. A succ
 ## Restore drill
 
 1. Provision a new, empty PostgreSQL database. Do not point the restore script at the active production database.
-2. List snapshots and choose a specific snapshot ID:
+2. Create a separate mode-0600 pgpass file for the restore target, for example /etc/orvex/postgres-restore.pgpass. It must be owned by orvex-backup and contain a matching host/port/database/user/password entry.
+3. List snapshots and choose a specific snapshot ID:
 
    ```bash
    sudo -u orvex-backup bash -c 'set -a; . /etc/orvex/backup.env; set +a; restic snapshots'
    ```
 
-3. Set ORVEX_RESTORE_DATABASE_URL for the empty target database, then run:
+4. Set a password-free ORVEX_RESTORE_DATABASE_URL and ORVEX_RESTORE_PGPASSFILE, then run:
 
    ```bash
    sudo -u orvex-backup env ORVEX_RESTORE_DATABASE_URL='postgresql://orvex@restore-db.internal:5432/orvex_restore?sslmode=require' ORVEX_RESTORE_PGPASSFILE=/etc/orvex/postgres-restore.pgpass bash deploy/backup/restore.sh SNAPSHOT_ID
    ```
 
-6. Verify migrations, expected table counts, account login, server records and application behavior before switching traffic.
+5. Verify migrations, expected table counts, account login, server records and application behavior before switching traffic.
 
 restore.sh checks that the target database has no user tables, views, sequences or foreign tables before restoring. It uses a single transaction and does not use pg_restore --clean or --create. Existing objects are never dropped.
 
 ## Operational requirements and limitations
 
 - Restic encrypts backup contents. Protect the repository password separately from the object storage credentials and keep an offline recovery copy.
+- PostgreSQL passwords are read from PGPASSFILE, not passed in process arguments. The file must be mode 0600. Database URLs must not contain passwords.
+- Static AWS credentials are read from AWS_SHARED_CREDENTIALS_FILE with mode 0600. Prefer an instance role. Never place AWS secret keys in EnvironmentFile or process environment.
 - PostgreSQL passwords are read from PGPASSFILE, not passed in process arguments. The file must be mode 0600. Database URLs must not contain passwords.
 - Static AWS credentials are read from AWS_SHARED_CREDENTIALS_FILE with mode 0600. Prefer an instance role. Never place AWS secret keys in EnvironmentFile or process environment.
 - The temporary pg_dump archive is plaintext while the backup runs. TMPDIR must be on an encrypted filesystem or a protected encrypted volume. The service uses mode 0600 files, a private temporary namespace and removes the temporary directory on exit.
