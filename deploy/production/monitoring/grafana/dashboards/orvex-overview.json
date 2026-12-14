@@ -216,7 +216,7 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Seconds since Worker poll",
+      "title": "Seconds since Worker batch completion",
       "gridPos": {
         "h": 5,
         "w": 6,
