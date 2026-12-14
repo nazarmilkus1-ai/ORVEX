@@ -43,6 +43,51 @@ def only_unresolved_refs(expression, extracted):
     residual = re.sub(r"[()\s]", "", residual)
     return bool(refs) and not residual
 
+def parse_dpkg_list(content, package, version):
+    """Return normalized installed paths from one dpkg .list file."""
+    rows = []
+    for raw in content.splitlines():
+        path = raw.strip()
+        if not path or path.endswith("/"):
+            continue
+        rows.append((package, version, "deb", path.lstrip("/"), "dpkg-info-list"))
+    return rows
+
+
+def parse_apk_installed(content):
+    """Parse Alpine's installed database (F: directory + R: relative file)."""
+    rows = []
+    current = {}
+    directory = ""
+    def flush():
+        if not current.get("P"):
+            return
+        package = current["P"]
+        version = current.get("V", "")
+        for directory_path, relative_path in current.get("_files", []):
+            joined = "/".join(part.strip("/") for part in (directory_path, relative_path) if part.strip("/"))
+            if joined:
+                rows.append((package, version, "apk", joined, "apk-installed-db"))
+    for raw in content.splitlines() + [""]:
+        if not raw:
+            flush()
+            current = {}
+            directory = ""
+            continue
+        if len(raw) < 2 or raw[1] != ":":
+            continue
+        key, value = raw[0], raw[2:]
+        if key == "P":
+            current["P"] = value
+        elif key == "V":
+            current["V"] = value
+        elif key == "F":
+            directory = value
+        elif key == "R":
+            current.setdefault("_files", []).append((directory, value))
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sbom", type=Path, required=True)
@@ -59,11 +104,21 @@ def main():
     notices_dir.mkdir(exist_ok=True)
     shutil.copy2(args.sbom, args.output_dir / "sbom.spdx.json")
     distro, notice_rows = "Not identified", []
+    dpkg_lists, apk_database = {}, None
     with tarfile.open(fileobj=sys.stdin.buffer if args.rootfs_tar == "-" else None,
                       name=None if args.rootfs_tar == "-" else args.rootfs_tar,
                       mode="r|*" if args.rootfs_tar == "-" else "r:*") as archive:
         for member in archive:
             path = member.name.removeprefix("./").lstrip("/")
+            if member.isfile() and path.startswith("var/lib/dpkg/info/") and path.endswith(".list"):
+                package_name = path.rsplit("/", 1)[-1][:-5]
+                source = archive.extractfile(member)
+                if source:
+                    dpkg_lists[package_name] = source.read(16 * 1024 * 1024).decode("utf-8", "replace")
+            if member.isfile() and path in ("lib/apk/db/installed", "var/lib/apk/db/installed"):
+                source = archive.extractfile(member)
+                if source:
+                    apk_database = source.read(64 * 1024 * 1024).decode("utf-8", "replace")
             if path in ("etc/os-release", "usr/lib/os-release") and member.isfile():
                 source = archive.extractfile(member)
                 if source:
@@ -116,6 +171,19 @@ def main():
         rows.append({"name": package.get("name", "UNKNOWN"), "version": package.get("versionInfo", ""),
                      "type": package_type, "license_declared": declared, "license_concluded": concluded,
                      "unresolved_license_refs": ";".join(unresolved_refs), "review": review, "purl": purl})
+    installed_rows = []
+    for package_name, content in sorted(dpkg_lists.items()):
+        package = next((item for item in packages
+                        if item.get("name", "").lower() == package_name.lower()
+                        and package_purl(item).startswith("pkg:deb/")), None)
+        if package:
+            installed_rows.extend(parse_dpkg_list(content, package_name, package.get("versionInfo", "")))
+    if apk_database is not None:
+        installed_rows.extend(parse_apk_installed(apk_database))
+    with (args.output_dir / "package-files.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["package", "version", "ecosystem", "installed_path", "evidence_source"])
+        writer.writerows(sorted(set(installed_rows)))
     with (args.output_dir / "package-inventory.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=["name", "version", "type", "license_declared", "license_concluded", "unresolved_license_refs", "review", "purl"])
         writer.writeheader()
@@ -160,10 +228,12 @@ def main():
         lines.append("No matching legal-text files were discovered under the scanned documentation/license directories. Manual review is required.")
     lines += ["", "## Full package inventory", "",
               "The accompanying package-inventory.csv contains detected package name, version, ecosystem, license expression, and package URL.",
+              f"- Installed package-file mappings recorded: {len(installed_rows)} (see package-files.csv).",
               "", "## Scope limits", "",
               "- SBOM scanners can miss components or fail to determine license expressions.",
               "- License metadata is not a substitute for checking the actual license and notice text.",
               "- Legal files outside the scanned directories or with non-standard names may not be detected.",
+              "- Installed-file mappings are sourced from dpkg .list files or the Alpine installed database. They are package-manager records, not proof of source-file licensing or notice coverage.",
               "- The image build toolchain and intermediate builder-stage packages are excluded because they are not part of this final runtime image.",
               "- The report is a technical inventory, not legal advice or release clearance.", ""]
     (args.output_dir / "CONTAINER_IMAGE_LICENSE_AUDIT.md").write_text("\n".join(lines), encoding="utf-8")

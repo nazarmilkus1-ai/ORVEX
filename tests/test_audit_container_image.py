@@ -1,0 +1,54 @@
+import importlib.util
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "audit_container_image.py"
+SPEC = importlib.util.spec_from_file_location("audit_container_image", SCRIPT)
+AUDIT = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(AUDIT)
+
+
+class DpkgListTests(unittest.TestCase):
+    def test_parses_paths_and_normalizes_leading_slash(self):
+        rows = AUDIT.parse_dpkg_list(
+            "/usr/bin/example\n/usr/share/doc/example/copyright\n\n",
+            "example", "1.2.3"
+        )
+        self.assertEqual(rows, [
+            ("example", "1.2.3", "deb", "usr/bin/example", "dpkg-info-list"),
+            ("example", "1.2.3", "deb", "usr/share/doc/example/copyright", "dpkg-info-list"),
+        ])
+
+    def test_ignores_empty_lines_and_directory_entries(self):
+        self.assertEqual(AUDIT.parse_dpkg_list("/usr/share/example/\n\n", "example", "1"), [])
+
+
+class ApkInstalledDatabaseTests(unittest.TestCase):
+    def test_maps_files_to_current_directory_and_package_version(self):
+        database = """P:nginx
+V:1.27.5-r1
+A:x86_64
+F:usr/sbin
+R:nginx
+F:etc/nginx
+R:nginx.conf
+
+P:tzdata
+V:2025b-r0
+A:x86_64
+F:usr/share/zoneinfo
+R:UTC
+"""
+        rows = AUDIT.parse_apk_installed(database)
+        self.assertEqual(rows, [
+            ("nginx", "1.27.5-r1", "apk", "usr/sbin/nginx", "apk-installed-db"),
+            ("nginx", "1.27.5-r1", "apk", "etc/nginx/nginx.conf", "apk-installed-db"),
+            ("tzdata", "2025b-r0", "apk", "usr/share/zoneinfo/UTC", "apk-installed-db"),
+        ])
+
+    def test_ignores_records_without_package_name(self):
+        self.assertEqual(AUDIT.parse_apk_installed("V:1\nF:usr/bin\nR:tool\n"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
