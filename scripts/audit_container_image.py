@@ -59,6 +59,26 @@ def parse_dpkg_list(content, package, version):
     return rows
 
 
+def parse_dpkg_status(content):
+    """Return installed binary package -> source package names from dpkg status."""
+    result = {}
+    for paragraph in re.split(r"\n\s*\n", content):
+        fields = {}
+        for line in paragraph.splitlines():
+            if not line or line[0].isspace() or ": " not in line:
+                continue
+            key, value = line.split(": ", 1)
+            fields[key] = value
+        package = fields.get("Package")
+        status = fields.get("Status", "")
+        if not package or not status.endswith(" installed"):
+            continue
+        source_value = fields.get("Source", package)
+        source_package = source_value.split(" (", 1)[0].strip() or package
+        result[package] = source_package
+    return result
+
+
 def filter_installed_paths(rows, image_paths):
     """Keep only package-list paths that exist as files or links in the image tar."""
     return [row for row in rows if row[3] in image_paths]
@@ -68,29 +88,40 @@ def package_type_from_purl(purl):
     return purl.split("/", 1)[0].removeprefix("pkg:") if purl else "unknown"
 
 
-def build_package_notice_map(packages, installed_rows, notice_paths):
-    """Correlate exact package-owned installed paths with extracted notice paths."""
-    by_package = {}
+def build_package_notice_map(packages, installed_rows, notice_paths, package_sources=None):
+    """Correlate direct notices and candidate notices shared by Debian source packages."""
+    package_sources = package_sources or {}
+    direct_by_package = {}
+    notices_by_source = {}
     for package, version, ecosystem, path, _source in installed_rows:
-        if path in notice_paths:
-            by_package.setdefault((package, version, ecosystem), []).append(path)
+        if path not in notice_paths:
+            continue
+        direct_by_package.setdefault((package, version, ecosystem), []).append(path)
+        if ecosystem == "deb":
+            source_package = package_sources.get(package, package)
+            notices_by_source.setdefault(source_package, set()).add(path)
     result = []
     for package in packages:
         name, version = package.get("name", "UNKNOWN"), package.get("versionInfo", "")
         ecosystem = package_type_from_purl(package_purl(package))
-        paths = sorted(set(by_package.get((name, version, ecosystem), [])))
+        source_package = package_sources.get(name, name) if ecosystem == "deb" else ""
+        paths = sorted(set(direct_by_package.get((name, version, ecosystem), [])))
         if paths:
-            result.extend((name, version, ecosystem, path, "DIRECT_PACKAGE_PATH_MATCH") for path in paths)
+            result.extend((name, version, ecosystem, source_package, path, "DIRECT_PACKAGE_PATH_MATCH") for path in paths)
+        elif ecosystem == "deb" and source_package in notices_by_source:
+            for path in sorted(notices_by_source[source_package]):
+                result.append((name, version, ecosystem, source_package, path, "SHARED_SOURCE_PACKAGE_CANDIDATE"))
         else:
-            result.append((name, version, ecosystem, "", "NO_DIRECT_MATCH"))
+            result.append((name, version, ecosystem, source_package, "", "NO_DIRECT_MATCH"))
     return result
 
 
 def package_notice_counts(rows):
-    """Count distinct packages, not notice paths, in the mapping summary."""
-    direct = {row[0] for row in rows if row[4] == "DIRECT_PACKAGE_PATH_MATCH"}
-    unmatched = {row[0] for row in rows if row[4] == "NO_DIRECT_MATCH"}
-    return len(direct), len(unmatched)
+    """Count distinct packages by evidence class, not by number of notice paths."""
+    direct = {row[0] for row in rows if row[5] == "DIRECT_PACKAGE_PATH_MATCH"}
+    shared = {row[0] for row in rows if row[5] == "SHARED_SOURCE_PACKAGE_CANDIDATE"}
+    unmatched = {row[0] for row in rows if row[5] == "NO_DIRECT_MATCH"}
+    return len(direct), len(shared), len(unmatched)
 
 
 def parse_apk_installed(content):
@@ -143,7 +174,7 @@ def main():
     notices_dir.mkdir(exist_ok=True)
     shutil.copy2(args.sbom, args.output_dir / "sbom.spdx.json")
     distro, notice_rows = "Not identified", []
-    dpkg_lists, apk_database, image_paths = {}, None, set()
+    dpkg_lists, apk_database, dpkg_status, image_paths = {}, None, None, set()
     with tarfile.open(fileobj=sys.stdin.buffer if args.rootfs_tar == "-" else None,
                       name=None if args.rootfs_tar == "-" else args.rootfs_tar,
                       mode="r|*" if args.rootfs_tar == "-" else "r:*") as archive:
@@ -156,6 +187,10 @@ def main():
                 source = archive.extractfile(member)
                 if source:
                     dpkg_lists[package_name] = source.read(16 * 1024 * 1024).decode("utf-8", "replace")
+            if member.isfile() and path == "var/lib/dpkg/status":
+                source = archive.extractfile(member)
+                if source:
+                    dpkg_status = source.read(64 * 1024 * 1024).decode("utf-8", "replace")
             if member.isfile() and path in ("lib/apk/db/installed", "var/lib/apk/db/installed"):
                 source = archive.extractfile(member)
                 if source:
@@ -224,14 +259,16 @@ def main():
         installed_rows.extend(parse_apk_installed(apk_database))
     installed_rows = filter_installed_paths(installed_rows, image_paths)
     notice_paths = {path for path, _filename, _size, _digest in notice_rows}
+    package_sources = parse_dpkg_status(dpkg_status or "")
     package_notice_rows = build_package_notice_map(
         [p for p in packages if package_purl(p).startswith(("pkg:deb/", "pkg:apk/"))],
         installed_rows,
         notice_paths,
+        package_sources,
     )
     with (args.output_dir / "package-notice-map.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["package", "version", "ecosystem", "notice_path", "mapping_status"])
+        writer.writerow(["package", "version", "ecosystem", "source_package", "notice_path", "mapping_status"])
         writer.writerows(package_notice_rows)
     with (args.output_dir / "package-files.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
@@ -241,7 +278,7 @@ def main():
         writer = csv.DictWriter(handle, fieldnames=["name", "version", "type", "license_declared", "license_concluded", "unresolved_license_refs", "review", "purl"])
         writer.writeheader()
         writer.writerows(rows)
-    direct_notice_packages, unmatched_notice_packages = package_notice_counts(package_notice_rows)
+    direct_notice_packages, shared_source_notice_packages, unmatched_notice_packages = package_notice_counts(package_notice_rows)
     lines = [
         f"# Container image license audit: {args.image}", "",
         f"- Image reference: {args.image}", f"- Runtime distribution: {distro}",
@@ -256,7 +293,8 @@ def main():
         f"- Packages flagged for manual license review: {len(review_rows)}",
         f"- Runtime legal-text files extracted: {len(notice_rows)}",
         f"- Packages with direct installed-path notice matches: {direct_notice_packages}",
-        f"- Packages without direct installed-path notice matches: {unmatched_notice_packages}", "",
+        f"- Packages with shared-source notice candidates: {shared_source_notice_packages}",
+        f"- Packages without direct or shared-source notice matches: {unmatched_notice_packages}", "",
         "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, and /usr/local/share/licenses. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
         "", "## Packages by ecosystem", "", "| Ecosystem | Package records |", "|---|---:|"
     ]
@@ -290,6 +328,7 @@ def main():
               "- SBOM scanners can miss components or fail to determine license expressions.",
               "- License metadata is not a substitute for checking the actual license and notice text.",
               "- Legal files outside the scanned directories or with non-standard names may not be detected.",
+              "- Debian source-package names are read from dpkg status metadata. Shared-source notice candidates are not legal conclusions and require file-level source mapping.",
               "- Installed-file mappings are sourced from dpkg .list files or the Alpine installed database. They are package-manager records, not proof of source-file licensing or notice coverage.",
               "- The image build toolchain and intermediate builder-stage packages are excluded because they are not part of this final runtime image.",
               "- The report is a technical inventory, not legal advice or release clearance.", ""]
