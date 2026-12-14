@@ -5,7 +5,7 @@ import argparse, csv, hashlib, io, json, re, shutil, sys, tarfile
 from collections import Counter
 from pathlib import Path
 
-LEGAL_BASENAME = re.compile(r"^(license|licence|copying|notice|copyright|patents|unlicense)([._ -].*)?$", re.I)
+LEGAL_BASENAME = re.compile(r"(^|[._ -])(licenses?|licences?|copy|copying|copyrights?|notices?|patents?|unlicense|legal)([._ -]|$)", re.I)
 LEGAL_ROOTS = ("usr/share/doc/", "usr/share/licenses/", "usr/local/share/licenses/")
 MAX_NOTICE_BYTES = 5 * 1024 * 1024
 
@@ -89,13 +89,13 @@ def package_type_from_purl(purl):
 
 
 def notice_kind_from_path(path):
-    """Classify the kind of legal text without treating patent notices as licenses."""
+    """Classify a legal document from filename tokens, keeping patent files distinct."""
     basename = path.rsplit("/", 1)[-1].lower()
-    if basename.startswith("patents"):
+    if re.search(r"(^|[._ -])patents?([._ -]|$)", basename):
         return "PATENT_NOTICE"
-    if basename.startswith(("license", "licence", "copying", "unlicense")):
+    if re.search(r"(^|[._ -])(licenses?|licences?|copy|copying|unlicense)([._ -]|$)", basename):
         return "LICENSE_TEXT"
-    if basename.startswith(("copyright", "notice")):
+    if re.search(r"(^|[._ -])(copyrights?|notices?)([._ -]|$)", basename):
         return "COPYRIGHT_NOTICE"
     return "OTHER_LEGAL_TEXT"
 
@@ -267,9 +267,9 @@ def parse_apk_doc_notice_map(content):
         )
         if not source_package or not doc_package.endswith("-doc") or not doc_version:
             continue
-        if not legal_source_path or not LEGAL_BASENAME.match(basename):
+        if not legal_source_path:
             continue
-        if not bundled_path.startswith(LEGAL_ROOTS) or not LEGAL_BASENAME.match(bundled_path.rsplit("/", 1)[-1]):
+        if not bundled_path.startswith(LEGAL_ROOTS) or not LEGAL_BASENAME.search(bundled_path.rsplit("/", 1)[-1]):
             continue
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             continue
@@ -293,7 +293,8 @@ def main():
     notices_dir.mkdir(exist_ok=True)
     shutil.copy2(args.sbom, args.output_dir / "sbom.spdx.json")
     distro, notice_rows = "Not identified", []
-    dpkg_lists, apk_database, dpkg_status, apk_doc_notice_manifest, image_paths = {}, None, None, None, set()
+    dpkg_lists, apk_database, dpkg_status = {}, None, None
+    apk_doc_notice_manifest, apk_doc_file_inventory, image_paths = None, None, set()
     with tarfile.open(fileobj=sys.stdin.buffer if args.rootfs_tar == "-" else None,
                       name=None if args.rootfs_tar == "-" else args.rootfs_tar,
                       mode="r|*" if args.rootfs_tar == "-" else "r:*") as archive:
@@ -318,6 +319,10 @@ def main():
                 source = archive.extractfile(member)
                 if source:
                     apk_doc_notice_manifest = source.read(16 * 1024 * 1024).decode("utf-8", "replace")
+            if member.isfile() and path == "usr/share/doc/ORVEX/apk-doc-file-inventory.tsv":
+                source = archive.extractfile(member)
+                if source:
+                    apk_doc_file_inventory = source.read(32 * 1024 * 1024).decode("utf-8", "replace")
             if path in ("etc/os-release", "usr/lib/os-release") and member.isfile():
                 source = archive.extractfile(member)
                 if source:
@@ -328,9 +333,12 @@ def main():
                             key, value = line.split("=", 1)
                             values[key] = value.strip().strip('"')
                     distro = " ".join(x for x in (values.get("ID"), values.get("VERSION_ID"), values.get("PRETTY_NAME")) if x) or distro
-            if not member.isfile() or not path.startswith(LEGAL_ROOTS):
+            if not member.isfile():
                 continue
-            if not LEGAL_BASENAME.match(path.rsplit("/", 1)[-1]) or member.size > MAX_NOTICE_BYTES:
+            basename = path.rsplit("/", 1)[-1]
+            in_license_directory = path.startswith(("usr/share/licenses/", "usr/local/share/licenses/"))
+            named_legal_doc = path.startswith("usr/share/doc/") and LEGAL_BASENAME.search(basename)
+            if not (in_license_directory or named_legal_doc) or member.size > MAX_NOTICE_BYTES:
                 continue
             source = archive.extractfile(member)
             if source is None:
@@ -403,6 +411,10 @@ def main():
     )
     if apk_doc_notice_manifest is not None:
         (args.output_dir / "apk-doc-notice-map.tsv").write_text(apk_doc_notice_manifest, encoding="utf-8")
+    indexed_apk_doc_files = 0
+    if apk_doc_file_inventory is not None:
+        (args.output_dir / "apk-doc-file-inventory.tsv").write_text(apk_doc_file_inventory, encoding="utf-8")
+        indexed_apk_doc_files = max(0, len(apk_doc_file_inventory.splitlines()) - 1)
     with (args.output_dir / "package-notice-map.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["package", "version", "ecosystem", "source_package", "notice_path", "mapping_status", "notice_kind"])
@@ -453,7 +465,8 @@ def main():
         f"- Packages mapped to patent notices: {notice_kind_package_counts['PATENT_NOTICE']}",
         f"- Packages mapped to copyright notices: {notice_kind_package_counts['COPYRIGHT_NOTICE']}",
         f"- Packages with patent-only notice candidates: {len(patent_only_packages)}", "",
-        f"- Alpine source origins with extracted -doc notices: {len(apk_doc_notice_sources)}", "",
+        f"- Alpine source origins with extracted -doc notices: {len(apk_doc_notice_sources)}",
+        f"- Files indexed from exact-version Alpine -doc packages: {indexed_apk_doc_files} (see apk-doc-file-inventory.tsv)", "",
         "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, and /usr/local/share/licenses. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
         "", "## Packages by ecosystem", "", "| Ecosystem | Package records |", "|---|---:|"
     ]

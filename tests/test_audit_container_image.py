@@ -166,6 +166,19 @@ openssl\topenssl-doc\t3.3.3-r0\tusr/share/doc/openssl/LICENSE\tusr/share/license
             "openssl": {("usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt", "LICENSE_TEXT")},
         })
 
+    def test_maps_plural_and_embedded_legal_name_paths(self):
+        manifest = """source_package\tdoc_package\tdoc_version\tsource_path\tbundled_path\tsha256
+demo\tdemo-doc\t1.0\tusr/share/doc/demo/LICENSES\tusr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+other\tother-doc\t2.0\tusr/share/doc/other/README.license\tusr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+third\tthird-doc\t3.0\tusr/share/doc/third/copyrights.txt\tusr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt\tcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+"""
+        rows = AUDIT.parse_apk_doc_notice_map(manifest)
+        self.assertEqual(rows, {
+            "demo": {("usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt", "LICENSE_TEXT")},
+            "other": {("usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt", "LICENSE_TEXT")},
+            "third": {("usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt", "COPYRIGHT_NOTICE")},
+        })
+
     def test_rejects_nonlegal_paths_invalid_hashes_and_non_doc_packages(self):
         manifest = """source_package\tdoc_package\tdoc_version\tsource_path\tbundled_path\tsha256
 demo\tdemo-doc\t1.0\tusr/share/doc/demo/README.md\tusr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -288,7 +301,11 @@ R:UTC
 
     def test_classifies_patent_and_license_documents_separately(self):
         self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/LICENSE"), "LICENSE_TEXT")
+        self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/LICENSES"), "LICENSE_TEXT")
+        self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/README.license"), "LICENSE_TEXT")
+        self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/COPY"), "LICENSE_TEXT")
         self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/PATENTS"), "PATENT_NOTICE")
+        self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/copyrights.txt"), "COPYRIGHT_NOTICE")
         self.assertEqual(AUDIT.notice_kind_from_path("usr/share/licenses/nginx/COPYRIGHT"), "COPYRIGHT_NOTICE")
 
     def test_patent_only_shared_source_candidate_is_not_a_license_text(self):
