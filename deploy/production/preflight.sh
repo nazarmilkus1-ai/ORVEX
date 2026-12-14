@@ -21,6 +21,9 @@ for argument in "$@"; do
 done
 
 [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || fail "copy .env.example to .env"
+env_metadata="$(stat -c '%u:%g:%a' "$ENV_FILE")"
+[[ "$env_metadata" == "0:0:600" ]] || fail ".env must be owned by root:root with mode 600"
+
 if ! awk -F= '
   /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=/ {
     key = $1
@@ -43,7 +46,14 @@ grep -Eq '^PROMETHEUS_IMAGE=[^[:space:]]+@sha256:[a-f0-9]{64}$' "$ENV_FILE" || f
 grep -Eq '^GRAFANA_IMAGE=[^[:space:]]+@sha256:[a-f0-9]{64}$' "$ENV_FILE" || fail "GRAFANA_IMAGE must use a verified SHA-256 digest"
 grep -Eq '^ALERTMANAGER_IMAGE=[^[:space:]]+@sha256:[a-f0-9]{64}$' "$ENV_FILE" || fail "ALERTMANAGER_IMAGE must use a verified SHA-256 digest"
 
-[[ -d "$SECRETS_DIR" && ! -L "$SECRETS_DIR" ]] || fail "create the secrets directory"
+configured_secrets_dir="$(sed -n 's/^ORVEX_SECRETS_DIR=//p' "$ENV_FILE")"
+if [[ -n "$configured_secrets_dir" ]]; then
+  [[ "$configured_secrets_dir" =~ ^(/[A-Za-z0-9._/-]+|\./[A-Za-z0-9._/-]+)$ ]] || fail "ORVEX_SECRETS_DIR must be a simple absolute path or ./relative path"
+  [[ "$configured_secrets_dir" != *"/../"* && "$configured_secrets_dir" != */.. && "$configured_secrets_dir" != *"/./"* ]] || fail "ORVEX_SECRETS_DIR must not contain traversal segments"
+  SECRETS_DIR="$configured_secrets_dir"
+fi
+
+[[ -d "$SECRETS_DIR" && ! -L "$SECRETS_DIR" ]] || fail "create the configured secrets directory"
 dir_metadata="$(stat -c '%u:%g:%a' "$SECRETS_DIR")"
 [[ "$dir_metadata" == "0:10001:710" ]] || fail "secrets directory must be owned by root:10001 with mode 710"
 
