@@ -9,6 +9,9 @@ use orvex_infrastructure_postgres::OutboxMessage;
 use orvex_worker::{EventPublisher, PublishError};
 
 /// SMTP publisher for verification, password recovery and account invitation events.
+///
+/// SMTP delivery is at-least-once. If the relay accepts a message but the
+/// acknowledgement is lost or the worker times out, a retry can send a duplicate.
 #[derive(Clone)]
 pub struct SmtpEmailPublisher {
     transport: AsyncSmtpTransport<Tokio1Executor>,
