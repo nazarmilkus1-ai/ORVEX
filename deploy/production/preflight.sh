@@ -69,7 +69,9 @@ for secret in postgres_password api_database_url jwt_secret totp_encryption_key 
     alertmanager_webhook_url)
       if [[ "$ENABLE_MONITORING" == true ]]; then
         [[ -s "$path" ]] || fail "alertmanager_webhook_url must not be empty when enabling monitoring"
-        grep -Eq '^https://[^[:space:]]+
+        grep -Eq '^https://[^[:space:]]+$' "$path" || fail "alertmanager_webhook_url must contain one HTTPS webhook URL"
+      fi
+      ;;
     google_client_secret|discord_client_secret|telegram_client_secret)
       # Empty files keep disabled OAuth providers optional; API config validates enabled triplets.
       ;;
