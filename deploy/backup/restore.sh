@@ -34,8 +34,8 @@ for command_name in restic pg_restore psql stat; do
   command -v "$command_name" >/dev/null 2>&1 || fail "Required command is missing: $command_name."
 done
 
-if [[ -n "${AWS_ACCESS_KEY_ID:-}" || -n "${AWS_SECRET_ACCESS_KEY:-}" || -n "${AWS_SESSION_TOKEN:-}" ]]; then
-  fail "Do not pass static AWS credentials through environment variables. Use AWS_SHARED_CREDENTIALS_FILE or an instance role."
+if [[ -n "${AWS_ACCESS_KEY_ID:-}" || -n "${AWS_SECRET_ACCESS_KEY:-}" || -n "${AWS_SESSION_TOKEN:-}" || -n "${MINIO_ACCESS_KEY:-}" || -n "${MINIO_SECRET_KEY:-}" ]]; then
+  fail "Do not pass static S3 credentials through environment variables. Use AWS_SHARED_CREDENTIALS_FILE or an instance role."
 fi
 if [[ -n "${AWS_SHARED_CREDENTIALS_FILE:-}" ]]; then
   [[ -f "$AWS_SHARED_CREDENTIALS_FILE" && -r "$AWS_SHARED_CREDENTIALS_FILE" ]] || fail "AWS_SHARED_CREDENTIALS_FILE must point to a readable file."
