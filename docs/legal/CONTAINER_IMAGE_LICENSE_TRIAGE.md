@@ -274,3 +274,71 @@ These are scanner findings, not counts of incompatible packages. Original SPDX e
 4. Keep all images uncleared for proprietary commercial distribution until file-level scope and required notice obligations receive review.
 
 The refreshed audit is technical evidence, not legal advice or release approval. PR #7 remains Draft/open/unmerged. No merge, production deployment, or main-branch change was performed by this audit refresh.
+
+
+## Debian source-package notice correlation. 14.12.2026
+
+The audit now reads `/var/lib/dpkg/status` and extracts the installed binary package's `Source` field. The package notice map distinguishes:
+
+- `DIRECT_PACKAGE_PATH_MATCH`: the package's own dpkg file list includes the extracted notice path.
+- `SHARED_SOURCE_PACKAGE_CANDIDATE`: another installed binary package from the same Debian source package owns the notice path.
+- `NO_DIRECT_MATCH`: neither relationship was found by this metadata pass.
+
+This is a candidate evidence link only. It does not prove that a shared notice covers every binary or bundled file.
+
+### Verified GCC runtime mapping
+
+On the fresh API and Worker artifacts, both `libgcc-s1` and `libstdc++6` report source package `gcc-12` in dpkg status metadata. The installed `gcc-12-base` package also reports source package `gcc-12` and directly owns `usr/share/doc/gcc-12-base/copyright`.
+
+The map therefore records the GCC copyright file as a `SHARED_SOURCE_PACKAGE_CANDIDATE` for `libgcc-s1` and `libstdc++6`. This resolves the missing source-package relationship, but not the file-level licensing analysis: GCC runtime components have distinct GPL, LGPL and GCC Runtime Library Exception terms. The exact shared-library file set still needs comparison against the corresponding stanzas in the GCC copyright notice.
+
+### Latest artifacts with source-package mapping
+
+Container Build run `49312553220`, commit `28d837a05a81a77e0f73445f3f32b4cce98bf633ff24bccc180592a3214d2df6`:
+
+- API artifact `16765081579`, SHA-256 `0dff806081ba7939f8a12f7c8d2384fe32a4d0a5ab9523c21ec5ae90226f13bf`.
+- Worker artifact `16765261458`, SHA-256 `b2cd56b56a24632852e81530ada32ac1982b9201281ddf5037f4d1f21ad0074a`.
+- Dashboard artifact `16765211247`, SHA-256 `e1edd5369c858412505ec09763967fe0ac89f84bf091ce4e3d557d5bfa0e15d6`.
+
+Installed-file inventory coverage remains complete:
+
+| Image | Runtime packages | Packages represented | Installed paths |
+|---|---:|---:|---:|
+| API | 106 | 106 | 3,204 |
+| Worker | 91 | 91 | 3,153 |
+| Dashboard | 68 | 68 | 1,362 |
+
+Direct and shared-source notice correlation:
+
+| Image | Direct package matches | Shared-source candidates | No direct/shared candidate |
+|---|---:|---:|---:|
+| API | 104 | 2 | 0 |
+| Worker | 89 | 2 | 0 |
+| Dashboard | 5 | 0 | 63 |
+
+The direct counts are distinct package counts, not CSV row counts. A package can own more than one matching notice path.
+
+Dashboard's five direct matches are the five Nginx package-specific COPYRIGHT files. The remaining 63 packages still have no direct or shared-source notice candidate in this pass. APK source-origin metadata and exact Alpine v3.21 source package copyright mapping remain outstanding, especially for `tzdata`, `aom-libs`, `libmd`, and `xz-libs`.
+
+### Scanner counts remain unchanged
+
+| Image | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---:|---:|---:|---:|---:|
+| API | 106 | 19 | 79 | 21 | 103 | 105 |
+| Worker | 91 | 14 | 68 | 15 | 89 | 90 |
+| Dashboard | 68 | 0 | 9 | 6 | 41 | 5 |
+
+No SPDX expression was rewritten. No license compatibility or distribution clearance is implied.
+
+### CI status for source-package mapping commit
+
+On exact commit `28d837a05a81a77e0f73445f3f32b4cce98bf633ff24bccc180592a3214d2df6`:
+- Container audit parser unit tests: success.
+- Staging Compose validation: success.
+- API, Worker and Dashboard image builds plus SBOM/audit generation: success.
+- Rust CI: success.
+- Paper Plugin CI: success.
+- Dashboard CI: success.
+- Full staging stack verification and dependency-lock workflow were still running when this entry was written.
+
+The PR remains Draft/open/unmerged. Do not treat candidate source mappings as legal approval. All three images remain uncleared for proprietary commercial distribution pending file-level and legal review.
