@@ -342,3 +342,50 @@ On exact commit `28d837a05a81a77e0f73445f3f32b4cce98bf633ff24bccc180592a3214d2df
 - Full staging stack verification and dependency-lock workflow were still running when this entry was written.
 
 The PR remains Draft/open/unmerged. Do not treat candidate source mappings as legal approval. All three images remain uncleared for proprietary commercial distribution pending file-level and legal review.
+
+
+## Latest exact-head audit and CI refresh. 14 Dec 2026
+
+Verified fresh runtime audit bundles from Container Build run `49313457955` on exact PR #7 head `7ed599de7efd3338696817c9770db884c2c625cec926a412925d3ad44f01b649`:
+
+- API artifact `16766135629`, SHA-256 `2a74f3e75faf3cd0e91a46d70b41cc69d72b453624b56affb056762096f32e3e`.
+- Worker artifact `16765421753`, SHA-256 `84922b44e909b4ad985e60805c2eec59a46fc9b7b0b85e2c3fd9d7b50024795d`.
+- Dashboard artifact `16765841782`, SHA-256 `0650cfb4db99daae3e05845df041ec4d8e5e9af90373f863f8e20106b2229378`.
+
+All three ZIP bundles were downloaded and inspected. The scanner findings match the prior refreshed set:
+
+| Image | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---:|---:|---:|---:|---:|
+| API | 106 | 19 | 79 | 21 | 103 | 105 |
+| Worker | 91 | 14 | 68 | 15 | 89 | 90 |
+| Dashboard | 68 | 0 | 9 | 6 | 41 | 5 |
+
+Installed-file inventory remains complete: API 106/106 packages and 3,204 paths; Worker 91/91 and 3,153 paths; Dashboard 68/68 and 1,362 paths.
+
+### Notice-path correlation and Alpine source origins
+
+Distinct-package notice mapping remains:
+
+| Image | Direct package-path matches | Shared-source candidates | No direct/shared candidate |
+|---|---:|---:|---:|
+| API | 104 | 2 | 0 |
+| Worker | 89 | 2 | 0 |
+| Dashboard | 5 | 0 | 63 |
+
+For Debian API and Worker, the two shared-source candidates are still `libgcc-s1` and `libstdc++6`, both mapped to source package `gcc-12` and candidate notice `usr/share/doc/gcc-12-base/copyright`. File-level GCC stanza coverage is still open.
+
+The Dashboard `package-notice-map.csv` now records an APK source-origin value for all 68 runtime packages. Examples include `libssl3` and `libcrypto3` → `openssl`; `libuuid` → `util-linux`; `libncursesw` and `ncurses-terminfo-base` → `ncurses`; `busybox-binsh` and `ssl_client` → `busybox`; `gettext-envsubst` and `libintl` → `gettext`. This completes origin metadata extraction, but it does not create a notice mapping where the matching source-package copyright file is absent from the extracted final-image legal-text set. The same 63 Dashboard packages remain without direct/shared-source notice candidates. They are not thereby proven to lack notices or license coverage.
+
+No SBOM expression was rewritten and no package was reclassified. The new source-origin values are evidence links only. Exact source-version/file mapping and license-stanza review remain required.
+
+### Exact-head CI
+
+All five workflows succeeded on `7ed599de7efd3338696817c9770db884c2c625cec926a412925d3ad44f01b649`:
+
+- Container Build `49313457955`: success, including parser tests, Compose validation, API/Worker/Dashboard image builds and audit bundles, and full disposable staging-stack smoke verification.
+- Dashboard CI `49313457911`: success.
+- Dependency-lock verification `49313457906`: success.
+- Paper Plugin CI `49313457904`: success.
+- Rust CI `49313458064`: success.
+
+**Release status remains unchanged:** all three runtime images are uncleared for proprietary commercial distribution pending exact source-to-binary/file-level review and legal compatibility checks. This document is a technical evidence record, not legal advice or release approval. PR #7 remains Draft/open/unmerged.
