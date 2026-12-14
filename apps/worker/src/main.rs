@@ -92,10 +92,10 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             result = worker.process_batch() => match result {
                 Ok(report) => {
                     metrics.batches_total.fetch_add(1, Ordering::Relaxed);
-                    metrics.events_claimed_total.fetch_add(report.claimed as u64, Ordering::Relaxed);
-                    metrics.events_published_total.fetch_add(report.published as u64, Ordering::Relaxed);
-                    metrics.events_retried_total.fetch_add(report.retried as u64, Ordering::Relaxed);
-                    metrics.lease_lost_total.fetch_add(report.lease_lost as u64, Ordering::Relaxed);
+                    metrics.events_claimed_total.fetch_add(u64::try_from(report.claimed).unwrap_or(u64::MAX), Ordering::Relaxed);
+                    metrics.events_published_total.fetch_add(u64::try_from(report.published).unwrap_or(u64::MAX), Ordering::Relaxed);
+                    metrics.events_retried_total.fetch_add(u64::try_from(report.retried).unwrap_or(u64::MAX), Ordering::Relaxed);
+                    metrics.lease_lost_total.fetch_add(u64::try_from(report.lease_lost).unwrap_or(u64::MAX), Ordering::Relaxed);
                     metrics.last_batch_timestamp_seconds.store(unix_timestamp(), Ordering::Relaxed);
                     if report.claimed > 0 {
                         tracing::info!(claimed = report.claimed, published = report.published, retried = report.retried, lease_lost = report.lease_lost, "email outbox batch completed");
