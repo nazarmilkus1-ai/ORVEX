@@ -333,6 +333,11 @@ def main():
                             key, value = line.split("=", 1)
                             values[key] = value.strip().strip('"')
                     distro = " ".join(x for x in (values.get("ID"), values.get("VERSION_ID"), values.get("PRETTY_NAME")) if x) or distro
+            if path in (
+                "usr/share/doc/ORVEX/apk-doc-notice-map.tsv",
+                "usr/share/doc/ORVEX/apk-doc-file-inventory.tsv",
+            ):
+                continue
             if not member.isfile():
                 continue
             basename = path.rsplit("/", 1)[-1]
