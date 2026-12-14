@@ -110,6 +110,25 @@ class PackageNoticeMapTests(unittest.TestCase):
         ))
         self.assertEqual(AUDIT.package_notice_counts(rows), (1, 1, 0))
 
+
+    def test_maps_apk_runtime_package_to_exact_source_doc_notice_bundle(self):
+        packages = [
+            {"name": "libcurl", "versionInfo": "8.12.1-r1",
+             "externalRefs": [{"referenceLocator": "pkg:apk/alpine/libcurl@8.12.1-r1"}]},
+        ]
+        bundle = "usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt"
+        rows = AUDIT.build_package_notice_map(
+            packages,
+            [("libcurl", "8.12.1-r1", "apk", "usr/lib/libcurl.so.4", "apk-installed-db")],
+            {bundle},
+            {"libcurl": "curl"},
+            {"curl": {bundle}},
+        )
+        self.assertEqual(rows, [(
+            "libcurl", "8.12.1-r1", "apk", "curl", bundle,
+            "SHARED_SOURCE_PACKAGE_CANDIDATE"
+        )])
+
     def test_reports_direct_notice_path_match_and_unmatched_package(self):
         packages = [
             {
@@ -134,6 +153,26 @@ class PackageNoticeMapTests(unittest.TestCase):
             ("demo", "1.0", "deb", "demo", "usr/share/doc/demo/copyright", "DIRECT_PACKAGE_PATH_MATCH"),
             ("other", "2.0", "deb", "other", "", "NO_DIRECT_MATCH"),
         ])
+
+
+class ApkDocNoticeManifestTests(unittest.TestCase):
+    def test_maps_doc_notices_by_source_origin(self):
+        manifest = """source_package\tdoc_package\tdoc_version\tsource_path\tbundled_path\tsha256
+curl\tcurl-doc\t8.12.1-r1\tusr/share/licenses/curl/COPYING\tusr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+openssl\topenssl-doc\t3.3.3-r0\tusr/share/doc/openssl/LICENSE\tusr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+"""
+        self.assertEqual(AUDIT.parse_apk_doc_notice_map(manifest), {
+            "curl": {"usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt"},
+            "openssl": {"usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt"},
+        })
+
+    def test_rejects_nonlegal_paths_invalid_hashes_and_non_doc_packages(self):
+        manifest = """source_package\tdoc_package\tdoc_version\tsource_path\tbundled_path\tsha256
+demo\tdemo-doc\t1.0\tusr/share/doc/demo/README.md\tusr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+other\tother-doc\t1.0\tusr/share/licenses/other/LICENSE\tusr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt\tnot-a-digest
+third\tthird-tools\t1.0\tusr/share/licenses/third/COPYING\tusr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt\tcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+"""
+        self.assertEqual(AUDIT.parse_apk_doc_notice_map(manifest), {})
 
 
 class ApkOriginTests(unittest.TestCase):

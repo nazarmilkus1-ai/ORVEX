@@ -1,3 +1,13 @@
+FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10 AS alpine-legal
+RUN apk add --no-cache docs
+COPY scripts/collect_apk_doc_notices.sh /usr/local/bin/collect_apk_doc_notices
+RUN chmod +x /usr/local/bin/collect_apk_doc_notices \
+    && mkdir -p /tmp/orvex-alpine-notices \
+    && /usr/local/bin/collect_apk_doc_notices \
+        /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt \
+        /tmp/orvex-alpine-notices/apk-doc-notice-map.tsv \
+        usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt
+
 FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS builder
 WORKDIR /app
 COPY apps/dashboard/package.json apps/dashboard/package-lock.json ./
@@ -9,6 +19,9 @@ FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef
 COPY apps/dashboard/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY docs/legal/THIRD_PARTY_NOTICES.md /usr/share/nginx/html/THIRD_PARTY_NOTICES.md
+COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt
+COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/nginx/html/ALPINE-THIRD-PARTY-NOTICES.txt
+COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-notice-map.tsv /usr/share/doc/ORVEX/apk-doc-notice-map.tsv
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1

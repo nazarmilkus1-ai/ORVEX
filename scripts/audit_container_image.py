@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Audit final runtime filesystem and SPDX SBOM of one ORVEX container image."""
 from __future__ import annotations
-import argparse, csv, hashlib, json, re, shutil, sys, tarfile
+import argparse, csv, hashlib, io, json, re, shutil, sys, tarfile
 from collections import Counter
 from pathlib import Path
 
@@ -88,8 +88,8 @@ def package_type_from_purl(purl):
     return purl.split("/", 1)[0].removeprefix("pkg:") if purl else "unknown"
 
 
-def build_package_notice_map(packages, installed_rows, notice_paths, package_sources=None):
-    """Correlate direct notices and candidate notices shared by Debian source packages."""
+def build_package_notice_map(packages, installed_rows, notice_paths, package_sources=None, external_source_notices=None):
+    """Correlate direct notices and candidates shared by binary/source package origins."""
     package_sources = package_sources or {}
     direct_by_package = {}
     notices_by_source = {}
@@ -101,6 +101,10 @@ def build_package_notice_map(packages, installed_rows, notice_paths, package_sou
             source_package = package_sources.get(package, package if ecosystem == "deb" else "")
             if source_package:
                 notices_by_source.setdefault((ecosystem, source_package), set()).add(path)
+    for source_package, paths in (external_source_notices or {}).items():
+        for path in paths:
+            if path in notice_paths:
+                notices_by_source.setdefault(("apk", source_package), set()).add(path)
     result = []
     for package in packages:
         name, version = package.get("name", "UNKNOWN"), package.get("versionInfo", "")
@@ -216,6 +220,39 @@ def parse_apk_installed(content):
     return rows
 
 
+def parse_apk_doc_notice_map(content):
+    """Map exact-version Alpine -doc package notices to their APK source origins."""
+    result = {}
+    if not content or not content.strip():
+        return result
+    reader = csv.DictReader(io.StringIO(content), delimiter="\t")
+    required = {"source_package", "doc_package", "doc_version", "source_path", "bundled_path", "sha256"}
+    if not reader.fieldnames or not required.issubset(reader.fieldnames):
+        return result
+    for row in reader:
+        source_package = (row.get("source_package") or "").strip()
+        doc_package = (row.get("doc_package") or "").strip()
+        doc_version = (row.get("doc_version") or "").strip()
+        source_path = (row.get("source_path") or "").strip().lstrip("/")
+        bundled_path = (row.get("bundled_path") or "").strip().lstrip("/")
+        digest = (row.get("sha256") or "").strip().lower()
+        basename = source_path.rsplit("/", 1)[-1]
+        legal_source_path = (
+            source_path.startswith(("usr/share/licenses/", "usr/local/share/licenses/"))
+            or (source_path.startswith("usr/share/doc/") and LEGAL_BASENAME.match(basename))
+        )
+        if not source_package or not doc_package.endswith("-doc") or not doc_version:
+            continue
+        if not legal_source_path or not LEGAL_BASENAME.match(basename):
+            continue
+        if not bundled_path.startswith(LEGAL_ROOTS) or not LEGAL_BASENAME.match(bundled_path.rsplit("/", 1)[-1]):
+            continue
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            continue
+        result.setdefault(source_package, set()).add(bundled_path)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sbom", type=Path, required=True)
@@ -232,7 +269,7 @@ def main():
     notices_dir.mkdir(exist_ok=True)
     shutil.copy2(args.sbom, args.output_dir / "sbom.spdx.json")
     distro, notice_rows = "Not identified", []
-    dpkg_lists, apk_database, dpkg_status, image_paths = {}, None, None, set()
+    dpkg_lists, apk_database, dpkg_status, apk_doc_notice_manifest, image_paths = {}, None, None, None, set()
     with tarfile.open(fileobj=sys.stdin.buffer if args.rootfs_tar == "-" else None,
                       name=None if args.rootfs_tar == "-" else args.rootfs_tar,
                       mode="r|*" if args.rootfs_tar == "-" else "r:*") as archive:
@@ -253,6 +290,10 @@ def main():
                 source = archive.extractfile(member)
                 if source:
                     apk_database = source.read(64 * 1024 * 1024).decode("utf-8", "replace")
+            if member.isfile() and path == "usr/share/doc/ORVEX/apk-doc-notice-map.tsv":
+                source = archive.extractfile(member)
+                if source:
+                    apk_doc_notice_manifest = source.read(16 * 1024 * 1024).decode("utf-8", "replace")
             if path in ("etc/os-release", "usr/lib/os-release") and member.isfile():
                 source = archive.extractfile(member)
                 if source:
@@ -328,12 +369,16 @@ def main():
     package_source_rows = build_package_source_rows(
         packages, package_sources, package_source_commits
     )
+    apk_doc_notice_sources = parse_apk_doc_notice_map(apk_doc_notice_manifest or "")
     package_notice_rows = build_package_notice_map(
         [p for p in packages if package_purl(p).startswith(("pkg:deb/", "pkg:apk/"))],
         installed_rows,
         notice_paths,
         package_sources,
+        apk_doc_notice_sources,
     )
+    if apk_doc_notice_manifest is not None:
+        (args.output_dir / "apk-doc-notice-map.tsv").write_text(apk_doc_notice_manifest, encoding="utf-8")
     with (args.output_dir / "package-notice-map.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["package", "version", "ecosystem", "source_package", "notice_path", "mapping_status"])
@@ -370,7 +415,8 @@ def main():
         f"- Packages with shared-source notice candidates: {shared_source_notice_packages}",
         f"- Packages without direct or shared-source notice matches: {unmatched_notice_packages}",
         f"- APK source packages with exact recipe commits: {pinned_source_packages} (see package-source-map.csv)",
-        f"- Distinct APK source recipe commits: {len(unique_source_commits)}", "",
+        f"- Distinct APK source recipe commits: {len(unique_source_commits)}",
+        f"- Alpine source origins with extracted -doc notices: {len(apk_doc_notice_sources)}", "",
         "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, and /usr/local/share/licenses. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
         "", "## Packages by ecosystem", "", "| Ecosystem | Package records |", "|---|---:|"
     ]
@@ -401,12 +447,14 @@ def main():
               f"- Installed package-file mappings recorded: {len(installed_rows)} (see package-files.csv).",
               "- package-notice-map.csv reports exact notice-path matches from each package manager file list. NO_DIRECT_MATCH means only that no exact package-owned notice path was found; shared source-package notices require manual mapping.",
               "- package-source-map.csv records each APK binary package's source origin and exact aports Git commit from the installed APK database, where available.",
+              "- apk-doc-notice-map.tsv records exact-version Alpine -doc package files harvested in a separate build stage and mapped to runtime packages by APK source origin.",
               "", "## Scope limits", "",
               "- SBOM scanners can miss components or fail to determine license expressions.",
               "- License metadata is not a substitute for checking the actual license and notice text.",
               "- Legal files outside the scanned directories or with non-standard names may not be detected.",
               "- Debian source-package names are read from dpkg status metadata; Alpine source origins and aports Git commit IDs are read from the APK installed database. A commit ID pins the source-recipe repository snapshot, not the license of each installed binary or notice coverage; shared-source notice candidates still require file-level source mapping.",
               "- Installed-file mappings are sourced from dpkg .list files or the Alpine installed database. They are package-manager records, not proof of source-file licensing or notice coverage.",
+              "- Alpine documentation notices are sourced from exact-version -doc subpackages selected by the docs meta package. Only legal-named files are bundled; unrelated manuals and documentation stay outside the runtime image.",
               "- The image build toolchain and intermediate builder-stage packages are excluded because they are not part of this final runtime image.",
               "- The report is a technical inventory, not legal advice or release clearance.", ""]
     (args.output_dir / "CONTAINER_IMAGE_LICENSE_AUDIT.md").write_text("\n".join(lines), encoding="utf-8")
