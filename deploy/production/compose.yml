@@ -61,7 +61,16 @@ services:
       ORVEX_TRUSTED_PROXY_IPS: 172.31.0.10
       ORVEX_DB_MAX_CONNECTIONS: ${ORVEX_DB_MAX_CONNECTIONS:-20}
       ORVEX_DB_ACQUIRE_TIMEOUT_SECONDS: ${ORVEX_DB_ACQUIRE_TIMEOUT_SECONDS:-5}
-    secrets: [api_database_url, jwt_secret, totp_encryption_key]
+      ORVEX_GOOGLE_CLIENT_ID: ${ORVEX_GOOGLE_CLIENT_ID:-}
+      ORVEX_GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google_client_secret
+      ORVEX_GOOGLE_REDIRECT_URI: ${ORVEX_GOOGLE_REDIRECT_URI:-}
+      ORVEX_DISCORD_CLIENT_ID: ${ORVEX_DISCORD_CLIENT_ID:-}
+      ORVEX_DISCORD_CLIENT_SECRET_FILE: /run/secrets/discord_client_secret
+      ORVEX_DISCORD_REDIRECT_URI: ${ORVEX_DISCORD_REDIRECT_URI:-}
+      ORVEX_TELEGRAM_CLIENT_ID: ${ORVEX_TELEGRAM_CLIENT_ID:-}
+      ORVEX_TELEGRAM_CLIENT_SECRET_FILE: /run/secrets/telegram_client_secret
+      ORVEX_TELEGRAM_REDIRECT_URI: ${ORVEX_TELEGRAM_REDIRECT_URI:-}
+    secrets: [api_database_url, jwt_secret, totp_encryption_key, google_client_secret, discord_client_secret, telegram_client_secret]
     depends_on:
       postgres:
         condition: service_healthy
@@ -143,6 +152,12 @@ secrets:
     file: ${ORVEX_SECRETS_DIR:-./secrets}/totp_encryption_key
   smtp_password:
     file: ${ORVEX_SECRETS_DIR:-./secrets}/smtp_password
+  google_client_secret:
+    file: ${ORVEX_SECRETS_DIR:-./secrets}/google_client_secret
+  discord_client_secret:
+    file: ${ORVEX_SECRETS_DIR:-./secrets}/discord_client_secret
+  telegram_client_secret:
+    file: ${ORVEX_SECRETS_DIR:-./secrets}/telegram_client_secret
 
 volumes:
   orvex-postgres:
