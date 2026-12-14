@@ -263,7 +263,7 @@ def parse_apk_doc_notice_map(content):
         basename = source_path.rsplit("/", 1)[-1]
         legal_source_path = (
             source_path.startswith(("usr/share/licenses/", "usr/local/share/licenses/"))
-            or (source_path.startswith("usr/share/doc/") and LEGAL_BASENAME.match(basename))
+            or (source_path.startswith("usr/share/doc/") and LEGAL_BASENAME.search(basename))
         )
         if not source_package or not doc_package.endswith("-doc") or not doc_version:
             continue
