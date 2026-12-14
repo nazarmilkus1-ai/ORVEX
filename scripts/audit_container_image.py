@@ -59,6 +59,33 @@ def parse_dpkg_list(content, package, version):
     return rows
 
 
+def filter_installed_paths(rows, image_paths):
+    """Keep only package-list paths that exist as files or links in the image tar."""
+    return [row for row in rows if row[3] in image_paths]
+
+
+def package_type_from_purl(purl):
+    return purl.split("/", 1)[0].removeprefix("pkg:") if purl else "unknown"
+
+
+def build_package_notice_map(packages, installed_rows, notice_paths):
+    """Correlate exact package-owned installed paths with extracted notice paths."""
+    by_package = {}
+    for package, version, ecosystem, path, _source in installed_rows:
+        if path in notice_paths:
+            by_package.setdefault((package, version, ecosystem), []).append(path)
+    result = []
+    for package in packages:
+        name, version = package.get("name", "UNKNOWN"), package.get("versionInfo", "")
+        ecosystem = package_type_from_purl(package_purl(package))
+        paths = sorted(set(by_package.get((name, version, ecosystem), [])))
+        if paths:
+            result.extend((name, version, ecosystem, path, "DIRECT_PACKAGE_PATH_MATCH") for path in paths)
+        else:
+            result.append((name, version, ecosystem, "", "NO_DIRECT_MATCH"))
+    return result
+
+
 def parse_apk_installed(content):
     """Parse Alpine's installed database (F: directory + R: relative file)."""
     rows = []
@@ -109,12 +136,14 @@ def main():
     notices_dir.mkdir(exist_ok=True)
     shutil.copy2(args.sbom, args.output_dir / "sbom.spdx.json")
     distro, notice_rows = "Not identified", []
-    dpkg_lists, apk_database = {}, None
+    dpkg_lists, apk_database, image_paths = {}, None, set()
     with tarfile.open(fileobj=sys.stdin.buffer if args.rootfs_tar == "-" else None,
                       name=None if args.rootfs_tar == "-" else args.rootfs_tar,
                       mode="r|*" if args.rootfs_tar == "-" else "r:*") as archive:
         for member in archive:
             path = member.name.removeprefix("./").lstrip("/")
+            if member.isfile() or member.issym() or member.islnk():
+                image_paths.add(path)
             if member.isfile() and path.startswith("var/lib/dpkg/info/") and path.endswith(".list"):
                 package_name = path.rsplit("/", 1)[-1][:-5]
                 source = archive.extractfile(member)
@@ -178,13 +207,25 @@ def main():
                      "unresolved_license_refs": ";".join(unresolved_refs), "review": review, "purl": purl})
     installed_rows = []
     for package_name, content in sorted(dpkg_lists.items()):
+        normalized_name = normalize_dpkg_package_name(package_name)
         package = next((item for item in packages
-                        if item.get("name", "").lower() == package_name.lower()
+                        if item.get("name", "").lower() == normalized_name.lower()
                         and package_purl(item).startswith("pkg:deb/")), None)
         if package:
-            installed_rows.extend(parse_dpkg_list(content, package.get("name", package_name), package.get("versionInfo", "")))
+            installed_rows.extend(parse_dpkg_list(content, package.get("name", normalized_name), package.get("versionInfo", "")))
     if apk_database is not None:
         installed_rows.extend(parse_apk_installed(apk_database))
+    installed_rows = filter_installed_paths(installed_rows, image_paths)
+    notice_paths = {path for path, _filename, _size, _digest in notice_rows}
+    package_notice_rows = build_package_notice_map(
+        [p for p in packages if package_purl(p).startswith(("pkg:deb/", "pkg:apk/"))],
+        installed_rows,
+        notice_paths,
+    )
+    with (args.output_dir / "package-notice-map.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["package", "version", "ecosystem", "notice_path", "mapping_status"])
+        writer.writerows(package_notice_rows)
     with (args.output_dir / "package-files.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["package", "version", "ecosystem", "installed_path", "evidence_source"])
@@ -205,7 +246,9 @@ def main():
         f"- Packages with unresolved LicenseRef terms: {len(unresolved_ref_packages)}",
         f"- Packages without a usable license expression: {len(missing)}",
         f"- Packages flagged for manual license review: {len(review_rows)}",
-        f"- Runtime legal-text files extracted: {len(notice_rows)}", "",
+        f"- Runtime legal-text files extracted: {len(notice_rows)}",
+        f"- Packages with direct installed-path notice matches: {sum(1 for row in package_notice_rows if row[4] == 'DIRECT_PACKAGE_PATH_MATCH')}",
+        f"- Packages without direct installed-path notice matches: {sum(1 for row in package_notice_rows if row[4] == 'NO_DIRECT_MATCH')}", "",
         "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, and /usr/local/share/licenses. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
         "", "## Packages by ecosystem", "", "| Ecosystem | Package records |", "|---|---:|"
     ]
@@ -234,6 +277,7 @@ def main():
     lines += ["", "## Full package inventory", "",
               "The accompanying package-inventory.csv contains detected package name, version, ecosystem, license expression, and package URL.",
               f"- Installed package-file mappings recorded: {len(installed_rows)} (see package-files.csv).",
+              "- package-notice-map.csv reports exact notice-path matches from each package manager file list. NO_DIRECT_MATCH means only that no exact package-owned notice path was found; shared source-package notices require manual mapping.",
               "", "## Scope limits", "",
               "- SBOM scanners can miss components or fail to determine license expressions.",
               "- License metadata is not a substitute for checking the actual license and notice text.",

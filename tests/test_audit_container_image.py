@@ -23,8 +23,25 @@ class DpkgListTests(unittest.TestCase):
         self.assertEqual(AUDIT.normalize_dpkg_package_name("libc6:amd64"), "libc6")
         self.assertEqual(AUDIT.normalize_dpkg_package_name("libc6"), "libc6")
 
+    def test_strips_multiarch_qualifier_for_sbom_matching(self):
+        self.assertEqual(AUDIT.normalize_dpkg_package_name("libc6:amd64"), "libc6")
+        self.assertEqual(AUDIT.normalize_dpkg_package_name("libc6"), "libc6")
+
     def test_ignores_empty_lines_and_directory_entries(self):
         self.assertEqual(AUDIT.parse_dpkg_list("/usr/share/example/\n\n", "example", "1"), [])
+
+
+class InstalledPathFilteringTests(unittest.TestCase):
+    def test_filters_directory_entries_and_uninstalled_paths(self):
+        rows = [
+            ("demo", "1", "deb", "usr/bin/demo", "dpkg-info-list"),
+            ("demo", "1", "deb", "usr/bin", "dpkg-info-list"),
+            ("demo", "1", "deb", "usr/share/doc/demo/copyright", "dpkg-info-list"),
+        ]
+        self.assertEqual(
+            AUDIT.filter_installed_paths(rows, {"usr/bin/demo", "usr/share/doc/demo/copyright"}),
+            [rows[0], rows[2]],
+        )
 
 
 class ApkInstalledDatabaseTests(unittest.TestCase):
