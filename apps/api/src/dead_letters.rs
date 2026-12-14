@@ -165,7 +165,7 @@ async fn list_dead_letters(
                 .collect();
             Json(DeadLetterPage { items, next_cursor }).into_response()
         }
-        Err(error) => map_dead_letter_error(error),
+        Err(error) => map_dead_letter_error(&error),
     }
 }
 
@@ -215,7 +215,7 @@ async fn replay_dead_letter(
     }
 }
 
-fn map_dead_letter_error(error: DeadLetterError) -> Response {
+fn map_dead_letter_error(error: &DeadLetterError) -> Response {
     match error {
         DeadLetterError::ServerNotFound => ApiError::not_found().into_response(),
         DeadLetterError::Forbidden => ApiError::forbidden().into_response(),
@@ -288,7 +288,7 @@ mod tests {
             before_at: None,
             before_id: Some(Uuid::new_v4()),
         };
-        assert!(query.before_at.is_some() != query.before_id.is_some());
+        assert_ne!(query.before_at.is_some(), query.before_id.is_some());
     }
 
     #[test]
