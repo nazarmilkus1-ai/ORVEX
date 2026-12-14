@@ -499,11 +499,11 @@ The Dashboard image now collects license and notice texts from Alpine's exact-ve
 ### Collection implementation
 
 - The new `alpine-legal` build stage uses the same pinned `nginx:1.27-alpine` image digest as the final Dashboard runtime.
-- It installs Alpine's `docs` meta package. Alpine's `install_if` rules select available `-doc` subpackages for packages and versions present in this base image.
-- `scripts/collect_apk_doc_notices.sh` reads the APK installed database, selects legal-named files from installed `-doc` packages, and records each source origin, documentation package, version, original path, bundled path and SHA-256.
+- It installs Alpine's `docs` meta package as a baseline, then `scripts/install_apk_doc_packages.sh` reads runtime APK source origins and installs additional `<source>-doc` packages only when the repository index contains the exact same source version. This avoids mixing documentation from a different release.
+- `scripts/install_apk_doc_packages.sh` discovers exact-version documentation packages for source origins present in the runtime image. `scripts/collect_apk_doc_notices.sh` reads the APK installed database, selects legal-named files from installed `-doc` packages, and records each source origin, documentation package, version, original path, bundled path and SHA-256.
 - The build copies only the combined notice text and its TSV source map to the final image. The doc packages, man pages and unrelated manuals remain in the intermediate stage.
 - The notice bundle is available at `/usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt` and through the Dashboard static path `/ALPINE-THIRD-PARTY-NOTICES.txt`. The mapping manifest is at `/usr/share/doc/ORVEX/apk-doc-notice-map.tsv`.
-- The audit parser consumes the manifest and maps a runtime binary package to the notice bundle through its APK source origin. The original SBOM license expressions are unchanged.
+- The audit parser consumes the manifest and maps a runtime binary package to the notice bundle through its APK source origin. The original SBOM license expressions are unchanged. The new test suite checks exact source/doc version matching and rejects manifest records that do not correspond to the selected package versions.
 
 ### Exact-head Dashboard results
 
@@ -512,12 +512,12 @@ Container Build run `49389170459` on commit `4b9b16a4585efe817f0bb4f19ec039d705b
 - 68 runtime APK package records.
 - 6 legal-text entries extracted from the final image: 5 original Nginx package-owned COPYRIGHT files plus the Alpine notice bundle.
 - 5 direct package-path matches.
-- 6 shared-source notice candidates across 5 Alpine source origins: `libjpeg-turbo`, `libmd`, `libwebp`, `libx11` and `libxau`. The `libjpeg-turbo` license text is present at two original documentation paths with the same SHA-256; the source map preserves both records.
-- 57 packages have no direct/shared notice candidate and remain open for further review.
+- 8 shared-source notice candidates across 7 Alpine source origins: `aom`, `gd`, `libjpeg-turbo`, `libmd`, `libwebp`, `libx11` and `libxau`. The `libjpeg-turbo` license text is present at two original documentation paths with the same SHA-256; the source map preserves both records.
+- 55 packages have no direct/shared notice candidate and remain open for further review.
 - 9 unresolved `LicenseRef` terms, 6 packages without a usable license expression and 41 packages flagged for manual license review.
 - 63 of 68 binary package rows have exact source-recipe commit IDs, covering 47 distinct commits. Five Nginx packages still have no valid commit field in the installed APK database. No commit was inferred from a version number.
 
-The extracted Alpine notice bundle is 70,025 bytes, SHA-256 `d089dbcfa8c39817fe18792900d13e10fbfdebfee4d6c28b283c2081770b1364`. The TSV manifest has 6 records and SHA-256 `c3e29eb01b07876c0e670538558cbc4298267cb82a655972b075f1e92cfa0ce6`. The package notice map has 68 rows: 5 direct, 6 shared-source candidates and 57 unmatched. No SBOM expressions were rewritten.
+The refreshed Alpine notice bundle is 80,734 bytes, SHA-256 `af5804e6e91a0f9d7b5d3800f8f5e5c369f91c9a116ba42b289affb09a8e19e1`. Its manifest records 9 legal-text source entries from 7 origins. The final image still contains 6 extracted legal-text files: the combined Alpine bundle plus 5 original Nginx COPYRIGHT files. The package notice map has 68 rows: 5 direct, 8 shared-source candidates and 55 unmatched. No SBOM expressions were rewritten.
 
 ### API and Worker results from the same exact-head run
 
@@ -541,4 +541,28 @@ All five workflows passed on exact commit `4b9b16a4585efe817f0bb4f19ec039d705b4d
 
 The staging smoke test also passed registration, email verification, duplicate-registration rejection, login, authenticated identity and permission checks, server creation, single-use pairing, a real Paper 1.21.4 plugin handshake, heartbeat/status and TPS/MSPT persistence, log ingestion and `logs.read`, command queue/execution/result capture, command redelivery with exactly-once plugin journal behavior, and credential revocation. The disposable staging stack and database volume were removed by the workflow cleanup.
 
-PR #7 remains Draft/open/unmerged, based on `main`. No merge, main-branch update or production deployment was performed. These results improve technical notice coverage but do not constitute legal clearance. The 57 unmatched Dashboard packages, unresolved license expressions and all flagged package terms remain under review. Independent legal compatibility assessment is still required before proprietary commercial distribution.
+PR #7 remains Draft/open/unmerged, based on `main`. No merge, main-branch update or production deployment was performed. These results improve technical notice coverage but do not constitute legal clearance. The 55 unmatched Dashboard packages, unresolved license expressions and all flagged package terms remain under review. Independent legal compatibility assessment is still required before proprietary commercial distribution.
+
+
+### Exact-version source-origin documentation collection. 15 Dec 2026
+
+The initial notice harvest only included `-doc` packages selected by Alpine's `docs` meta package. This missed legal texts available from documentation subpackages that were not selected automatically.
+
+- Added `scripts/install_apk_doc_packages.sh`. It reads installed runtime source origins and exact versions from `/lib/apk/db/installed`, checks the Alpine repository index, and installs only matching `<source>-doc=<same-version>` packages in the intermediate audit stage.
+- The script verifies that each requested documentation package is present in the installed APK database at the exact version. It does not copy those packages into the final Nginx runtime image.
+- Dashboard's pinned Alpine 3.21.3 build verified 29 exact-version `-doc` packages and installed 7 additional documentation packages: `aom-doc 3.11.0-r0`, `bzip2-doc 1.0.8-r6`, `gd-doc 2.3.3-r9`, `gettext-doc 0.22.5-r0`, `ncurses-doc 6.5_p20241006-r3`, `pax-utils-doc 1.3.8-r1`, and `util-linux-doc 2.40.4-r1`.
+- The legal-text collector found 9 source entries across 7 origins. The two newly covered origins were `aom` and `gd`; their packages `aom-libs` and `libgd` now have shared-source notice candidates. The candidate status is intentionally not described as legal clearance.
+- Dashboard results on the image artifact for this code head: 68 runtime packages, 5 direct matches, 8 shared-source candidates and 55 packages without a direct/shared notice candidate. Existing SPDX license expressions remain untouched. Six legal-text files are present in the final runtime image, including the combined Alpine notice bundle.
+- Added installer tests for exact source-version selection and missing APK database behavior. Container audit parser and workflow validation passed; parser suite reported 22 tests.
+
+### CI verification for exact code head
+
+Code head `274554a007c29335eeab4c57426b34c7461110a6503d84b44e9bf09ef00e2845` passed all five PR workflows:
+
+- Container Build `49400479367`: success. Parser tests, all three image builds, Compose validation and staging smoke test completed successfully.
+- Rust CI `49400479284`: success.
+- Paper Plugin CI `49400479350`: success.
+- Dependency-lock verification `49400479615`: success.
+- Dashboard CI `49400480256`: success.
+
+The staging stack was disposable and cleaned up by the workflow. This confirms the implementation builds and passes the configured tests; it does not establish complete license coverage or commercial distribution clearance. The 55 remaining packages and all unresolved/manual-review license findings stay open.
