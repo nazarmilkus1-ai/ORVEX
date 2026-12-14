@@ -389,3 +389,44 @@ All five workflows succeeded on `7ed599de7efd3338696817c9770db884c2c625cec926a41
 - Rust CI `49313458064`: success.
 
 **Release status remains unchanged:** all three runtime images are uncleared for proprietary commercial distribution pending exact source-to-binary/file-level review and legal compatibility checks. This document is a technical evidence record, not legal advice or release approval. PR #7 remains Draft/open/unmerged.
+
+
+## Alpine source recipe cross-check for unresolved Dashboard packages. 14 Dec 2026
+
+The APK source-origin records were cross-checked against exact Alpine aports commits for four important runtime packages. These links point to the source recipe commit, not to a legal opinion:
+
+| Runtime package and version | Source package | Exact aports recipe commit | Declared source-package license |
+|---|---|---|---|
+| `aom-libs 3.11.0-r0` | `aom` | [566a03ff](https://github.com/alpinelinux/aports/blob/566a03ffbe0922833d0cc76ee4f93a44df5dfb93/main/aom/APKBUILD) | `BSD-2-Clause AND custom` |
+| `libmd 1.1.0-r0` | `libmd` | [73e71606](https://github.com/alpinelinux/aports/blob/73e716067b9edc32c4cc7818cb7d206e57fdde15/main/libmd/APKBUILD) | `BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain` |
+| `tzdata 2025b-r0` | `tzdata` | [c4a545b4](https://github.com/alpinelinux/aports/blob/c4a545b4457088daf2edfe933fecbaa8eeb774a4/main/tzdata/APKBUILD) | `Public-Domain` |
+| `xz-libs 5.6.3-r1` | `xz` | [0e019d97](https://github.com/alpinelinux/aports/blob/0e019d9722d6d8e51ef4658074b2bc736f60b4dc/main/xz/APKBUILD) | `GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later` |
+
+### Source recipe versus installed runtime files
+
+- **AOM:** the exact 3.11.0-r0 recipe copies `README.md`, `LICENSE`, and `PATENTS` into `/usr/share/doc/aom` during package staging. The final runtime inventory for `aom-libs` contains only `usr/lib/libaom.so.3` and `usr/lib/libaom.so.3.11.0`. The `custom` term and the license/patent scope for the shipped library remain open.
+- **libmd:** the exact 1.1.0-r0 recipe declares the combined license expression above and stages `COPYING` at `/usr/share/licenses/libmd`. The final runtime inventory for `libmd` contains only `usr/lib/libmd.so.0` and `usr/lib/libmd.so.0.1.0`. Reconcile why the source recipe's COPYING path is absent from the installed runtime file list, and map each license term to the shipped library before drawing a package-level conclusion.
+- **tzdata:** the exact 2025b-r0 recipe declares `Public-Domain`. Its package function installs zoneinfo files and `leap-seconds.list`, without staging a separate copyright file. The final runtime file list contains timezone data, not an extracted legal-text file. The source metadata supports the declared term; it does not supply a notice text or independently settle provenance of every data component.
+- **XZ:** the exact 5.6.3-r1 recipe declares the mixed source-package expression above and creates an `xz-libs` subpackage. The final runtime inventory contains only `usr/lib/liblzma.so.5` and `usr/lib/liblzma.so.5.6.3` for `xz-libs`. Do not apply the source-wide conjunction to the shared library as a single file-level license; identify the exact liblzma files and corresponding upstream license sections.
+
+These source recipes provide exact versioned metadata evidence for the source-package relationship and declared expression. They do not prove that every term applies to every installed binary, and they do not replace source-to-file mapping. Original SPDX expressions and SBOM data remain unchanged.
+
+### Nginx notice-file content
+
+The five direct package-owned Nginx `COPYRIGHT` files were inspected. All contain the two-condition redistribution grant and disclaimer associated with a BSD-2-Clause-style notice. Four files (`nginx`, `nginx-module-geoip`, `nginx-module-image-filter`, `nginx-module-xslt`) have SHA-256 `4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a`. The njs notice has distinct copyright-holder text and SHA-256 `bf0746e75035cc2b9c3346feb08fd7aa414c088719c00e76734c6d7fe9c0647d`, while retaining the same two-condition grant. Record BSD-2-Clause as a candidate for code covered by these notices only. The broader package expressions still contain unresolved LicenseRef terms; the notice match is not a whole-package clearance.
+
+### APK source-origin groups
+
+The Dashboard inventory contains 68 binary packages across 58 distinct APK source origins. Nine source origins have multiple installed binary packages:
+
+- `alpine-baselayout`: `alpine-baselayout`, `alpine-baselayout-data`.
+- `busybox`: `busybox`, `busybox-binsh`, `ssl_client`.
+- `ca-certificates`: `ca-certificates`, `ca-certificates-bundle`.
+- `curl`: `curl`, `libcurl`.
+- `gettext`: `gettext-envsubst`, `libintl`.
+- `libwebp`: `libsharpyuv`, `libwebp`.
+- `musl`: `musl`, `musl-utils`.
+- `ncurses`: `libncursesw`, `ncurses-terminfo-base`.
+- `openssl`: `libcrypto3`, `libssl3`.
+
+The current final-image legal-text set contains no additional source-owned notice path for these groups. Source origin is therefore retained as evidence metadata, not converted automatically into a shared notice candidate. All 63 Dashboard packages without a direct/shared notice mapping remain open for source archive, file-level license and required-notice review.
