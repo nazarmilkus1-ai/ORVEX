@@ -128,6 +128,7 @@ jobs:
             -e 's#POSTGRES_IMAGE=.*#POSTGRES_IMAGE=postgres:17@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
             -e 's#PROMETHEUS_IMAGE=.*#PROMETHEUS_IMAGE=prom/prometheus:v3.9.1@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
             -e 's#GRAFANA_IMAGE=.*#GRAFANA_IMAGE=grafana/grafana:12.3.1@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#ALERTMANAGER_IMAGE=.*#ALERTMANAGER_IMAGE=prom/alertmanager:v0.28.1@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
             .env
           mkdir -p secrets
           chmod 700 secrets
@@ -140,12 +141,13 @@ jobs:
           : > secrets/discord_client_secret
           : > secrets/telegram_client_secret
           printf 'ci-grafana-password\\n' > secrets/grafana_admin_password
+          printf 'https://alerts.ci.invalid/webhook\\n' > secrets/alertmanager_webhook_url
           sudo chown root:10001 secrets
           sudo chmod 710 secrets
           sudo chown root:0 secrets/postgres_password
           sudo chmod 400 secrets/postgres_password
-          sudo chown root:10001 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret secrets/grafana_admin_password
-          sudo chmod 440 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret secrets/grafana_admin_password
+          sudo chown root:10001 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret secrets/grafana_admin_password secrets/alertmanager_webhook_url
+          sudo chmod 440 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret secrets/grafana_admin_password secrets/alertmanager_webhook_url
       - name: Validate production preflight
         working-directory: deploy/production
         run: |
