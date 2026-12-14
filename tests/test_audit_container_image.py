@@ -27,6 +27,29 @@ class DpkgListTests(unittest.TestCase):
         self.assertEqual(AUDIT.parse_dpkg_list("/usr/share/example/\n\n", "example", "1"), [])
 
 
+class DpkgStatusTests(unittest.TestCase):
+    def test_maps_binary_packages_to_source_packages(self):
+        status = """Package: gcc-12-base
+Status: install ok installed
+Version: 12.2.0-14+deb12u1
+Architecture: amd64
+
+Package: libgcc-s1
+Status: install ok installed
+Version: 12.2.0-14+deb12u1
+Architecture: amd64
+Source: gcc-12 (12.2.0-14+deb12u1)
+
+Package: not-installed
+Status: deinstall ok config-files
+Version: 1.0
+"""
+        self.assertEqual(AUDIT.parse_dpkg_status(status), {
+            "gcc-12-base": "gcc-12-base",
+            "libgcc-s1": "gcc-12",
+        })
+
+
 class InstalledPathFilteringTests(unittest.TestCase):
     def test_filters_directory_entries_and_uninstalled_paths(self):
         rows = [
@@ -45,9 +68,28 @@ class PackageNoticeMapTests(unittest.TestCase):
         rows = [
             ("ca-certificates", "1", "deb", "usr/share/doc/ca-certificates/copyright", "DIRECT_PACKAGE_PATH_MATCH"),
             ("ca-certificates", "1", "deb", "usr/share/doc/ca-certificates/examples/copyright", "DIRECT_PACKAGE_PATH_MATCH"),
-            ("libgcc-s1", "1", "deb", "", "NO_DIRECT_MATCH"),
+            ("libgcc-s1", "1", "deb", "gcc-12", "", "NO_DIRECT_MATCH"),
         ]
-        self.assertEqual(AUDIT.package_notice_counts(rows), (1, 1))
+        self.assertEqual(AUDIT.package_notice_counts(rows), (1, 0, 1))
+
+    def test_maps_binary_package_to_shared_source_notice_candidate(self):
+        packages = [
+            {"name": "gcc-12-base", "versionInfo": "12.2", "externalRefs": [{"referenceLocator": "pkg:deb/debian/gcc-12-base@12.2"}]},
+            {"name": "libgcc-s1", "versionInfo": "12.2", "externalRefs": [{"referenceLocator": "pkg:deb/debian/libgcc-s1@12.2"}]},
+        ]
+        installed = [
+            ("gcc-12-base", "12.2", "deb", "usr/share/doc/gcc-12-base/copyright", "dpkg-info-list"),
+            ("libgcc-s1", "12.2", "deb", "usr/lib/x86_64-linux-gnu/libgcc_s.so.1", "dpkg-info-list"),
+        ]
+        rows = AUDIT.build_package_notice_map(
+            packages, installed, {"usr/share/doc/gcc-12-base/copyright"},
+            {"gcc-12-base": "gcc-12", "libgcc-s1": "gcc-12"}
+        )
+        self.assertEqual(rows[1], (
+            "libgcc-s1", "12.2", "deb", "gcc-12",
+            "usr/share/doc/gcc-12-base/copyright", "SHARED_SOURCE_PACKAGE_CANDIDATE"
+        ))
+        self.assertEqual(AUDIT.package_notice_counts(rows), (1, 1, 0))
 
     def test_reports_direct_notice_path_match_and_unmatched_package(self):
         packages = [
@@ -70,8 +112,8 @@ class PackageNoticeMapTests(unittest.TestCase):
             packages, installed, {"usr/share/doc/demo/copyright"}
         )
         self.assertEqual(rows, [
-            ("demo", "1.0", "deb", "usr/share/doc/demo/copyright", "DIRECT_PACKAGE_PATH_MATCH"),
-            ("other", "2.0", "deb", "", "NO_DIRECT_MATCH"),
+            ("demo", "1.0", "deb", "demo", "usr/share/doc/demo/copyright", "DIRECT_PACKAGE_PATH_MATCH"),
+            ("other", "2.0", "deb", "other", "", "NO_DIRECT_MATCH"),
         ])
 
 
