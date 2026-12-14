@@ -148,6 +148,19 @@ jobs:
         run: |
           bash -n preflight.sh
           sudo bash preflight.sh
+          if sudo bash preflight.sh --email; then
+            echo "Email preflight unexpectedly accepted an empty SMTP password."
+            exit 1
+          fi
+          sed -i \
+            -e 's#ORVEX_SMTP_RELAY=.*#ORVEX_SMTP_RELAY=smtp.ci.invalid#' \
+            -e 's#ORVEX_SMTP_USERNAME=.*#ORVEX_SMTP_USERNAME=ci-user#' \
+            -e 's#ORVEX_EMAIL_FROM=.*#ORVEX_EMAIL_FROM=ORVEX <ci@invalid.example>#' \
+            .env
+          printf 'ci-smtp-password\\n' | sudo tee secrets/smtp_password >/dev/null
+          sudo chown root:10001 secrets/smtp_password
+          sudo chmod 440 secrets/smtp_password
+          sudo bash preflight.sh --email
           printf 'ORVEX_DOMAIN=attacker.invalid\\n' >> .env
           if sudo bash preflight.sh; then
             echo "Preflight unexpectedly accepted a duplicate environment key."
