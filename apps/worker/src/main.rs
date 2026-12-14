@@ -173,7 +173,7 @@ fn required(name: &str) -> Result<String, Box<dyn Error + Send + Sync>> {
     let value = if let Some(path) = file {
         Some(fs::read_to_string(&path).map_err(|_| format!("could not read secret file configured by {file_name}"))?)
     } else { direct };
-    value.map(|value| value.trim_end_matches(['\\r', '\\n']).to_owned())
+    value.map(|value| value.trim_end_matches(['\r', '\n']).to_owned())
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| format!("required environment variable {name} is missing").into())
 }
