@@ -59,7 +59,7 @@ END { emit_package() }
 
 : > "$bundle_file"
 printf '%s\n' "# Alpine Linux runtime package notices" \
-    "Collected from exact-version -doc subpackages selected by Alpine's docs meta package." \
+    "Collected from exact-version -doc subpackages matching installed runtime source packages." \
     "Each section preserves its source package, binary doc package, original path and SHA-256." \
     >> "$bundle_file"
 printf 'source_package\tdoc_package\tdoc_version\tsource_path\tbundled_path\tsha256\n' > "$manifest_file"

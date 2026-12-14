@@ -14,6 +14,7 @@ on:
       - "deploy/staging/**"
       - "scripts/audit_container_image.py"
       - "scripts/collect_apk_doc_notices.sh"
+      - "scripts/install_apk_doc_packages.sh"
       - "tests/**"
       - "docs/legal/**"
       - "apps/paper-plugin/**"
