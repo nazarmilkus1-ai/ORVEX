@@ -125,6 +125,14 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         metrics_address = "0.0.0.0:9090",
         "ORVEX SMTP outbox worker started"
     );
+    run_worker_loop(&worker, metrics, poll_ms).await
+}
+
+async fn run_worker_loop(
+    worker: &OutboxWorker<SmtpEmailPublisher>,
+    metrics: Arc<WorkerMetrics>,
+    poll_ms: u64,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
     let shutdown = tokio::signal::ctrl_c();
     tokio::pin!(shutdown);
 
