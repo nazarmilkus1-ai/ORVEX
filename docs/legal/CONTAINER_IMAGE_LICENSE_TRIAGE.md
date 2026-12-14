@@ -462,7 +462,7 @@ The full commit links are in `package-source-map.csv`. Twelve important source o
 | `ncurses 6.5_p20241006-r3` | `ncurses` | [2cf24c79](https://github.com/alpinelinux/aports/blob/2cf24c798675a7f7deb2603c350d4adc7b59c8bb/main/ncurses/APKBUILD) | `X11` |
 | `ca-certificates 20241121-r1` | `ca-certificates` | [707ff77a](https://github.com/alpinelinux/aports/blob/707ff77afebd8ef5bd60f3a5dd1b08f8c480f531/main/ca-certificates/APKBUILD) | `MPL-2.0 AND MIT` |
 | `libwebp 1.4.0-r0` | `libwebp` | [9e9632ef](https://github.com/alpinelinux/aports/blob/9e9632efda29b66bba6f82b0010a94660831760e/main/libwebp/APKBUILD) | `BSD-3-Clause` |
-| `libuuid 2.40.4-r1` | `util-linux` | [67123673](https://github.com/alpinelinux/aports/blob/67123673d9594a0de26838c585ce77ac2e75e7de/main/util-linux/APKBUILD) | Multi-license source recipe with per-file/subpackage license assignments. Inspect the libuuid-specific section; do not apply the source-wide expression to the shared library. |
+| `libuuid 2.40.4-r1` | `util-linux` | [67123673](https://github.com/alpinelinux/aports/blob/67123673d9594a0de26838c585ce77ac2e75e7de/main/util-linux/APKBUILD) | The `_mv_lib()` recipe has an explicit `libuuid)` override to `BSD-3-Clause` and moves `usr/lib/libuuid.so.*`. This matches the installed SBOM expression. |
 | `zstd-libs 1.5.6-r2` | `zstd` | [5c2ddf18](https://github.com/alpinelinux/aports/blob/5c2ddf18f193dafdd25ae7391d96c7e30766eecd/main/zstd/APKBUILD) | `BSD-3-Clause OR GPL-2.0-or-later` |
 | `freetype 2.13.3-r0` | `freetype` | [9404f860](https://github.com/alpinelinux/aports/blob/9404f86086f8e5c970b156336e71c56828a1e587/main/freetype/APKBUILD) | `FTL OR GPL-2.0-or-later` |
 | `libgcrypt 1.10.3-r1` | `libgcrypt` | [40176cc1](https://github.com/alpinelinux/aports/blob/40176cc16c5dfa243d502fa9e1f7b9e68ebcad0b/main/libgcrypt/APKBUILD) | `LGPL-2.1-or-later AND GPL-2.0-or-later` |
@@ -566,3 +566,51 @@ Code head `274554a007c29335eeab4c57426b34c7461110a6503d84b44e9bf09ef00e2845` pas
 - Dashboard CI `49400480256`: success.
 
 The staging stack was disposable and cleaned up by the workflow. This confirms the implementation builds and passes the configured tests; it does not establish complete license coverage or commercial distribution clearance. The 55 remaining packages and all unresolved/manual-review license findings stay open.
+
+
+## Notice-kind audit and exact recipe follow-up. 15 Dec 2026
+
+The notice map now separates filename-derived evidence classes. The CSV has a `notice_kind` column with `LICENSE_TEXT`, `PATENT_NOTICE`, `COPYRIGHT_NOTICE`, and `NONE`. This is an initial classification from the original filename, not a legal conclusion about the text, a specific binary file, or the package as a whole. A file named `COPYRIGHT` can contain an operative license grant; its contents still need separate inspection.
+
+### Exact Dashboard result
+
+On code head `02bfa852270ae3ad32bbe8402ceccd0af8ae24688ec614aaa56c02b1226538f4`, Container Build run `49411422969`, Dashboard artifact `16818675992`:
+
+- 68 runtime APK package records.
+- 5 direct package-owned `COPYRIGHT` paths for the Nginx packages.
+- 8 distinct shared-source candidate packages: 6 have `LICENSE`/`COPYING`-named files, and 3 have `PATENTS` files. `aom-libs` appears in both groups.
+- 2 packages have patent-only candidates: `libsharpyuv` and `libwebp`. A patent notice does not count as a license-text candidate.
+- 55 packages have no direct or shared-source candidate.
+- 9 legal-text records from 7 source origins were harvested into the Alpine notice bundle. Seven records are `LICENSE`/`COPYING`-named source paths, including two paths for the same libjpeg-turbo file with identical SHA-256. Two records are `PATENTS` files.
+- The final runtime image contains 6 legal-text files: one combined Alpine bundle and five Nginx `COPYRIGHT` files.
+- The Alpine bundle is 80,734 bytes with SHA-256 `af5804e6e91a0f9d7b5d3800f8f5e5c369f91c9a116ba42b289affb09a8e19e1`.
+- SBOM metadata remains unchanged: 9 unresolved `LicenseRef` terms, 6 packages without a usable license expression, and 41 manual-review flags.
+
+### Exact source-recipe and file-level findings
+
+| Runtime package | Exact source recipe | Verified packaging / notice evidence | Remaining limitation |
+|---|---|---|---|
+| `aom-libs 3.11.0-r0` | [aom/APKBUILD at 566a03ff](https://github.com/alpinelinux/aports/blob/566a03ffbe0922833d0cc76ee4f93a44df5dfb93/main/aom/APKBUILD) | Recipe stages `README.md`, `LICENSE`, and `PATENTS`. The harvested `LICENSE` is a two-condition BSD-style grant; `PATENTS` is kept as a separate patent notice. | Source metadata is `BSD-2-Clause AND custom`. The `custom` term and its relation to shipped library files remain open. |
+| `libgd 2.3.3-r9` | [gd/APKBUILD at 21d29cab](https://github.com/alpinelinux/aports/blob/21d29cabd99e7ff6534d2e99601cbd77abf30f8a/main/gd/APKBUILD) | The package recipe explicitly installs `COPYING` at `/usr/share/licenses/gd/COPYING`; the exact-version `gd-doc` package supplied it to the Alpine bundle. | The source identifier `GD` remains custom. The text contains credits and terms for many portions; map those portions to shipped library code before normalizing the identifier. |
+| `libjpeg-turbo 3.0.4-r0` | [libjpeg-turbo/APKBUILD at 30b4b4d4](https://github.com/alpinelinux/aports/blob/30b4b4d47dba66db916d78a58ea7a4639447a04f/main/libjpeg-turbo/APKBUILD) | Recipe creates `/usr/share/licenses/libjpeg-turbo/LICENSE.md` as a symlink to the documentation copy. The harvested text states that the IJG license applies to the libjpeg API and a modified three-clause BSD license applies to the TurboJPEG API; it also explains the zlib-license treatment of inherited SIMD code. | The SBOM expression remains `BSD-3-Clause AND IJG AND Zlib`. Keep the API/source-file scope mapping explicit rather than replacing it with one broad identifier. |
+| `libmd 1.1.0-r0` | [libmd/APKBUILD at 73e71606](https://github.com/alpinelinux/aports/blob/73e716067b9edc32c4cc7818cb7d206e57fdde15/main/libmd/APKBUILD) | Recipe installs `COPYING` under `/usr/share/licenses/libmd`; the matching exact-version document is in the bundle. | APKBUILD declares `BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain`. The shared-library file-to-license mapping for all terms remains open. |
+| `libwebp 1.4.0-r0` / `libsharpyuv 1.4.0-r0` | [libwebp/APKBUILD at 9e9632ef](https://github.com/alpinelinux/aports/blob/9e9632efda29b66bba6f82b0010a94660831760e/main/libwebp/APKBUILD) | Recipe installs `PATENTS` and `README.md` in documentation. The legal collector found the patent grant and maps it to both installed library packages by source origin. | Recipe declares `BSD-3-Clause`, but the collected documentation exposes only a patent notice, not a license/copying text. Preserve BSD-3-Clause metadata and keep the missing license-text coverage open. |
+| `libx11 1.8.10-r0` | [libx11/APKBUILD at 35f49f7d](https://github.com/alpinelinux/aports/blob/35f49f7d1dd8609d25302034acf39e5a0fd68391/main/libx11/APKBUILD) | Exact-version `libx11-doc` supplied `COPYING`; its text describes the X.Org standard copyright form and grant. | The document itself says individual source files/directories can carry other licenses. File-level review remains necessary. |
+| `libxau 1.0.11-r4` | [libxau/APKBUILD at 614e9166](https://github.com/alpinelinux/aports/blob/614e9166706cec427fc3d907b8d981390a42e088/main/libxau/APKBUILD) | Exact-version `libxau-doc` supplied `COPYING`; it contains a broad permission grant and disclaimer consistent with the recipe's `MIT` declaration. | Keep the notice mapped to the source origin; verify its applicability to the shipped package before release. |
+| `libuuid 2.40.4-r1` | [util-linux/APKBUILD at 67123673](https://github.com/alpinelinux/aports/blob/67123673d9594a0de26838c585ce77ac2e75e7de/main/util-linux/APKBUILD) | `_mv_lib()` explicitly sets `license="BSD-3-Clause"` in the `libuuid)` branch and moves `usr/lib/libuuid.so.*`. The installed inventory contains `libuuid.so.1` and `libuuid.so.1.3.0`; the SBOM's `BSD-3-Clause` expression matches this subpackage override. | No direct or shared notice file was found for this package in the final image. The exact source recipe fixes the license-expression ambiguity, not notice delivery. |
+| `libpng 1.6.47-r0` | [libpng/APKBUILD at b7f398fb](https://github.com/alpinelinux/aports/blob/b7f398fb35c0533ad2b0d3b693c09dcb08eb5974/main/libpng/APKBUILD) | Exact recipe declares `license="Libpng"` and includes a `libpng-doc` subpackage. The installed runtime package contains `libpng16.so.16` and `libpng16.so.16.47.0`. | No matching exact-version `libpng-doc` package/legal text was available in the audited repository index. Keep the `Libpng` identifier unresolved and the notice candidate open. |
+| `tiff 4.7.0-r0` | [tiff/APKBUILD at cb62264d](https://github.com/alpinelinux/aports/blob/cb62264d3973d8a6ffb6b9b97ddf44705183bd54/main/tiff/APKBUILD) | Exact recipe declares `license="libtiff"` and lists a `tiff-doc` subpackage. The installed runtime package contains `libtiff.so.6` and `libtiff.so.6.1.0`. | No matching exact-version `tiff-doc` package/legal text was available in the audited repository index. Keep the `libtiff` identifier unresolved and the notice candidate open. |
+
+The Nginx package-owned `COPYRIGHT` documents are classified as `COPYRIGHT_NOTICE` by filename. Their contents were inspected separately: the five files contain a two-condition redistribution grant and disclaimer associated with a BSD-2-Clause-style notice. Four files share SHA-256 `4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a`; njs has SHA-256 `bf0746e75035cc2b9c3346feb08fd7aa414c088719c00e76734c6d7fe9c0647d`. This evidence applies to the covered code, not automatically to every module dependency or the entire Nginx source package. Five Nginx packages still lack a valid exact `c:` source commit in the installed APK database; no source revision was guessed.
+
+### CI verification for exact code head
+
+Current code head: `02bfa852270ae3ad32bbe8402ceccd0af8ae24688ec614aaa56c02b1226538f4`.
+
+- Container Build `49411422969`, attempt 2: success. All three images, Compose validation and 24 parser tests passed. The staging job passed after retrying a transient Maven Central HTTP 429 in the Paper plugin build; Paper build, Paper 1.21.4 download, staging startup, API readiness, database migrations, identity/server lifecycle smoke tests and cleanup all passed.
+- Rust CI `49411422918`: success.
+- Paper Plugin CI `49411423004`: success.
+- Dependency-lock verification `49411423078`: success.
+- Dashboard CI `49411422986`: success.
+
+The disposable staging stack and its database volume were removed by workflow cleanup. This confirms the configured technical checks; it does not establish complete license coverage, legal compatibility, or commercial distribution clearance. Fifty-five Dashboard packages remain without a direct/shared-source notice candidate. All unresolved identifiers and manual-review findings remain open.
