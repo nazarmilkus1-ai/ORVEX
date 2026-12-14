@@ -45,6 +45,19 @@ for secret in postgres_password api_database_url jwt_secret totp_encryption_key 
   case "$secret" in
     smtp_password)
       if [[ "${1:-}" == "--email" ]]; then
+        [[ -s "$path" ]] || fail "smtp_password must not be empty when enabling email"
+      fi
+      ;;
+    google_client_secret|discord_client_secret|telegram_client_secret)
+      # Empty files keep disabled OAuth providers optional; API config validates enabled triplets.
+      ;;
+    *)
+      [[ -s "$path" ]] || fail "$secret must not be empty"
+      ;;
+  esac
+done
+
+if [[ "${1:-}" == "--email" ]]; then
   grep -Eq '^ORVEX_SMTP_RELAY=[A-Za-z0-9.-]+$' "$ENV_FILE" || fail "set ORVEX_SMTP_RELAY to the SMTP relay hostname"
   smtp_port="$(sed -n 's/^ORVEX_SMTP_PORT=//p' "$ENV_FILE")"
   [[ "$smtp_port" =~ ^[0-9]+$ ]] && (( smtp_port >= 1 && smtp_port <= 65535 )) || fail "ORVEX_SMTP_PORT must be between 1 and 65535"
