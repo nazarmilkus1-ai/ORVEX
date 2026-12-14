@@ -126,6 +126,8 @@ jobs:
             -e 's#ACME_EMAIL=.*#ACME_EMAIL=ci@invalid.example#' \
             -e 's#CADDY_IMAGE=.*#CADDY_IMAGE=caddy:2@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
             -e 's#POSTGRES_IMAGE=.*#POSTGRES_IMAGE=postgres:17@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#PROMETHEUS_IMAGE=.*#PROMETHEUS_IMAGE=prom/prometheus:v3.9.1@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#GRAFANA_IMAGE=.*#GRAFANA_IMAGE=grafana/grafana:12.3.1@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
             .env
           mkdir -p secrets
           chmod 700 secrets
@@ -137,12 +139,13 @@ jobs:
           : > secrets/google_client_secret
           : > secrets/discord_client_secret
           : > secrets/telegram_client_secret
+          printf 'ci-grafana-password\\n' > secrets/grafana_admin_password
           sudo chown root:10001 secrets
           sudo chmod 710 secrets
           sudo chown root:0 secrets/postgres_password
           sudo chmod 400 secrets/postgres_password
-          sudo chown root:10001 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret
-          sudo chmod 440 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret
+          sudo chown root:10001 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret secrets/grafana_admin_password
+          sudo chmod 440 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret secrets/grafana_admin_password
       - name: Validate production preflight
         working-directory: deploy/production
         run: |
@@ -161,6 +164,7 @@ jobs:
           sudo chown root:10001 secrets/smtp_password
           sudo chmod 440 secrets/smtp_password
           sudo bash preflight.sh --email
+          sudo bash preflight.sh --monitoring
           printf 'ORVEX_DOMAIN=attacker.invalid\\n' >> .env
           if sudo bash preflight.sh; then
             echo "Preflight unexpectedly accepted a duplicate environment key."
