@@ -443,7 +443,7 @@ jobs:
           export ORVEX_DATABASE_URL="postgres://postgres@127.0.0.1:5432/orvex_test"
           export PGPASSFILE="${RUNNER_TEMP}/postgres.pgpass"
           export ORVEX_RESTORE_PGPASSFILE="${RUNNER_TEMP}/postgres.pgpass"
-          printf '127.0.0.1:5432:orvex_test:postgres:postgres\n127.0.0.1:5432:orvex_restore:postgres:postgres\n' > "${PGPASSFILE}"
+          printf '127.0.0.1:5432:orvex_test:postgres:postgres\\n127.0.0.1:5432:orvex_restore:postgres:postgres\\n127.0.0.1:5432:postgres:postgres:postgres\\n' > "${PGPASSFILE}"
           chmod 600 "${PGPASSFILE}"
           export RESTIC_REPOSITORY="${RUNNER_TEMP}/orvex-restic-repository"
           export RESTIC_PASSWORD_FILE="${RUNNER_TEMP}/restic-password"
