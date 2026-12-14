@@ -165,11 +165,33 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      alertmanager:
+        condition: service_started
     read_only: true
     tmpfs: ["/tmp:rw,noexec,nosuid,size=32m"]
     security_opt: [no-new-privileges:true]
     mem_limit: 512m
     cpus: 0.75
+    networks: [orvex-backend]
+
+  alertmanager:
+    profiles: ["monitoring"]
+    image: ${ALERTMANAGER_IMAGE:?Set ALERTMANAGER_IMAGE to a digest-pinned Alertmanager image}
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=0.0.0.0:9093
+    secrets: [alertmanager_webhook_url]
+    group_add: ["10001"]
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=32m"]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.50
     networks: [orvex-backend]
 
   grafana:
@@ -215,6 +237,8 @@ secrets:
     file: ${ORVEX_SECRETS_DIR:-./secrets}/telegram_client_secret
   grafana_admin_password:
     file: ${ORVEX_SECRETS_DIR:-./secrets}/grafana_admin_password
+  alertmanager_webhook_url:
+    file: ${ORVEX_SECRETS_DIR:-./secrets}/alertmanager_webhook_url
 
 volumes:
   orvex-postgres:
@@ -222,6 +246,7 @@ volumes:
   caddy-config:
   prometheus-data:
   grafana-data:
+  alertmanager-data:
 
 networks:
   orvex-edge:
