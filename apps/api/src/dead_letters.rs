@@ -211,7 +211,7 @@ async fn replay_dead_letter(
         })
         .into_response(),
         Ok(false) => ApiError::not_found().into_response(),
-        Err(error) => map_dead_letter_error(error),
+        Err(error) => map_dead_letter_error(&error),
     }
 }
 
