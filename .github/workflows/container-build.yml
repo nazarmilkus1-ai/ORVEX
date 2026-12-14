@@ -149,16 +149,29 @@ jobs:
           sudo chmod 400 secrets/postgres_password
           sudo chown root:10001 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret secrets/grafana_admin_password secrets/alertmanager_webhook_url
           sudo chmod 440 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret secrets/grafana_admin_password secrets/alertmanager_webhook_url
+          sudo chown root:root .env
+          sudo chmod 600 .env
       - name: Validate production preflight
         working-directory: deploy/production
         run: |
           bash -n preflight.sh
           sudo bash preflight.sh
+          sudo chmod 640 .env
+          if sudo bash preflight.sh; then
+            echo "Preflight unexpectedly accepted a group-readable environment file."
+            exit 1
+          fi
+          sudo chmod 600 .env
+          cp -a secrets secrets-alt
+          sudo sed -i 's#^ORVEX_SECRETS_DIR=.*#ORVEX_SECRETS_DIR=./secrets-alt#' .env
+          sudo bash preflight.sh
+          sudo sed -i 's#^ORVEX_SECRETS_DIR=.*#ORVEX_SECRETS_DIR=./secrets#' .env
+          sudo rm -rf secrets-alt
           if sudo bash preflight.sh --email; then
             echo "Email preflight unexpectedly accepted an empty SMTP password."
             exit 1
           fi
-          sed -i \
+          sudo sed -i \
             -e 's#ORVEX_SMTP_RELAY=.*#ORVEX_SMTP_RELAY=smtp.ci.invalid#' \
             -e 's#ORVEX_SMTP_USERNAME=.*#ORVEX_SMTP_USERNAME=ci-user#' \
             -e 's#ORVEX_EMAIL_FROM=.*#ORVEX_EMAIL_FROM=ORVEX <ci@invalid.example>#' \
@@ -175,7 +188,7 @@ jobs:
           fi
           printf 'https://alerts.ci.invalid/webhook\\n' | sudo tee secrets/alertmanager_webhook_url >/dev/null
           sudo bash preflight.sh --monitoring
-          printf 'ORVEX_DOMAIN=attacker.invalid\\n' >> .env
+          printf 'ORVEX_DOMAIN=attacker.invalid\\n' | sudo tee -a .env >/dev/null
           if sudo bash preflight.sh; then
             echo "Preflight unexpectedly accepted a duplicate environment key."
             exit 1
