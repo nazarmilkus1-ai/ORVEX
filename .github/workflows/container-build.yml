@@ -167,11 +167,32 @@ jobs:
           sudo chmod 440 secrets/smtp_password
           sudo bash preflight.sh --email
           sudo bash preflight.sh --monitoring
+          printf 'http://insecure.ci.invalid/webhook\\n' | sudo tee secrets/alertmanager_webhook_url >/dev/null
+          if sudo bash preflight.sh --monitoring; then
+            echo "Monitoring preflight unexpectedly accepted a non-HTTPS webhook."
+            exit 1
+          fi
+          printf 'https://alerts.ci.invalid/webhook\\n' | sudo tee secrets/alertmanager_webhook_url >/dev/null
+          sudo bash preflight.sh --monitoring
           printf 'ORVEX_DOMAIN=attacker.invalid\\n' >> .env
           if sudo bash preflight.sh; then
             echo "Preflight unexpectedly accepted a duplicate environment key."
             exit 1
           fi
+      - name: Validate Prometheus and Alertmanager configuration
+        working-directory: deploy/production
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint=promtool \
+            -v "$PWD/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+            -v "$PWD/monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro" \
+            prom/prometheus:v3.9.1 check config /etc/prometheus/prometheus.yml
+          docker run --rm --entrypoint=promtool \
+            -v "$PWD/monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro" \
+            prom/prometheus:v3.9.1 check rules /etc/prometheus/alert_rules.yml
+          docker run --rm --entrypoint=amtool \
+            -v "$PWD/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" \
+            prom/alertmanager:v0.28.1 check-config /etc/alertmanager/alertmanager.yml
       - name: Verify secret material stays ignored
         run: |
           git init -q
