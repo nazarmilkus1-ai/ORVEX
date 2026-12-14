@@ -192,6 +192,7 @@ jobs:
             prom/prometheus:v3.9.1 check rules /etc/prometheus/alert_rules.yml
           docker run --rm --entrypoint=amtool \
             -v "$PWD/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" \
+            -v "$PWD/secrets/alertmanager_webhook_url:/run/secrets/alertmanager_webhook_url:ro" \
             prom/alertmanager:v0.28.1 check-config /etc/alertmanager/alertmanager.yml
       - name: Verify secret material stays ignored
         run: |
