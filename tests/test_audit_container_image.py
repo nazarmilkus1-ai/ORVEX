@@ -23,10 +23,6 @@ class DpkgListTests(unittest.TestCase):
         self.assertEqual(AUDIT.normalize_dpkg_package_name("libc6:amd64"), "libc6")
         self.assertEqual(AUDIT.normalize_dpkg_package_name("libc6"), "libc6")
 
-    def test_strips_multiarch_qualifier_for_sbom_matching(self):
-        self.assertEqual(AUDIT.normalize_dpkg_package_name("libc6:amd64"), "libc6")
-        self.assertEqual(AUDIT.normalize_dpkg_package_name("libc6"), "libc6")
-
     def test_ignores_empty_lines_and_directory_entries(self):
         self.assertEqual(AUDIT.parse_dpkg_list("/usr/share/example/\n\n", "example", "1"), [])
 
@@ -42,6 +38,33 @@ class InstalledPathFilteringTests(unittest.TestCase):
             AUDIT.filter_installed_paths(rows, {"usr/bin/demo", "usr/share/doc/demo/copyright"}),
             [rows[0], rows[2]],
         )
+
+
+class PackageNoticeMapTests(unittest.TestCase):
+    def test_reports_direct_notice_path_match_and_unmatched_package(self):
+        packages = [
+            {
+                "name": "demo",
+                "versionInfo": "1.0",
+                "externalRefs": [{"referenceLocator": "pkg:deb/debian/demo@1.0"}],
+            },
+            {
+                "name": "other",
+                "versionInfo": "2.0",
+                "externalRefs": [{"referenceLocator": "pkg:deb/debian/other@2.0"}],
+            },
+        ]
+        installed = [
+            ("demo", "1.0", "deb", "usr/share/doc/demo/copyright", "dpkg-info-list"),
+            ("demo", "1.0", "deb", "usr/bin/demo", "dpkg-info-list"),
+        ]
+        rows = AUDIT.build_package_notice_map(
+            packages, installed, {"usr/share/doc/demo/copyright"}
+        )
+        self.assertEqual(rows, [
+            ("demo", "1.0", "deb", "usr/share/doc/demo/copyright", "DIRECT_PACKAGE_PATH_MATCH"),
+            ("other", "2.0", "deb", "", "NO_DIRECT_MATCH"),
+        ])
 
 
 class ApkInstalledDatabaseTests(unittest.TestCase):
