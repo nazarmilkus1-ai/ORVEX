@@ -214,8 +214,8 @@ brotli-libs\t1.1.0-r2\tapk\tbrotli\tbdeb5ac39445d803f7d97bb9b3cf9171d9a35f52\tLI
         )])
 
     def test_rejects_curated_notice_when_installed_source_commit_differs(self):
-        manifest = """package\\tversion\\tecosystem\\tsource_package\\tsource_commit\\tsource_path\\tbundled_path\\tsha256\\tnotice_kind
-brotli-libs\\t1.1.0-r2\\tapk\\tbrotli\\tbdeb5ac39445d803f7d97bb9b3cf9171d9a35f52\\tLICENSE\\tusr/share/licenses/ORVEX/brotli-1.1.0/LICENSE\\t3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94\\tLICENSE_TEXT
+        manifest = """package\tversion\tecosystem\tsource_package\tsource_commit\tsource_path\tbundled_path\tsha256\tnotice_kind
+brotli-libs\t1.1.0-r2\tapk\tbrotli\tbdeb5ac39445d803f7d97bb9b3cf9171d9a35f52\tLICENSE\tusr/share/licenses/ORVEX/brotli-1.1.0/LICENSE\t3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94\tLICENSE_TEXT
 """
         self.assertEqual(
             AUDIT.parse_curated_runtime_notice_map(
