@@ -247,7 +247,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     tracing::info!(%address, "ORVEX VPS MCP is listening on loopback");
 
     axum::serve(listener, app)
-        .with_graceful_shutdown(async {
+        .with_graceful_shutdown(async move {
             let _ = tokio::signal::ctrl_c().await;
             cancellation.cancel();
         })
