@@ -29,7 +29,7 @@ jobs:
     steps:
       - name: Install build dependencies
         run: |
-          dnf install -y             binutils             ca-certificates             curl             gcc             gcc-c++             gzip             make             openssl-devel             perl             pkgconf-pkg-config             tar
+          dnf install -y             binutils             ca-certificates             curl             gcc             gcc-c++             gzip             git             make             openssl-devel             perl             pkgconf-pkg-config             tar
           update-ca-trust
 
       - name: Checkout
