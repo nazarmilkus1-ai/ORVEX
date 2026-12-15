@@ -50,6 +50,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/zigbuild"
           "$RUNNER_TEMP/zigbuild/bin/pip" install --disable-pip-version-check \
             "cargo-zigbuild==0.25.0" ziglang
+          ZIGLANG_DIR="$("$RUNNER_TEMP/zigbuild/bin/python" -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)')"
+          ln -sf "$ZIGLANG_DIR/zig" "$RUNNER_TEMP/zigbuild/bin/zig"
           echo "$RUNNER_TEMP/zigbuild/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/zigbuild/bin/zig" version
           "$RUNNER_TEMP/zigbuild/bin/cargo-zigbuild" --version
