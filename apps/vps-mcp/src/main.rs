@@ -1,0 +1,269 @@
+use std::{error::Error, net::SocketAddr};
+
+use axum::{Router, routing::get};
+use rmcp::{
+    ErrorData as McpError, ServerHandler,
+    handler::server::router::tool::ToolRouter,
+    model::{
+        CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig,
+    },
+    tool, tool_handler, tool_router,
+    transport::streamable_http_server::{
+        StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+    },
+};
+use serde::Serialize;
+use sysinfo::{Disks, System};
+use tokio_util::sync::CancellationToken;
+use tracing_subscriber::EnvFilter;
+
+const DEFAULT_BIND: &str = "127.0.0.1:8787";
+const MAX_PROCESS_ROWS: usize = 20;
+
+#[derive(Clone)]
+struct HostTools {
+    tool_router: ToolRouter<Self>,
+}
+
+#[derive(Serialize)]
+struct HostOverview {
+    hostname: Option<String>,
+    operating_system: Option<String>,
+    os_version: Option<String>,
+    kernel_version: Option<String>,
+    uptime_seconds: u64,
+    cpu_count: usize,
+    cpu_models: Vec<String>,
+    memory_total_bytes: u64,
+    memory_used_bytes: u64,
+    memory_available_bytes: u64,
+    memory_used_percent: f64,
+    swap_total_bytes: u64,
+    swap_used_bytes: u64,
+}
+
+#[derive(Serialize)]
+struct DiskUsage {
+    device: String,
+    mount_point: String,
+    filesystem: String,
+    total_bytes: u64,
+    available_bytes: u64,
+    used_bytes: u64,
+    used_percent: f64,
+}
+
+#[derive(Serialize)]
+struct ProcessInfo {
+    pid: u32,
+    name: String,
+    cpu_usage_percent: f32,
+    memory_bytes: u64,
+}
+
+#[derive(Serialize)]
+struct ProcessSnapshot {
+    visible_process_count: usize,
+    returned_process_count: usize,
+    processes: Vec<ProcessInfo>,
+}
+
+#[derive(Debug, serde::Deserialize, rmcp::schemars::JsonSchema)]
+struct TopProcessesArgs {
+    /// Maximum number of rows to return. The server clamps this to 20.
+    limit: Option<usize>,
+}
+
+fn percentage(used: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        (used as f64 / total as f64) * 100.0
+    }
+}
+
+fn json_result<T: Serialize>(value: &T) -> String {
+    serde_json::to_string_pretty(value)
+        .unwrap_or_else(|error| format!("Could not serialize result: {error}"))
+}
+
+#[tool_router]
+impl HostTools {
+    fn new() -> Self {
+        Self {
+            tool_router: Self::tool_router(),
+        }
+    }
+
+    #[tool(description = "Read-only summary of the Oracle Linux host: OS, kernel, uptime, CPU model/count, memory and swap. Does not expose environment variables or process command lines.")]
+    async fn host_overview(&self) -> Result<CallToolResult, McpError> {
+        let mut system = System::new_all();
+        system.refresh_all();
+
+        let total_memory = system.total_memory();
+        let used_memory = system.used_memory();
+        let cpus = system
+            .cpus()
+            .iter()
+            .map(|cpu| cpu.brand().to_owned())
+            .filter(|brand| !brand.trim().is_empty())
+            .collect::<Vec<_>>();
+
+        let overview = HostOverview {
+            hostname: System::host_name(),
+            operating_system: System::name(),
+            os_version: System::os_version(),
+            kernel_version: System::kernel_version(),
+            uptime_seconds: System::uptime(),
+            cpu_count: system.cpus().len(),
+            cpu_models: cpus,
+            memory_total_bytes: total_memory,
+            memory_used_bytes: used_memory,
+            memory_available_bytes: system.available_memory(),
+            memory_used_percent: percentage(used_memory, total_memory),
+            swap_total_bytes: system.total_swap(),
+            swap_used_bytes: system.used_swap(),
+        };
+
+        Ok(CallToolResult::success(vec![ContentBlock::text(
+            json_result(&overview),
+        )]))
+    }
+
+    #[tool(description = "Read-only disk usage for mounted filesystems. Reports device, mount point, filesystem and byte totals. Does not read file contents.")]
+    async fn disk_usage(&self) -> Result<CallToolResult, McpError> {
+        let disks = Disks::new_with_refreshed_list();
+        let mut rows = disks
+            .list()
+            .iter()
+            .map(|disk| {
+                let total = disk.total_space();
+                let available = disk.available_space();
+                let used = total.saturating_sub(available);
+                DiskUsage {
+                    device: disk.name().to_string_lossy().into_owned(),
+                    mount_point: disk.mount_point().display().to_string(),
+                    filesystem: disk.file_system().to_string_lossy().into_owned(),
+                    total_bytes: total,
+                    available_bytes: available,
+                    used_bytes: used,
+                    used_percent: percentage(used, total),
+                }
+            })
+            .collect::<Vec<_>>();
+
+        rows.sort_by(|left, right| left.mount_point.cmp(&right.mount_point));
+
+        Ok(CallToolResult::success(vec![ContentBlock::text(
+            json_result(&rows),
+        )]))
+    }
+
+    #[tool(description = "Read-only process summary, sorted by memory use. Returns only process name, PID, CPU percentage and memory bytes. It never exposes command-line arguments, environment variables or file contents. Maximum 20 processes.")]
+    async fn top_processes(
+        &self,
+        rmcp::handler::server::wrapper::Parameters(args): rmcp::handler::server::wrapper::Parameters<TopProcessesArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let limit = args.limit.unwrap_or(10).clamp(1, MAX_PROCESS_ROWS);
+        let mut system = System::new_all();
+        system.refresh_all();
+
+        let mut processes = system
+            .processes()
+            .iter()
+            .map(|(pid, process)| ProcessInfo {
+                pid: pid.as_u32(),
+                name: process.name().to_string_lossy().into_owned(),
+                cpu_usage_percent: process.cpu_usage(),
+                memory_bytes: process.memory(),
+            })
+            .collect::<Vec<_>>();
+
+        processes.sort_by(|left, right| right.memory_bytes.cmp(&left.memory_bytes));
+        processes.truncate(limit);
+
+        let snapshot = ProcessSnapshot {
+            visible_process_count: system.processes().len(),
+            returned_process_count: processes.len(),
+            processes,
+        };
+
+        Ok(CallToolResult::success(vec![ContentBlock::text(
+            json_result(&snapshot),
+        )]))
+    }
+}
+
+#[tool_handler]
+impl ServerHandler for HostTools {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::from_build_env())
+            .with_instructions(
+                "ORVEX VPS MCP provides read-only host diagnostics. It has no shell tool,                  does not read secrets or command lines, and does not change host state.",
+            )
+    }
+}
+
+async fn health() -> &'static str {
+    "ok"
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
+    let filter =
+        EnvFilter::try_from_env("RUST_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
+    let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+
+    let bind = std::env::var("ORVEX_MCP_BIND").unwrap_or_else(|_| DEFAULT_BIND.to_owned());
+    let address: SocketAddr = bind.parse()?;
+    if !address.ip().is_loopback() {
+        return Err("ORVEX VPS MCP must bind to a loopback address".into());
+    }
+
+    let cancellation = CancellationToken::new();
+    let config = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(false)
+        .with_json_response(true)
+        .with_allowed_hosts([address.to_string()])
+        .with_allowed_origins([])
+        .enforce_origin_validation()
+        .with_cancellation_token(cancellation.child_token());
+
+    let mcp_service = StreamableHttpService::new(
+        || Ok(HostTools::new()),
+        LocalSessionManager::default().into(),
+        config,
+    );
+
+    let app = Router::new()
+        .route("/health/live", get(health))
+        .route_service("/mcp", mcp_service);
+
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    tracing::info!(%address, "ORVEX VPS MCP is listening on loopback");
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+            cancellation.cancel();
+        })
+        .await?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::percentage;
+
+    #[test]
+    fn percentage_handles_zero_total() {
+        assert_eq!(percentage(10, 0), 0.0);
+    }
+
+    #[test]
+    fn percentage_uses_byte_values() {
+        assert_eq!(percentage(25, 100), 25.0);
+    }
+}
