@@ -76,12 +76,13 @@ jobs:
           mkdir -p dist/orvex-vps-mcp
           install -m 0755 "$binary" dist/orvex-vps-mcp/orvex-vps-mcp
           install -m 0644 deploy/vps-mcp/orvex-vps-mcp.service dist/orvex-vps-mcp/
+          install -m 0644 deploy/vps-mcp/tunnel-client.service dist/orvex-vps-mcp/
           install -m 0644 deploy/vps-mcp/README.md dist/orvex-vps-mcp/
           (
             cd dist/orvex-vps-mcp
             sha256sum orvex-vps-mcp orvex-vps-mcp.service README.md > SHA256SUMS
           )
-          tar -C dist -czf dist/orvex-vps-mcp-ol9-aarch64.tar.gz orvex-vps-mcp
+          tar -C dist -czf orvex-vps-mcp-ol9-aarch64.tar.gz orvex-vps-mcp
           sha256sum dist/orvex-vps-mcp-ol9-aarch64.tar.gz > dist/orvex-vps-mcp-ol9-aarch64.tar.gz.sha256
 
       - name: Upload verified build artifact
