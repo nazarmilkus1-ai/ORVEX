@@ -23,6 +23,7 @@ COPY apps/dashboard/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY docs/legal/THIRD_PARTY_NOTICES.md /usr/share/nginx/html/THIRD_PARTY_NOTICES.md
 COPY docs/legal/licenses/BROTLI-1.1.0-LICENSE /usr/share/licenses/ORVEX/brotli-1.1.0/LICENSE
+COPY docs/legal/curated-runtime-notice-map.tsv /usr/share/doc/ORVEX/curated-runtime-notice-map.tsv
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/nginx/html/ALPINE-THIRD-PARTY-NOTICES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-notice-map.tsv /usr/share/doc/ORVEX/apk-doc-notice-map.tsv
