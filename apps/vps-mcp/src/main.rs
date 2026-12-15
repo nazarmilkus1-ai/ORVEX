@@ -72,6 +72,7 @@ struct TopProcessesArgs {
     limit: Option<usize>,
 }
 
+#[allow(clippy::cast_precision_loss)]
 fn percentage(used: u64, total: u64) -> f64 {
     if total == 0 {
         0.0
@@ -96,7 +97,7 @@ impl HostTools {
     #[tool(
         description = "Read-only summary of the Oracle Linux host: OS, kernel, uptime, CPU model/count, memory and swap. Does not expose environment variables or process command lines."
     )]
-    async fn host_overview(&self) -> Result<CallToolResult, McpError> {
+    fn host_overview(&self) -> Result<CallToolResult, McpError> {
         let mut system = System::new_all();
         system.refresh_all();
 
@@ -133,7 +134,7 @@ impl HostTools {
     #[tool(
         description = "Read-only disk usage for mounted filesystems. Reports device, mount point, filesystem and byte totals. Does not read file contents."
     )]
-    async fn disk_usage(&self) -> Result<CallToolResult, McpError> {
+    fn disk_usage(&self) -> Result<CallToolResult, McpError> {
         let disks = Disks::new_with_refreshed_list();
         let mut rows = disks
             .list()
@@ -164,7 +165,7 @@ impl HostTools {
     #[tool(
         description = "Read-only process summary, sorted by memory use. Returns only process name, PID, CPU percentage and memory bytes. It never exposes command-line arguments, environment variables or file contents. Maximum 20 processes."
     )]
-    async fn top_processes(
+    fn top_processes(
         &self,
         rmcp::handler::server::wrapper::Parameters(args): rmcp::handler::server::wrapper::Parameters<TopProcessesArgs>,
     ) -> Result<CallToolResult, McpError> {
@@ -229,7 +230,6 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .with_legacy_session_mode(false)
         .with_json_response(true)
         .with_allowed_hosts([address.to_string()])
-        .with_allowed_origins([])
         .enforce_origin_validation()
         .with_cancellation_token(cancellation.child_token());
 
