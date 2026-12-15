@@ -614,3 +614,14 @@ Current code head: `02bfa852270ae3ad32bbe8402ceccd0af8ae24688ec614aaa56c02b12265
 - Dashboard CI `49411422986`: success.
 
 The disposable staging stack and its database volume were removed by workflow cleanup. This confirms the configured technical checks; it does not establish complete license coverage, legal compatibility, or commercial distribution clearance. Fifty-five Dashboard packages remain without a direct/shared-source notice candidate. All unresolved identifiers and manual-review findings remain open.
+
+## Brotli source-license evidence. 15 Dec 2026
+
+Reviewed the Dashboard runtime package `brotli-libs 1.1.0-r2`, which still has no direct or shared-source notice mapping in the image audit.
+
+- The exact Alpine v3.21 source recipe is commit [`bdeb5ac39445d803f7d97bb9b3cf9171d9a35f52`](https://github.com/alpinelinux/aports/commit/bdeb5ac39445d803f7d97bb9b3cf9171d9a35f52). Its `APKBUILD` declares `license="MIT"`, pins upstream source tag `v1.1.0`, and records SHA-512 `6eb280d10d8e1b43d22d00fa535435923c22ce8448709419d676ff47d4a644102ea04f488fc65a179c6c09fee12380992e9335bad8dfebd5d1f20908d10849d9` for `brotli-1.1.0.tar.gz`.
+- The exact upstream tag contains a `LICENSE` file with the MIT permission grant, copyright notice and warranty disclaimer: [Brotli v1.1.0 LICENSE](https://github.com/google/brotli/blob/v1.1.0/LICENSE).
+- The Alpine recipe declares a `brotli-doc` subpackage, but its `package()` function explicitly installs compiled outputs and man pages; it does not explicitly install the upstream `LICENSE` file. The existing runtime notice collector therefore has no package-owned notice path to map.
+- This is strong source-origin evidence for the MIT declaration, but it is not yet a delivered runtime notice. Keep `brotli-libs` in `NO_DIRECT_MATCH` until the audit build deliberately includes the verified license text in the final Dashboard notice bundle and the generated package-notice map records the source-origin mapping. Do not mark it legally cleared solely from this source review.
+
+No SPDX expression was changed. No package mapping or runtime image contents were changed in this documentation-only update.
