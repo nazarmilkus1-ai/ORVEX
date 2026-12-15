@@ -282,9 +282,10 @@ def parse_apk_doc_notice_map(content):
     return result
 
 
-def parse_curated_runtime_notice_map(content, notice_hashes):
+def parse_curated_runtime_notice_map(content, notice_hashes, package_source_commits=None):
     """Accept only package/version-specific source notices whose bundled bytes match."""
     result = {}
+    package_source_commits = package_source_commits or {}
     if not content or not content.strip():
         return result
     reader = csv.DictReader(io.StringIO(content), delimiter="\t")
@@ -307,6 +308,8 @@ def parse_curated_runtime_notice_map(content, notice_hashes):
         if not package or not version or ecosystem != "apk" or not source_package:
             continue
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            continue
+        if package_source_commits.get(package) != commit:
             continue
         if not source_path.endswith("/LICENSE") and source_path != "LICENSE":
             continue
@@ -452,7 +455,7 @@ def main():
     apk_doc_notice_sources = parse_apk_doc_notice_map(apk_doc_notice_manifest or "")
     notice_hashes = {path: digest for path, _filename, _size, digest in notice_rows}
     curated_package_notices = parse_curated_runtime_notice_map(
-        curated_notice_manifest or "", notice_hashes
+        curated_notice_manifest or "", notice_hashes, package_source_commits
     )
     package_notice_rows = build_package_notice_map(
         [p for p in packages if package_purl(p).startswith(("pkg:deb/", "pkg:apk/"))],
