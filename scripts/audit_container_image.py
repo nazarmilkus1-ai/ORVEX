@@ -100,7 +100,7 @@ def notice_kind_from_path(path):
     return "OTHER_LEGAL_TEXT"
 
 
-def build_package_notice_map(packages, installed_rows, notice_paths, package_sources=None, external_source_notices=None):
+def build_package_notice_map(packages, installed_rows, notice_paths, package_sources=None, external_source_notices=None, verified_package_notices=None):
     """Correlate package-owned notices and shared source notices, preserving document kind."""
     package_sources = package_sources or {}
     direct_by_package = {}
@@ -132,11 +132,15 @@ def build_package_notice_map(packages, installed_rows, notice_paths, package_sou
         source_package = package_sources.get(name, name if ecosystem == "deb" else "") if ecosystem in ("deb", "apk") else ""
         source_key = (ecosystem, source_package)
         direct = sorted(direct_by_package.get((name, version, ecosystem), set()))
+        verified = verified_package_notices.get((name, version, ecosystem))
         if direct:
             result.extend(
                 (name, version, ecosystem, source_package, path, "DIRECT_PACKAGE_PATH_MATCH", kind)
                 for path, kind in direct
             )
+        elif verified:
+            verified_source, path, kind, _commit, _source_path = verified
+            result.append((name, version, ecosystem, verified_source, path, "VERIFIED_SOURCE_NOTICE_CANDIDATE", kind))
         elif source_package and source_key in notices_by_source:
             result.extend(
                 (name, version, ecosystem, source_package, path, "SHARED_SOURCE_PACKAGE_CANDIDATE", kind)
@@ -149,7 +153,7 @@ def build_package_notice_map(packages, installed_rows, notice_paths, package_sou
 def package_notice_counts(rows):
     """Count distinct packages by evidence class, not by number of notice paths."""
     direct = {row[0] for row in rows if row[5] == "DIRECT_PACKAGE_PATH_MATCH"}
-    shared = {row[0] for row in rows if row[5] == "SHARED_SOURCE_PACKAGE_CANDIDATE"}
+    shared = {row[0] for row in rows if row[5] in ("SHARED_SOURCE_PACKAGE_CANDIDATE", "VERIFIED_SOURCE_NOTICE_CANDIDATE")}
     unmatched = {row[0] for row in rows if row[5] == "NO_DIRECT_MATCH"}
     return len(direct), len(shared), len(unmatched)
 
@@ -277,6 +281,44 @@ def parse_apk_doc_notice_map(content):
     return result
 
 
+def parse_curated_runtime_notice_map(content, notice_hashes):
+    """Accept only package/version-specific source notices whose bundled bytes match."""
+    result = {}
+    if not content or not content.strip():
+        return result
+    reader = csv.DictReader(io.StringIO(content), delimiter="\\t")
+    required = {
+        "package", "version", "ecosystem", "source_package", "source_commit",
+        "source_path", "bundled_path", "sha256", "notice_kind",
+    }
+    if not reader.fieldnames or not required.issubset(reader.fieldnames):
+        return result
+    for row in reader:
+        package = (row.get("package") or "").strip()
+        version = (row.get("version") or "").strip()
+        ecosystem = (row.get("ecosystem") or "").strip()
+        source_package = (row.get("source_package") or "").strip()
+        commit = (row.get("source_commit") or "").strip().lower()
+        source_path = (row.get("source_path") or "").strip().lstrip("/")
+        bundled_path = (row.get("bundled_path") or "").strip().lstrip("/")
+        digest = (row.get("sha256") or "").strip().lower()
+        kind = (row.get("notice_kind") or "").strip()
+        if not package or not version or ecosystem != "apk" or not source_package:
+            continue
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            continue
+        if not source_path.endswith("/LICENSE") and source_path != "LICENSE":
+            continue
+        if not bundled_path.startswith(LEGAL_ROOTS) or not LEGAL_BASENAME.search(bundled_path.rsplit("/", 1)[-1]):
+            continue
+        if kind != "LICENSE_TEXT" or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            continue
+        if notice_hashes.get(bundled_path) != digest:
+            continue
+        result[(package, version, ecosystem)] = (source_package, bundled_path, kind, commit, source_path)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sbom", type=Path, required=True)
@@ -294,7 +336,7 @@ def main():
     shutil.copy2(args.sbom, args.output_dir / "sbom.spdx.json")
     distro, notice_rows = "Not identified", []
     dpkg_lists, apk_database, dpkg_status = {}, None, None
-    apk_doc_notice_manifest, apk_doc_file_inventory, image_paths = None, None, set()
+    apk_doc_notice_manifest, apk_doc_file_inventory, curated_notice_manifest, image_paths = None, None, None, set()
     with tarfile.open(fileobj=sys.stdin.buffer if args.rootfs_tar == "-" else None,
                       name=None if args.rootfs_tar == "-" else args.rootfs_tar,
                       mode="r|*" if args.rootfs_tar == "-" else "r:*") as archive:
@@ -319,7 +361,7 @@ def main():
                 source = archive.extractfile(member)
                 if source:
                     apk_doc_notice_manifest = source.read(16 * 1024 * 1024).decode("utf-8", "replace")
-            if member.isfile() and path == "usr/share/doc/ORVEX/apk-doc-file-inventory.tsv":
+            if member.isfile() and path == "usr/share/doc/ORVEX/curated-runtime-notice-map.tsv":\n                source = archive.extractfile(member)\n                if source:\n                    curated_notice_manifest = source.read(1024 * 1024).decode("utf-8", "replace")\n            if member.isfile() and path == "usr/share/doc/ORVEX/apk-doc-file-inventory.tsv":
                 source = archive.extractfile(member)
                 if source:
                     apk_doc_file_inventory = source.read(32 * 1024 * 1024).decode("utf-8", "replace")
