@@ -103,6 +103,7 @@ def notice_kind_from_path(path):
 def build_package_notice_map(packages, installed_rows, notice_paths, package_sources=None, external_source_notices=None, verified_package_notices=None):
     """Correlate package-owned notices and shared source notices, preserving document kind."""
     package_sources = package_sources or {}
+    verified_package_notices = verified_package_notices or {}
     direct_by_package = {}
     notices_by_source = {}
     for package, version, ecosystem, path, _source in installed_rows:
@@ -449,12 +450,17 @@ def main():
         packages, package_sources, package_source_commits
     )
     apk_doc_notice_sources = parse_apk_doc_notice_map(apk_doc_notice_manifest or "")
+    notice_hashes = {path: digest for path, _filename, _size, digest in notice_rows}
+    curated_package_notices = parse_curated_runtime_notice_map(
+        curated_notice_manifest or "", notice_hashes
+    )
     package_notice_rows = build_package_notice_map(
         [p for p in packages if package_purl(p).startswith(("pkg:deb/", "pkg:apk/"))],
         installed_rows,
         notice_paths,
         package_sources,
         apk_doc_notice_sources,
+        curated_package_notices,
     )
     if apk_doc_notice_manifest is not None:
         (args.output_dir / "apk-doc-notice-map.tsv").write_text(apk_doc_notice_manifest, encoding="utf-8")
