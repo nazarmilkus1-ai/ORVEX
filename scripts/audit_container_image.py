@@ -365,7 +365,11 @@ def main():
                 source = archive.extractfile(member)
                 if source:
                     apk_doc_notice_manifest = source.read(16 * 1024 * 1024).decode("utf-8", "replace")
-            if member.isfile() and path == "usr/share/doc/ORVEX/curated-runtime-notice-map.tsv":\n                source = archive.extractfile(member)\n                if source:\n                    curated_notice_manifest = source.read(1024 * 1024).decode("utf-8", "replace")\n            if member.isfile() and path == "usr/share/doc/ORVEX/apk-doc-file-inventory.tsv":
+            if member.isfile() and path == "usr/share/doc/ORVEX/curated-runtime-notice-map.tsv":
+                source = archive.extractfile(member)
+                if source:
+                    curated_notice_manifest = source.read(1024 * 1024).decode("utf-8", "replace")
+            if member.isfile() and path == "usr/share/doc/ORVEX/apk-doc-file-inventory.tsv":
                 source = archive.extractfile(member)
                 if source:
                     apk_doc_file_inventory = source.read(32 * 1024 * 1024).decode("utf-8", "replace")
