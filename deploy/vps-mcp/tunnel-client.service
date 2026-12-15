@@ -9,6 +9,7 @@ Type=simple
 User=orvex-mcp
 Group=orvex-mcp
 WorkingDirectory=/var/lib/orvex-mcp
+Environment=HOME=/var/lib/orvex-mcp
 EnvironmentFile=/etc/orvex-mcp/tunnel.env
 Environment=HEALTH_LISTEN_ADDR=127.0.0.1:8788
 ExecStart=/usr/local/bin/tunnel-client run --log.level=info --log.format=json
