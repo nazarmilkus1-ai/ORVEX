@@ -286,7 +286,7 @@ def parse_curated_runtime_notice_map(content, notice_hashes):
     result = {}
     if not content or not content.strip():
         return result
-    reader = csv.DictReader(io.StringIO(content), delimiter="\\t")
+    reader = csv.DictReader(io.StringIO(content), delimiter="\t")
     required = {
         "package", "version", "ecosystem", "source_package", "source_commit",
         "source_path", "bundled_path", "sha256", "notice_kind",
