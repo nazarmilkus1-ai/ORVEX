@@ -34,8 +34,16 @@ jobs:
           dnf install -y             binutils             ca-certificates             curl             gcc             gcc-c++             file             gzip             make             openssl-devel             perl             pkgconf-pkg-config             tar
           update-ca-trust
 
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-delay 2 \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            | tar -xz --strip-components=1
 
       - name: Install Rust
         run: |
