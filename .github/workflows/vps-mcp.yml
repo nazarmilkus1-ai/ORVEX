@@ -1,0 +1,93 @@
+name: VPS MCP CI
+
+on:
+  push:
+    branches: [feature/vps-mcp]
+    paths:
+      - "apps/vps-mcp/**"
+      - "deploy/vps-mcp/**"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - ".github/workflows/vps-mcp.yml"
+  pull_request:
+    paths:
+      - "apps/vps-mcp/**"
+      - "deploy/vps-mcp/**"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - ".github/workflows/vps-mcp.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build on Oracle Linux 9 ARM64
+    runs-on: ubuntu-24.04-arm
+    container: oraclelinux:9
+    steps:
+      - name: Install build dependencies
+        run: |
+          dnf install -y             binutils             ca-certificates             curl             gcc             gcc-c++             gzip             make             openssl-devel             perl             pkgconf-pkg-config             tar
+          update-ca-trust
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs             | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install stable
+          "$HOME/.cargo/bin/rustup" component add rustfmt clippy
+          "$HOME/.cargo/bin/rustup" default stable
+
+      - name: Verify native build environment
+        run: |
+          test "$(uname -m)" = "aarch64"
+          getconf GNU_LIBC_VERSION
+          rustc -vV
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy -p orvex-vps-mcp --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test -p orvex-vps-mcp
+
+      - name: Build release binary
+        run: cargo build -p orvex-vps-mcp --release
+
+      - name: Verify binary compatibility and package
+        run: |
+          set -euo pipefail
+          binary="target/release/orvex-vps-mcp"
+          file "$binary" | grep -q "ARM aarch64"
+          max_glibc="$(readelf --version-info "$binary"             | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+'             | sort -Vu | tail -n 1)"
+          if [ -n "$max_glibc" ]; then
+            newest="$(printf '%s\n' "$max_glibc" GLIBC_2.34 | sort -V | tail -n 1)"
+            test "$newest" = "GLIBC_2.34"
+          fi
+          mkdir -p dist/orvex-vps-mcp
+          install -m 0755 "$binary" dist/orvex-vps-mcp/orvex-vps-mcp
+          install -m 0644 deploy/vps-mcp/orvex-vps-mcp.service dist/orvex-vps-mcp/
+          install -m 0644 deploy/vps-mcp/README.md dist/orvex-vps-mcp/
+          (
+            cd dist/orvex-vps-mcp
+            sha256sum orvex-vps-mcp orvex-vps-mcp.service README.md > SHA256SUMS
+          )
+          tar -C dist -czf dist/orvex-vps-mcp-ol9-aarch64.tar.gz orvex-vps-mcp
+          sha256sum dist/orvex-vps-mcp-ol9-aarch64.tar.gz > dist/orvex-vps-mcp-ol9-aarch64.tar.gz.sha256
+
+      - name: Upload verified build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orvex-vps-mcp-ol9-aarch64
+          path: |
+            dist/orvex-vps-mcp-ol9-aarch64.tar.gz
+            dist/orvex-vps-mcp-ol9-aarch64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
