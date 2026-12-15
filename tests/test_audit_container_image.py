@@ -232,7 +232,9 @@ brotli-libs\t1.1.0-r2\tapk\tbrotli\tbdeb5ac39445d803f7d97bb9b3cf9171d9a35f52\tLI
 """
         self.assertEqual(
             AUDIT.parse_curated_runtime_notice_map(
-                manifest, {"usr/share/licenses/ORVEX/brotli-1.1.0/LICENSE": "0" * 64},\n                {"brotli-libs": "bdeb5ac39445d803f7d97bb9b3cf9171d9a35f52"}\n            ),
+                manifest, {"usr/share/licenses/ORVEX/brotli-1.1.0/LICENSE": "0" * 64},
+                {"brotli-libs": "bdeb5ac39445d803f7d97bb9b3cf9171d9a35f52"}
+            ),
             {},
         )
 
