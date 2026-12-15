@@ -15,7 +15,7 @@ class BrotliRuntimeNoticeTests(unittest.TestCase):
         content = LICENSE.read_bytes()
         self.assertEqual(hashlib.sha256(content).hexdigest(), EXPECTED_SHA256)
         self.assertIn(b"Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.", content)
-        self.assertIn(b"THE SOFTWARE IS PROVIDED \\"AS IS\\"", content)
+        self.assertIn(b'THE SOFTWARE IS PROVIDED "AS IS"', content)
 
     def test_dashboard_runtime_image_copies_license_into_scanned_license_directory(self):
         dockerfile = DOCKERFILE.read_text(encoding="utf-8")
