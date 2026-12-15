@@ -137,12 +137,14 @@ jobs:
           output="container-image-audit/${{ matrix.image }}"
           mkdir -p "$output"
           container_id="$(docker create "orvex-${{ matrix.image }}:ci")"
-          trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' EXIT
-          docker export "$container_id" | python scripts/audit_container_image.py \
+          rootfs_tar="${RUNNER_TEMP}/orvex-${{ matrix.image }}-rootfs.tar"
+          trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true; rm -f "$rootfs_tar"' EXIT
+          docker export --output "$rootfs_tar" "$container_id"
+          python scripts/audit_container_image.py \
             --sbom "${{ runner.temp }}/orvex-${{ matrix.image }}.spdx.json" \
             --image "orvex-${{ matrix.image }}:ci" \
             --output-dir "$output" \
-            --rootfs-tar -
+            --rootfs-tar "$rootfs_tar"
       - name: Upload runtime image audit bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
