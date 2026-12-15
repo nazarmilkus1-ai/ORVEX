@@ -1,15 +1,8 @@
 name: VPS MCP CI
 
 on:
-  push:
-    branches: [feature/vps-mcp]
-    paths:
-      - "apps/vps-mcp/**"
-      - "deploy/vps-mcp/**"
-      - "Cargo.toml"
-      - "rust-toolchain.toml"
-      - ".github/workflows/vps-mcp.yml"
   pull_request:
+    branches: [main]
     paths:
       - "apps/vps-mcp/**"
       - "deploy/vps-mcp/**"
@@ -21,19 +14,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: vps-mcp-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Test and build on Oracle Linux 9 ARM64
-    runs-on: ubuntu-24.04-arm
-    container: oraclelinux:9
-    env:
-      HOME: /root
+    name: Test and build ARM64 for GLIBC 2.34
+    runs-on: ubuntu-24.04
     steps:
-      - name: Install build dependencies
-        run: |
-          dnf --setopt=timeout=30 --setopt=retries=2 install -y binutils ca-certificates curl file gcc gzip tar
-          update-ca-trust
-
       - name: Download source archive
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,17 +36,31 @@ jobs:
 
       - name: Install Rust
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs             | sh -s -- -y --profile minimal
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/rustup" toolchain install stable
+          "$HOME/.cargo/bin/rustup" target add aarch64-unknown-linux-gnu
           "$HOME/.cargo/bin/rustup" component add rustfmt clippy
           "$HOME/.cargo/bin/rustup" default stable
 
-      - name: Verify native build environment
+      - name: Install Zig and cargo-zigbuild
         run: |
-          test "$(uname -m)" = "aarch64"
-          getconf GNU_LIBC_VERSION
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/zigbuild"
+          "$RUNNER_TEMP/zigbuild/bin/pip" install --disable-pip-version-check \
+            "cargo-zigbuild==0.25.0" ziglang
+          echo "$RUNNER_TEMP/zigbuild/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/zigbuild/bin/zig" version
+          "$RUNNER_TEMP/zigbuild/bin/cargo-zigbuild" --version
+
+      - name: Verify build environment
+        run: |
+          set -euo pipefail
           rustc -vV
+          cargo zigbuild --version
+          zig version
+          readelf --version
 
       - name: Format
         run: cargo fmt --all -- --check
@@ -68,17 +71,19 @@ jobs:
       - name: Test
         run: cargo test -p orvex-vps-mcp
 
-      - name: Build release binary
-        run: cargo build -p orvex-vps-mcp --release
+      - name: Build release ARM64 binary for GLIBC 2.34
+        run: cargo zigbuild -p orvex-vps-mcp --release --target aarch64-unknown-linux-gnu.2.34
 
       - name: Verify binary compatibility and package
         run: |
           set -euo pipefail
-          binary="target/release/orvex-vps-mcp"
+          binary="target/aarch64-unknown-linux-gnu/release/orvex-vps-mcp"
           file "$binary" | grep -q "ARM aarch64"
-          max_glibc="$(readelf --version-info "$binary"             | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+'             | sort -Vu | tail -n 1)"
+          max_glibc="$(readelf --version-info "$binary" \
+            | grep -oE 'GLIBC_[0-9]+(\\.[0-9]+)+' \
+            | sort -Vu | tail -n 1)"
           if [ -n "$max_glibc" ]; then
-            newest="$(printf '%s\n' "$max_glibc" GLIBC_2.34 | sort -V | tail -n 1)"
+            newest="$(printf '%s\\n' "$max_glibc" GLIBC_2.34 | sort -V | tail -n 1)"
             test "$newest" = "GLIBC_2.34"
           fi
           mkdir -p dist/orvex-vps-mcp
@@ -88,10 +93,13 @@ jobs:
           install -m 0644 deploy/vps-mcp/README.md dist/orvex-vps-mcp/
           (
             cd dist/orvex-vps-mcp
-            sha256sum orvex-vps-mcp orvex-vps-mcp.service README.md > SHA256SUMS
+            sha256sum orvex-vps-mcp orvex-vps-mcp.service tunnel-client.service README.md > SHA256SUMS
           )
-          tar -C dist -czf orvex-vps-mcp-ol9-aarch64.tar.gz orvex-vps-mcp
-          sha256sum dist/orvex-vps-mcp-ol9-aarch64.tar.gz > dist/orvex-vps-mcp-ol9-aarch64.tar.gz.sha256
+          tar -C dist -czf dist/orvex-vps-mcp-ol9-aarch64.tar.gz orvex-vps-mcp
+          (
+            cd dist
+            sha256sum orvex-vps-mcp-ol9-aarch64.tar.gz > orvex-vps-mcp-ol9-aarch64.tar.gz.sha256
+          )
 
       - name: Upload verified build artifact
         uses: actions/upload-artifact@v4
