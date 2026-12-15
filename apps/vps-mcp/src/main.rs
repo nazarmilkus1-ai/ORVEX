@@ -4,9 +4,7 @@ use axum::{Router, routing::get};
 use rmcp::{
     ErrorData as McpError, ServerHandler,
     handler::server::router::tool::ToolRouter,
-    model::{
-        CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig,
-    },
+    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
     tool, tool_handler, tool_router,
     transport::streamable_http_server::{
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
@@ -95,7 +93,9 @@ impl HostTools {
         }
     }
 
-    #[tool(description = "Read-only summary of the Oracle Linux host: OS, kernel, uptime, CPU model/count, memory and swap. Does not expose environment variables or process command lines.")]
+    #[tool(
+        description = "Read-only summary of the Oracle Linux host: OS, kernel, uptime, CPU model/count, memory and swap. Does not expose environment variables or process command lines."
+    )]
     async fn host_overview(&self) -> Result<CallToolResult, McpError> {
         let mut system = System::new_all();
         system.refresh_all();
@@ -130,7 +130,9 @@ impl HostTools {
         )]))
     }
 
-    #[tool(description = "Read-only disk usage for mounted filesystems. Reports device, mount point, filesystem and byte totals. Does not read file contents.")]
+    #[tool(
+        description = "Read-only disk usage for mounted filesystems. Reports device, mount point, filesystem and byte totals. Does not read file contents."
+    )]
     async fn disk_usage(&self) -> Result<CallToolResult, McpError> {
         let disks = Disks::new_with_refreshed_list();
         let mut rows = disks
@@ -159,7 +161,9 @@ impl HostTools {
         )]))
     }
 
-    #[tool(description = "Read-only process summary, sorted by memory use. Returns only process name, PID, CPU percentage and memory bytes. It never exposes command-line arguments, environment variables or file contents. Maximum 20 processes.")]
+    #[tool(
+        description = "Read-only process summary, sorted by memory use. Returns only process name, PID, CPU percentage and memory bytes. It never exposes command-line arguments, environment variables or file contents. Maximum 20 processes."
+    )]
     async fn top_processes(
         &self,
         rmcp::handler::server::wrapper::Parameters(args): rmcp::handler::server::wrapper::Parameters<TopProcessesArgs>,
@@ -211,8 +215,7 @@ async fn health() -> &'static str {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
-    let filter =
-        EnvFilter::try_from_env("RUST_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_env("RUST_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
     let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
 
     let bind = std::env::var("ORVEX_MCP_BIND").unwrap_or_else(|_| DEFAULT_BIND.to_owned());
