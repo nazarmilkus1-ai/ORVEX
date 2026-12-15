@@ -20,6 +20,7 @@ const MAX_PROCESS_ROWS: usize = 20;
 
 #[derive(Clone)]
 struct HostTools {
+    #[allow(dead_code)]
     tool_router: ToolRouter<Self>,
 }
 
@@ -97,7 +98,8 @@ impl HostTools {
     #[tool(
         description = "Read-only summary of the Oracle Linux host: OS, kernel, uptime, CPU model/count, memory and swap. Does not expose environment variables or process command lines."
     )]
-    fn host_overview(&self) -> Result<CallToolResult, McpError> {
+    #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
+    async fn host_overview(&self) -> Result<CallToolResult, McpError> {
         let mut system = System::new_all();
         system.refresh_all();
 
@@ -134,7 +136,8 @@ impl HostTools {
     #[tool(
         description = "Read-only disk usage for mounted filesystems. Reports device, mount point, filesystem and byte totals. Does not read file contents."
     )]
-    fn disk_usage(&self) -> Result<CallToolResult, McpError> {
+    #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
+    async fn disk_usage(&self) -> Result<CallToolResult, McpError> {
         let disks = Disks::new_with_refreshed_list();
         let mut rows = disks
             .list()
@@ -155,7 +158,7 @@ impl HostTools {
             })
             .collect::<Vec<_>>();
 
-        rows.sort_by(|left, right| left.mount_point.cmp(&right.mount_point));
+        rows.sort_by_key(|row| row.mount_point.clone());
 
         Ok(CallToolResult::success(vec![ContentBlock::text(
             json_result(&rows),
@@ -165,7 +168,8 @@ impl HostTools {
     #[tool(
         description = "Read-only process summary, sorted by memory use. Returns only process name, PID, CPU percentage and memory bytes. It never exposes command-line arguments, environment variables or file contents. Maximum 20 processes."
     )]
-    fn top_processes(
+    #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
+    async fn top_processes(
         &self,
         rmcp::handler::server::wrapper::Parameters(args): rmcp::handler::server::wrapper::Parameters<TopProcessesArgs>,
     ) -> Result<CallToolResult, McpError> {
