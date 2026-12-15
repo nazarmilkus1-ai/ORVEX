@@ -22,6 +22,7 @@ FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef
 COPY apps/dashboard/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY docs/legal/THIRD_PARTY_NOTICES.md /usr/share/nginx/html/THIRD_PARTY_NOTICES.md
+COPY docs/legal/licenses/BROTLI-1.1.0-LICENSE /usr/share/licenses/ORVEX/brotli-1.1.0/LICENSE
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/nginx/html/ALPINE-THIRD-PARTY-NOTICES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-notice-map.tsv /usr/share/doc/ORVEX/apk-doc-notice-map.tsv
