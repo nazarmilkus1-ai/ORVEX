@@ -66,7 +66,7 @@ struct ProcessSnapshot {
     processes: Vec<ProcessInfo>,
 }
 
-#[derive(Debug, serde::Deserialize, rmcp::schemars::JsonSchema)]
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 struct TopProcessesArgs {
     /// Maximum number of rows to return. The server clamps this to 20.
     limit: Option<usize>,
