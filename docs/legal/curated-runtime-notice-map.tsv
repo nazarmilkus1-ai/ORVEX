@@ -1,0 +1,2 @@
+package	version	ecosystem	source_package	source_commit	source_path	bundled_path	sha256	notice_kind
+brotli-libs	1.1.0-r2	apk	brotli	bdeb5ac39445d803f7d97bb9b3cf9171d9a35f52	LICENSE	usr/share/licenses/ORVEX/brotli-1.1.0/LICENSE	3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94	LICENSE_TEXT
