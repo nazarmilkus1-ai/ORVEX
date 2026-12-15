@@ -1,31 +1,42 @@
 # ORVEX VPS MCP
 
-This is a separate, read-only diagnostics service for the Oracle Linux VPS host. It is not the Paper plugin agent and does not expose the Minecraft console.
+A standalone, read-only diagnostics MCP server for the Oracle Linux VPS host. It is separate from the ORVEX Paper agent and does not expose the Minecraft console.
 
 ## Security boundary
 
-The first release exposes only three read-only tools:
+The initial release exposes only three read-only tools:
 
-- `host_overview`: OS, kernel, uptime, CPU model/count, memory and swap totals.
+- `host_overview`: operating system, kernel, uptime, CPU model/count, memory and swap totals.
 - `disk_usage`: mounted filesystem capacity and free space.
 - `top_processes`: process names, PIDs, CPU percentage and memory use.
 
-It does not provide a shell, execute user-supplied commands, read process arguments, inspect environment variables, read arbitrary files, or change services. It runs as the unprivileged `orvex-mcp` account and binds only to `127.0.0.1:8787`.
+It does not provide a shell, run user-supplied commands, read process arguments, inspect environment variables, read arbitrary files, or change host state. It runs as the unprivileged `orvex-mcp` account and binds only to `127.0.0.1:8787`.
 
-The service is intended to be reached through OpenAI Secure MCP Tunnel. No inbound VPS port or public HTTP endpoint is required. Run `tunnel-client` as a separate process using a restricted runtime key. Keep that key out of Git, command history, chat messages and logs.
+The official OpenAI Secure MCP Tunnel client forwards requests over an outbound HTTPS connection. The MCP service stays on loopback. No inbound firewall port or public HTTP endpoint is required.
 
 ## Build target
 
-The release workflow builds natively for ARM64 inside Oracle Linux 9. This keeps the binary compatible with the VPS system GLIBC 2.34. Do not replace or upgrade the VPS system GLIBC.
+The VPS is Oracle Linux 9 ARM64 with GLIBC 2.34. The release workflow builds natively in Oracle Linux 9 on ARM64 and verifies the binary's architecture and maximum GLIBC requirement. Do not replace or upgrade the VPS system GLIBC.
 
-The CI artifact contains the binary and this systemd unit. Review the recorded workflow result and artifact checksum before installation.
+## Install the MCP service
 
-## Install on Oracle Linux 9
+Download the verified `orvex-vps-mcp-ol9-aarch64` artifact from the successful **VPS MCP CI** run attached to PR #10. Verify the accompanying archive SHA256 before extracting it. The archive contains:
 
-Create a dedicated unprivileged account and install the verified CI artifact:
+- `orvex-vps-mcp`
+- `orvex-vps-mcp.service`
+- `tunnel-client.service`
+- this README
+- `SHA256SUMS`
+
+Copy the archive to the VPS, then run:
 
 ```bash
-sudo useradd --system --home-dir /nonexistent --shell /sbin/nologin orvex-mcp
+mkdir -p /tmp/orvex-vps-mcp
+tar -xzf orvex-vps-mcp-ol9-aarch64.tar.gz -C /tmp/orvex-vps-mcp
+cd /tmp/orvex-vps-mcp/orvex-vps-mcp
+sha256sum -c SHA256SUMS
+
+sudo useradd --system --home-dir /var/lib/orvex-mcp --shell /sbin/nologin orvex-mcp
 sudo install -o root -g root -m 0755 orvex-vps-mcp /usr/local/bin/orvex-vps-mcp
 sudo install -o root -g root -m 0644 orvex-vps-mcp.service /etc/systemd/system/orvex-vps-mcp.service
 sudo systemctl daemon-reload
@@ -41,13 +52,78 @@ curl --fail http://127.0.0.1:8787/health/live
 
 The health endpoint should return `ok`. MCP clients use `http://127.0.0.1:8787/mcp`.
 
-## Secure MCP Tunnel
+## Install the official OpenAI tunnel client
 
-Create or select a tunnel and a runtime API key in the OpenAI Platform tunnel settings. Use a separate runtime key with only Tunnels Read + Use permissions. Do not use an organization admin key for the long-running VPS daemon.
+Use the official `openai/tunnel-client` release for Linux ARM64. At the time this guide was updated, the latest release is `v0.0.23`. Recheck the official releases page before installing a later version.
 
-On the VPS, configure the official `tunnel-client` for the private endpoint `http://127.0.0.1:8787/mcp`. Keep its runtime key in a root-owned environment file or the tunnel client's protected profile, with file mode `0600`. Run `tunnel-client doctor` before starting the long-running client. Follow the current OpenAI tunnel-client onboarding guide for exact CLI options and profile format.
+```bash
+cd /tmp
+VERSION=v0.0.23
+ASSET="tunnel-client-runtime-${VERSION}-linux-arm64.zip"
+BASE="https://github.com/openai/tunnel-client/releases/download/${VERSION}"
 
-The tunnel is outbound-only. The MCP service remains on loopback. Confirm the tunnel client is healthy and ready before adding the tunnel to a ChatGPT custom MCP app.
+curl -fL -o "$ASSET" "$BASE/$ASSET"
+curl -fL -o SHA256SUMS.txt "$BASE/SHA256SUMS.txt"
+grep -F "$ASSET" SHA256SUMS.txt | sha256sum -c -
+
+mkdir -p /tmp/orvex-tunnel-client
+unzip -q "$ASSET" -d /tmp/orvex-tunnel-client
+TUNNEL_BIN="$(find /tmp/orvex-tunnel-client -type f -name tunnel-client -print -quit)"
+test -n "$TUNNEL_BIN"
+sudo install -o root -g root -m 0755 "$TUNNEL_BIN" /usr/local/bin/tunnel-client
+/usr/local/bin/tunnel-client help quickstart
+```
+
+The release archive and checksum list come from the official [OpenAI tunnel-client releases](https://github.com/openai/tunnel-client/releases).
+
+## Create the tunnel credentials
+
+In the OpenAI Platform Tunnels settings:
+
+1. Create or select a tunnel and copy its complete `tunnel_id`.
+2. Create a separate runtime API key with **Tunnels Read** and **Tunnels Use** permissions.
+3. Do not use an organization admin key for the long-running VPS daemon.
+
+Create a protected directory and edit the environment file locally on the VPS. Never send the runtime key in ChatGPT or commit it to Git:
+
+```bash
+sudo install -d -o root -g orvex-mcp -m 0750 /etc/orvex-mcp
+sudoedit /etc/orvex-mcp/tunnel.env
+```
+
+Enter these values in the editor:
+
+```dotenv
+CONTROL_PLANE_TUNNEL_ID=tunnel_REPLACE_WITH_REAL_ID
+CONTROL_PLANE_API_KEY=REPLACE_WITH_RUNTIME_KEY
+MCP_SERVER_URL=http://127.0.0.1:8787/mcp
+```
+
+Then restrict the file:
+
+```bash
+sudo chown root:orvex-mcp /etc/orvex-mcp/tunnel.env
+sudo chmod 0640 /etc/orvex-mcp/tunnel.env
+```
+
+Install and start the tunnel service:
+
+```bash
+sudo install -o root -g root -m 0644 tunnel-client.service /etc/systemd/system/tunnel-client.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now tunnel-client
+sudo systemctl status tunnel-client --no-pager
+curl --fail http://127.0.0.1:8788/healthz
+curl --fail http://127.0.0.1:8788/readyz
+```
+
+The client must remain running for MCP discovery and tool calls. To inspect logs, use `sudo journalctl -u tunnel-client -n 100 --no-pager`. Do not paste secrets or full environment-file contents into logs or chat.
+
+## Connect from ChatGPT
+
+In a supported ChatGPT workspace, open **Plugins**, select **+**, then **Add custom MCP server**. Choose **Tunnel**, select the same tunnel, configure the connection, and test a read-only tool such as `host_overview`.
+
+Custom MCP server connections in ChatGPT currently require a Business or Enterprise/Edu workspace. Personal Free accounts do not have the custom MCP connection flow. The VPS MCP and tunnel can still be prepared independently, then attached from a supported workspace.
 
 ## Current limitations
 
