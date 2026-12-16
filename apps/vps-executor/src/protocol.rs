@@ -141,9 +141,10 @@ pub fn validate_request(request: &Request) -> Result<(), ValidationError> {
             return Err(ValidationError::InvalidTimeout);
         }
 
-        if args.max_output_bytes.is_some_and(|value| {
-            value == 0 || value > MAX_OUTPUT_BYTES
-        }) {
+        if args
+            .max_output_bytes
+            .is_some_and(|value| value == 0 || value > MAX_OUTPUT_BYTES)
+        {
             return Err(ValidationError::InvalidOutputLimit);
         }
     }
@@ -201,8 +202,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{
-        DEFAULT_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS, MAX_FRAME_BYTES, MAX_OUTPUT_BYTES,
-        ExecCommandArgs, Operation, PROTOCOL_VERSION, Request, ValidationError, read_frame,
+        DEFAULT_COMMAND_TIMEOUT_MS, ExecCommandArgs, MAX_COMMAND_TIMEOUT_MS, MAX_FRAME_BYTES,
+        MAX_OUTPUT_BYTES, Operation, PROTOCOL_VERSION, Request, ValidationError, read_frame,
         validate_request, write_frame,
     };
     use tokio::io::{AsyncWriteExt, duplex};
@@ -291,7 +292,9 @@ mod tests {
         );
 
         let mut invalid_env = base.clone();
-        invalid_env.environment.insert("BAD=KEY".to_owned(), "x".to_owned());
+        invalid_env
+            .environment
+            .insert("BAD=KEY".to_owned(), "x".to_owned());
         assert_eq!(
             validate_request(&request(Operation::ExecCommand(invalid_env))),
             Err(ValidationError::InvalidEnvironmentKey)
