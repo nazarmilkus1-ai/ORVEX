@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ARCHIVE="orvex-vps-mcp-ol9-aarch64.tar.gz"
-CHECKSUM="\${ARCHIVE}.sha256"
+CHECKSUM="${ARCHIVE}.sha256"
 cd /tmp
 
 sha256sum -c "$CHECKSUM"
@@ -14,7 +14,7 @@ if [[ "$ARCH" != "aarch64" ]]; then
 fi
 
 GLIBC_LINE="$(getconf GNU_LIBC_VERSION)"
-GLIBC_VERSION="\${GLIBC_LINE#glibc }"
+GLIBC_VERSION="${GLIBC_LINE#glibc }"
 MIN_GLIBC="2.34"
 OLDEST="$(printf '%s\n' "$MIN_GLIBC" "$GLIBC_VERSION" | sort -V | head -n 1)"
 if [[ "$OLDEST" != "$MIN_GLIBC" ]]; then
