@@ -34,20 +34,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-orvex-vps-mcp.ps1 
 
 The installer verifies SHA256 on Windows and the VPS, checks ARM64 and GLIBC 2.34 compatibility, installs the Gateway and root Executor services, separates the `orvex-mcp` and `orvex-tunnel` Linux accounts, migrates an existing Tunnel environment file without displaying its values, and checks `/health/live`. It does not install the OpenAI tunnel binary or create credentials. The SSH account must already have non-interactive sudo for the required installation commands.
 
-## Install the MCP service
+## Install the MCP Admin Control Plane
 
-Download the verified `orvex-vps-mcp-ol9-aarch64` artifact from the successful **VPS MCP CI** run attached to PR #10. Verify the accompanying archive SHA256 before extracting it. The GitHub Actions artifact contains the verified tar archive, its `.sha256` file, and `orvex-vps-mcp-installer.zip`. The installer ZIP contains the tar archive, checksum, this README, and parameterized PowerShell/remote-shell installers.
+Use the included PowerShell/SSH installer. It verifies archive hashes and the Oracle Linux ARM64 target, installs the root Executor and MCP Gateway, creates separate Gateway and Tunnel accounts, generates a per-host internal key, migrates an existing Tunnel credential file, and verifies the Unix-socket access boundary.
 
-For manual installation, copy the archive to the VPS, then run:
-
-```bash
-mkdir -p /tmp/orvex-vps-mcp
-tar -xzf orvex-vps-mcp-ol9-aarch64.tar.gz -C /tmp/orvex-vps-mcp
-cd /tmp/orvex-vps-mcp/orvex-vps-mcp
-sha256sum -c SHA256SUMS
-
-Use the included PowerShell/SSH installer instead of these legacy manual commands. The Admin Control Plane requires two Linux identities, a root Executor service, a shared MCP authentication key, and a separate Tunnel service account. The installer sets these permissions and verifies that the Tunnel account cannot access the Executor socket.
-```
+Manual one-service installation instructions are intentionally omitted. The Gateway and Executor must be installed together, and the internal Tunnel header must be provisioned with the shared key. The installer ZIP is the supported path for this draft.
 
 Verify locally:
 
@@ -131,8 +122,6 @@ The client must remain running for MCP discovery and tool calls. To inspect logs
 ## Connect from ChatGPT
 
 In ChatGPT, open the custom MCP connection option available in your interface. Select **Tunnel**, choose the same tunnel, configure the connection, then test `host_overview`. Verify root execution with the harmless command `id -u` through `exec_command`.
-
-Use the custom MCP connection option available in your ChatGPT interface and select the tunnel configured for this host.
 
 ## Current limitations
 
