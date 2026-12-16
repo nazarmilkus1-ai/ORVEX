@@ -11,7 +11,7 @@ use rmcp::{
     },
 };
 use serde::Serialize;
-use sysinfo::{Disks, System};
+use sysinfo::{Disks, Networks, System};
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
@@ -33,6 +33,9 @@ struct HostOverview {
     uptime_seconds: u64,
     cpu_count: usize,
     cpu_models: Vec<String>,
+    load_average_one: f64,
+    load_average_five: f64,
+    load_average_fifteen: f64,
     memory_total_bytes: u64,
     memory_used_bytes: u64,
     memory_available_bytes: u64,
@@ -50,6 +53,23 @@ struct DiskUsage {
     available_bytes: u64,
     used_bytes: u64,
     used_percent: f64,
+}
+
+#[derive(Serialize)]
+struct NetworkInterfaceUsage {
+    interface: String,
+    received_bytes_total: u64,
+    transmitted_bytes_total: u64,
+    received_packets_total: u64,
+    transmitted_packets_total: u64,
+    receive_errors_total: u64,
+    transmit_errors_total: u64,
+}
+
+#[derive(Serialize)]
+struct NetworkSnapshot {
+    interface_count: usize,
+    interfaces: Vec<NetworkInterfaceUsage>,
 }
 
 #[derive(Serialize)]
@@ -105,6 +125,7 @@ impl HostTools {
 
         let total_memory = system.total_memory();
         let used_memory = system.used_memory();
+        let load_average = System::load_average();
         let cpus = system
             .cpus()
             .iter()
@@ -120,6 +141,9 @@ impl HostTools {
             uptime_seconds: System::uptime(),
             cpu_count: system.cpus().len(),
             cpu_models: cpus,
+            load_average_one: load_average.one,
+            load_average_five: load_average.five,
+            load_average_fifteen: load_average.fifteen,
             memory_total_bytes: total_memory,
             memory_used_bytes: used_memory,
             memory_available_bytes: system.available_memory(),
@@ -162,6 +186,37 @@ impl HostTools {
 
         Ok(CallToolResult::success(vec![ContentBlock::text(
             json_result(&rows),
+        )]))
+    }
+
+    #[tool(
+        description = "Read-only network traffic counters for each interface. Returns interface names, total received/transmitted bytes and packets, and cumulative receive/transmit errors. Does not expose IP addresses, MAC addresses, sockets or packet contents."
+    )]
+    #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
+    async fn network_summary(&self) -> Result<CallToolResult, McpError> {
+        let networks = Networks::new_with_refreshed_list();
+        let mut interfaces = networks
+            .iter()
+            .map(|(name, data)| NetworkInterfaceUsage {
+                interface: name.to_string_lossy().into_owned(),
+                received_bytes_total: data.total_received(),
+                transmitted_bytes_total: data.total_transmitted(),
+                received_packets_total: data.total_packets_received(),
+                transmitted_packets_total: data.total_packets_transmitted(),
+                receive_errors_total: data.total_errors_on_received(),
+                transmit_errors_total: data.total_errors_on_transmitted(),
+            })
+            .collect::<Vec<_>>();
+
+        interfaces.sort_by_key(|row| row.interface.clone());
+
+        let snapshot = NetworkSnapshot {
+            interface_count: interfaces.len(),
+            interfaces,
+        };
+
+        Ok(CallToolResult::success(vec![ContentBlock::text(
+            json_result(&snapshot),
         )]))
     }
 
@@ -210,7 +265,7 @@ impl ServerHandler for HostTools {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::from_build_env())
             .with_instructions(
-                "ORVEX VPS MCP provides read-only host diagnostics. It has no shell tool,                  does not read secrets or command lines, and does not change host state.",
+                "ORVEX VPS MCP provides read-only host diagnostics. It has no shell tool, does not read secrets or command lines, and does not change host state.",
             )
     }
 }
