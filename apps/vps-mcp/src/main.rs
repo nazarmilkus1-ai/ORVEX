@@ -120,8 +120,7 @@ impl HostTools {
     )]
     #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
     async fn host_overview(&self) -> Result<CallToolResult, McpError> {
-        let mut system = System::new_all();
-        system.refresh_all();
+        let system = System::new_all();
 
         let total_memory = system.total_memory();
         let used_memory = system.used_memory();
@@ -230,6 +229,7 @@ impl HostTools {
     ) -> Result<CallToolResult, McpError> {
         let limit = args.limit.unwrap_or(10).clamp(1, MAX_PROCESS_ROWS);
         let mut system = System::new_all();
+        tokio::time::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL).await;
         system.refresh_all();
 
         let mut processes = system
