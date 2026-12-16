@@ -396,7 +396,10 @@ mod tests {
         let mut client = UnixStream::connect(&socket_path)
             .await
             .expect("test client should connect");
-        let (server, _) = listener.accept().await.expect("connection should be accepted");
+        let (server, _) = listener
+            .accept()
+            .await
+            .expect("connection should be accepted");
         let unexpected_uid = current_uid() ^ 1;
         let server_task = tokio::spawn(handle_connection(server, unexpected_uid));
 
