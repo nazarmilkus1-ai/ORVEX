@@ -390,8 +390,12 @@ mod tests {
     fn bind_guard_accepts_ipv4_and_ipv6_loopback_only() {
         let ipv4 = "127.0.0.1:8787".parse().expect("valid IPv4 socket address");
         let ipv6 = "[::1]:8787".parse().expect("valid IPv6 socket address");
-        let wildcard = "0.0.0.0:8787".parse().expect("valid wildcard socket address");
-        let public = "192.0.2.10:8787".parse().expect("valid IPv4 socket address");
+        let wildcard = "0.0.0.0:8787"
+            .parse()
+            .expect("valid wildcard socket address");
+        let public = "192.0.2.10:8787"
+            .parse()
+            .expect("valid IPv4 socket address");
 
         assert!(is_loopback_bind(&ipv4));
         assert!(is_loopback_bind(&ipv6));
