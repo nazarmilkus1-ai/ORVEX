@@ -123,7 +123,7 @@ sudo -n install -d -o root -g orvex-mcp-tunnel -m 0750 /etc/orvex-shared
 
 # Generate one shared local credential. The value is never printed or stored in Git.
 if ! sudo -n test -s /etc/orvex-shared/internal-key; then
-  openssl rand -hex 32 | tr -d '\\r\\n' | sudo -n tee /etc/orvex-shared/internal-key >/dev/null
+  openssl rand -hex 32 | tr -d '\r\n' | sudo -n tee /etc/orvex-shared/internal-key >/dev/null
 fi
 sudo -n chown root:orvex-mcp-tunnel /etc/orvex-shared/internal-key
 sudo -n chmod 0640 /etc/orvex-shared/internal-key
