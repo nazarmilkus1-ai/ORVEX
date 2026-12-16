@@ -79,8 +79,12 @@ async fn join_output_readers(
     stdout_task: &mut JoinHandle<io::Result<CapturedOutput>>,
     stderr_task: &mut JoinHandle<io::Result<CapturedOutput>>,
 ) -> io::Result<(CapturedOutput, CapturedOutput)> {
-    let stdout = (&mut *stdout_task).await.map_err(|error| join_error(&error))??;
-    let stderr = (&mut *stderr_task).await.map_err(|error| join_error(&error))??;
+    let stdout = (&mut *stdout_task)
+        .await
+        .map_err(|error| join_error(&error))??;
+    let stderr = (&mut *stderr_task)
+        .await
+        .map_err(|error| join_error(&error))??;
     Ok((stdout, stderr))
 }
 
@@ -128,8 +132,7 @@ pub async fn execute(args: ExecCommandArgs) -> io::Result<CommandResult> {
     let mut stdout_task = tokio::spawn(read_limited(stdout, output_limit));
     let mut stderr_task = tokio::spawn(read_limited(stderr, output_limit));
 
-    let (exit_status, timed_out) = if let Ok(status) =
-        timeout(timeout_duration, child.wait()).await
+    let (exit_status, timed_out) = if let Ok(status) = timeout(timeout_duration, child.wait()).await
     {
         (status?, false)
     } else {
