@@ -1,17 +1,17 @@
 # ORVEX VPS MCP
 
-A standalone, read-only diagnostics MCP server for the Oracle Linux VPS host. It is separate from the ORVEX Paper agent and does not expose the Minecraft console.
+A standalone VPS Admin Control Plane for the Oracle Linux VPS host. It is separate from the ORVEX Paper agent and does not expose the Minecraft console.
 
 ## Security boundary
 
-The initial release exposes four read-only tools:
+The Gateway exposes host diagnostics plus `exec_command`, which forwards requested Linux commands to a separate root Privileged Executor.
 
 - `host_overview`: operating system, kernel, uptime, CPU model/count, 1/5/15-minute load averages, memory and swap totals.
 - `disk_usage`: mounted filesystem capacity and free space.
 - `network_summary`: per-interface cumulative byte, packet and error counters. It does not return IP or MAC addresses.
 - `top_processes`: process names, PIDs, CPU percentage and memory use.
 
-It does not provide a shell, run user-supplied commands, read process arguments, inspect environment variables, read arbitrary files, or change host state. It runs as the unprivileged `orvex-mcp` account and binds only to `127.0.0.1:8787`.
+The `exec_command` tool runs a requested non-interactive Bash command with root authority. It has a default 60-second timeout, a 15-minute maximum, bounded stdout/stderr, and process-group termination on timeout. The MCP Gateway runs as `orvex-mcp`; the separate root Executor accepts IPC only from that UID over `/run/orvex-admin-executor/control.sock`. The Tunnel Client runs as a different unprivileged account, `orvex-tunnel`, and is not a member of the Executor socket group.
 
 The official OpenAI Secure MCP Tunnel client forwards requests over an outbound HTTPS connection. The MCP service stays on loopback. No inbound firewall port or public HTTP endpoint is required.
 
@@ -92,8 +92,8 @@ In the OpenAI Platform Tunnels settings:
 Create a protected directory and edit the environment file locally on the VPS. Never send the runtime key in ChatGPT or commit it to Git:
 
 ```bash
-sudo install -d -o root -g orvex-mcp -m 0750 /etc/orvex-mcp
-sudoedit /etc/orvex-mcp/tunnel.env
+sudo install -d -o root -g orvex-tunnel -m 0750 /etc/orvex-tunnel
+sudoedit /etc/orvex-tunnel/tunnel.env
 ```
 
 Enter these values in the editor:
@@ -107,8 +107,8 @@ MCP_SERVER_URL=http://127.0.0.1:8787/mcp
 Then restrict the file:
 
 ```bash
-sudo chown root:orvex-mcp /etc/orvex-mcp/tunnel.env
-sudo chmod 0640 /etc/orvex-mcp/tunnel.env
+sudo chown root:orvex-tunnel /etc/orvex-tunnel/tunnel.env
+sudo chmod 0640 /etc/orvex-tunnel/tunnel.env
 ```
 
 Install and start the tunnel service:
@@ -128,8 +128,8 @@ The client must remain running for MCP discovery and tool calls. To inspect logs
 
 In a supported ChatGPT workspace, open **Plugins**, select **+**, then **Add custom MCP server**. Choose **Tunnel**, select the same tunnel, configure the connection, and test a read-only tool such as `host_overview`.
 
-Custom MCP server connections in ChatGPT currently require a Business or Enterprise/Edu workspace. Personal Free accounts do not have the custom MCP connection flow. The VPS MCP and tunnel can still be prepared independently, then attached from a supported workspace.
+Use the custom MCP connection option available in your ChatGPT interface and select the tunnel configured for this host.
 
 ## Current limitations
 
-This initial release is read-only. Host service restarts, Docker mutations, shell access, file editing and package management are intentionally not exposed. Those actions require a separate reviewed permission and approval design.
+The current implementation exposes root shell execution. Typed filesystem, systemd, Docker, package, network, storage, and backup tools are still being implemented. Do not install this draft on the live VPS yet. PR #11 remains a Draft.
