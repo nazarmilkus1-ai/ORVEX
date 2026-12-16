@@ -6,11 +6,11 @@ Requires=orvex-vps-mcp.service
 
 [Service]
 Type=simple
-User=orvex-mcp
-Group=orvex-mcp
-WorkingDirectory=/var/lib/orvex-mcp
-Environment=HOME=/var/lib/orvex-mcp
-EnvironmentFile=/etc/orvex-mcp/tunnel.env
+User=orvex-tunnel
+Group=orvex-tunnel
+WorkingDirectory=/var/lib/orvex-tunnel
+Environment=HOME=/var/lib/orvex-tunnel
+EnvironmentFile=/etc/orvex-tunnel/tunnel.env
 Environment=HEALTH_LISTEN_ADDR=127.0.0.1:8788
 ExecStart=/usr/local/bin/tunnel-client run --log.level=info --log.format=json
 Restart=always
@@ -32,7 +32,7 @@ LockPersonality=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
 
-StateDirectory=orvex-mcp
+StateDirectory=orvex-tunnel
 StateDirectoryMode=0700
 
 [Install]
