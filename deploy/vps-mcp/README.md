@@ -16,7 +16,7 @@ The official OpenAI Secure MCP Tunnel client forwards requests over an outbound 
 
 ## Build target
 
-The VPS is Oracle Linux 9 ARM64 with GLIBC 2.34. The release workflow builds natively in Oracle Linux 9 on ARM64 and verifies the binary's architecture and maximum GLIBC requirement. Do not replace or upgrade the VPS system GLIBC.
+The VPS is Oracle Linux 9 ARM64 with GLIBC 2.34. The release workflow cross-compiles for ARM64 on Ubuntu 24.04 with `cargo-zigbuild`, targets GLIBC 2.34, and verifies the binary's architecture and maximum GLIBC requirement before packaging. Do not replace or upgrade the VPS system GLIBC.
 
 ## Install the MCP service
 
