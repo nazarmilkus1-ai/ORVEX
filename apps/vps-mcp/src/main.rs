@@ -111,6 +111,10 @@ fn process_limit(requested: Option<usize>) -> usize {
     requested.unwrap_or(10).clamp(1, MAX_PROCESS_ROWS)
 }
 
+fn is_loopback_bind(address: &SocketAddr) -> bool {
+    address.ip().is_loopback()
+}
+
 #[tool_router]
 impl HostTools {
     fn new() -> Self {
@@ -314,7 +318,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
 
     let bind = std::env::var("ORVEX_MCP_BIND").unwrap_or_else(|_| DEFAULT_BIND.to_owned());
     let address: SocketAddr = bind.parse()?;
-    if !address.ip().is_loopback() {
+    if !is_loopback_bind(&address) {
         return Err("ORVEX VPS MCP must bind to a loopback address".into());
     }
 
@@ -351,7 +355,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_PROCESS_ROWS, percentage, process_limit};
+    use super::{MAX_PROCESS_ROWS, is_loopback_bind, percentage, process_limit};
 
     #[test]
     fn percentage_handles_zero_total() {
@@ -380,5 +384,18 @@ mod tests {
     #[test]
     fn process_limit_preserves_valid_values() {
         assert_eq!(process_limit(Some(7)), 7);
+    }
+
+    #[test]
+    fn bind_guard_accepts_ipv4_and_ipv6_loopback_only() {
+        let ipv4 = "127.0.0.1:8787".parse().expect("valid IPv4 socket address");
+        let ipv6 = "[::1]:8787".parse().expect("valid IPv6 socket address");
+        let wildcard = "0.0.0.0:8787".parse().expect("valid wildcard socket address");
+        let public = "192.0.2.10:8787".parse().expect("valid IPv4 socket address");
+
+        assert!(is_loopback_bind(&ipv4));
+        assert!(is_loopback_bind(&ipv6));
+        assert!(!is_loopback_bind(&wildcard));
+        assert!(!is_loopback_bind(&public));
     }
 }
