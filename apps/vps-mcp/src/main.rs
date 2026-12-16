@@ -380,7 +380,7 @@ fn load_internal_auth_token() -> Result<Arc<Vec<u8>>, Box<dyn Error + Send + Syn
     let path = std::env::var("ORVEX_MCP_AUTH_TOKEN_FILE")
         .unwrap_or_else(|_| "/etc/orvex-shared/internal-key".to_owned());
     let token = fs::read_to_string(&path)?;
-    let token = token.trim_end_matches(['\\r', '\\n']);
+    let token = token.trim();
     if token.len() < 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(
             "ORVEX MCP internal token must contain at least 64 hexadecimal characters".into(),
@@ -395,7 +395,7 @@ fn constant_time_eq(expected: &[u8], presented: &[u8]) -> bool {
     }
     let mut difference = 0_u8;
     for (left, right) in expected.iter().zip(presented) {
-        difference |= left ^ right;
+        difference |= *left ^ *right;
     }
     difference == 0
 }
@@ -499,6 +499,13 @@ mod tests {
     #[test]
     fn process_limit_preserves_valid_values() {
         assert_eq!(process_limit(Some(7)), 7);
+    }
+
+    #[test]
+    fn internal_token_comparison_accepts_only_exact_matches() {
+        assert!(super::constant_time_eq(b"0123456789abcdef", b"0123456789abcdef"));
+        assert!(!super::constant_time_eq(b"0123456789abcdef", b"0123456789abcdeg"));
+        assert!(!super::constant_time_eq(b"0123456789abcdef", b"short"));
     }
 
     #[test]
