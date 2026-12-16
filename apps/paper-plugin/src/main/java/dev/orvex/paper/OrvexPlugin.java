@@ -740,11 +740,6 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                 activeCommandOutput.remove();
             }
 
-            if ("plugins".equalsIgnoreCase(command)) {
-                getLogger().info("ORVEX command output diagnostics: sendMessageCalls="
-                        + output.sendMessageCalls() + ", capturedChars=" + output.value().length()
-                        + ", truncated=" + output.truncated());
-            }
             CommandRecord completed = new CommandRecord("completed", accepted, message,
                     output.value(), output.truncated(), System.currentTimeMillis());
             synchronized (commandJournal) {
