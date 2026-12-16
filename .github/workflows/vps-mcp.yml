@@ -1,0 +1,139 @@
+name: VPS MCP CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/vps-mcp/**"
+      - "deploy/vps-mcp/**"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - ".github/workflows/vps-mcp.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vps-mcp-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test and build ARM64 for GLIBC 2.34
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-delay 2 \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            | tar -xz --strip-components=1
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install stable
+          "$HOME/.cargo/bin/rustup" target add aarch64-unknown-linux-gnu
+          "$HOME/.cargo/bin/rustup" component add rustfmt clippy
+          "$HOME/.cargo/bin/rustup" default stable
+
+      - name: Install Zig and cargo-zigbuild
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/zigbuild"
+          "$RUNNER_TEMP/zigbuild/bin/pip" install --disable-pip-version-check \
+            "cargo-zigbuild==0.25.0" ziglang
+          ZIGLANG_DIR="$("$RUNNER_TEMP/zigbuild/bin/python" -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent)')"
+          ln -sf "$ZIGLANG_DIR/zig" "$RUNNER_TEMP/zigbuild/bin/zig"
+          echo "$RUNNER_TEMP/zigbuild/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/zigbuild/bin/zig" version
+          "$RUNNER_TEMP/zigbuild/bin/cargo-zigbuild" --version
+
+      - name: Verify build environment
+        run: |
+          set -euo pipefail
+          rustc -vV
+          cargo zigbuild --help >/dev/null
+          zig version
+          readelf --version
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Validate installer shell syntax
+        run: |
+          bash -n deploy/vps-mcp/install-orvex-vps-mcp-remote.sh
+          bash -n deploy/vps-mcp/smoke-test.sh
+
+      - name: Clippy
+        run: cargo clippy -p orvex-vps-mcp --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test -p orvex-vps-mcp
+
+      - name: Build native binary for runtime smoke test
+        run: cargo build -p orvex-vps-mcp
+
+      - name: Smoke-test HTTP health, loopback guard and graceful shutdown
+        run: bash deploy/vps-mcp/smoke-test.sh
+
+      - name: Build release ARM64 binary for GLIBC 2.34
+        run: cargo zigbuild -p orvex-vps-mcp --release --target aarch64-unknown-linux-gnu.2.34
+
+      - name: Verify binary compatibility and package
+        run: |
+          set -euo pipefail
+          binary="target/aarch64-unknown-linux-gnu/release/orvex-vps-mcp"
+          file "$binary" | grep -q "ARM aarch64"
+          max_glibc="$(readelf --version-info "$binary" \
+            | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' \
+            | sort -Vu | tail -n 1)"
+          if [ -n "$max_glibc" ]; then
+            newest="$(printf '%s\n' "$max_glibc" GLIBC_2.34 | sort -V | tail -n 1)"
+            test "$newest" = "GLIBC_2.34"
+          fi
+          mkdir -p dist/orvex-vps-mcp
+          install -m 0755 "$binary" dist/orvex-vps-mcp/orvex-vps-mcp
+          install -m 0644 deploy/vps-mcp/orvex-vps-mcp.service dist/orvex-vps-mcp/
+          install -m 0644 deploy/vps-mcp/tunnel-client.service dist/orvex-vps-mcp/
+          install -m 0644 deploy/vps-mcp/README.md dist/orvex-vps-mcp/
+          (
+            cd dist/orvex-vps-mcp
+            sha256sum orvex-vps-mcp orvex-vps-mcp.service tunnel-client.service README.md > SHA256SUMS
+          )
+          tar -C dist -czf dist/orvex-vps-mcp-ol9-aarch64.tar.gz orvex-vps-mcp
+          (
+            cd dist
+            sha256sum orvex-vps-mcp-ol9-aarch64.tar.gz > orvex-vps-mcp-ol9-aarch64.tar.gz.sha256
+          )
+          mkdir -p dist/installer
+          cp dist/orvex-vps-mcp-ol9-aarch64.tar.gz dist/installer/
+          cp dist/orvex-vps-mcp-ol9-aarch64.tar.gz.sha256 dist/installer/
+          cp deploy/vps-mcp/README.md deploy/vps-mcp/INSTALL-ORVEX-VPS-MCP.txt dist/installer/
+          cp deploy/vps-mcp/install-orvex-vps-mcp.ps1 deploy/vps-mcp/install-orvex-vps-mcp-remote.sh dist/installer/
+          (
+            cd dist/installer
+            zip -q -9 ../orvex-vps-mcp-installer.zip \
+              orvex-vps-mcp-ol9-aarch64.tar.gz \
+              orvex-vps-mcp-ol9-aarch64.tar.gz.sha256 \
+              README.md INSTALL-ORVEX-VPS-MCP.txt \
+              install-orvex-vps-mcp.ps1 install-orvex-vps-mcp-remote.sh
+          )
+
+      - name: Upload verified build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orvex-vps-mcp-ol9-aarch64
+          path: |
+            dist/orvex-vps-mcp-ol9-aarch64.tar.gz
+            dist/orvex-vps-mcp-ol9-aarch64.tar.gz.sha256
+            dist/orvex-vps-mcp-installer.zip
+          if-no-files-found: error
+          retention-days: 14
