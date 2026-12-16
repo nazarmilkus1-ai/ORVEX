@@ -45,11 +45,11 @@ if ($LASTEXITCODE -ne 0) {
     throw "SCP failed with exit code $LASTEXITCODE"
 }
 
-Write-Host 'Installing the read-only MCP service...'
+Write-Host 'Installing the ORVEX VPS MCP Gateway and root Executor...'
 & ssh @SshOptions $RemoteHost 'bash /tmp/install-orvex-vps-mcp-remote.sh'
 if ($LASTEXITCODE -ne 0) {
     throw "Remote installation failed with exit code $LASTEXITCODE"
 }
 
-Write-Host 'Installation and local health check succeeded.' -ForegroundColor Green
+Write-Host 'Gateway and root Executor installation plus local health check succeeded.' -ForegroundColor Green
 Write-Host 'The OpenAI tunnel client and credentials are not installed by this script.'
