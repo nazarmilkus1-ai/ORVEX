@@ -1,8 +1,22 @@
 mod executor_client;
 
-use std::{collections::BTreeMap, error::Error, net::SocketAddr};
+use std::{
+    collections::BTreeMap,
+    error::Error,
+    fs,
+    net::SocketAddr,
+    sync::Arc,
+};
 
-use axum::{Router, routing::get};
+use axum::{
+    Router,
+    body::Body,
+    extract::State,
+    http::{Request as HttpRequest, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response as HttpResponse},
+    routing::get,
+};
 use rmcp::{
     ErrorData as McpError, ServerHandler,
     handler::server::router::tool::ToolRouter,
@@ -246,7 +260,14 @@ impl HostTools {
     }
 
     #[tool(
-        description = "Execute a Linux Bash command on this VPS through the local root Privileged Executor. This runs with root authority and can change or delete host data, services, users, networking and containers. Use only for operations the user requested. The command runs non-interactively with a default 60-second timeout (maximum 15 minutes) and bounded stdout/stderr. Secrets in command output will be returned to the caller, so avoid printing secret values unless explicitly requested."
+        description = "Execute a Linux Bash command on this VPS through the local root Privileged Executor. This runs with root authority and can change or delete host data, services, users, networking and containers. Use only for operations the user requested. The command runs non-interactively with a default 60-second timeout (maximum 15 minutes) and bounded stdout/stderr. Secrets in command output will be returned to the caller, so avoid printing secret values unless explicitly requested.",
+        annotations(
+            title = "Execute root command",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
     )]
     #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
     async fn exec_command(
@@ -317,7 +338,7 @@ impl ServerHandler for HostTools {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::from_build_env())
             .with_instructions(
-                "ORVEX VPS MCP provides host diagnostics and administrative tools through a local Privileged Executor. The exec_command tool runs user-requested Linux commands with root authority on this host. Treat it as high privilege; command output is returned to the caller. High-impact or irreversible operations require the MCP client approval flow.",
+                "ORVEX VPS MCP provides host diagnostics and administrative tools through a local root Privileged Executor. The exec_command tool runs requested Linux commands with root authority. Its MCP metadata marks it as destructive; the MCP client controls confirmation UI. Command output is returned to the caller.",
             )
     }
 }
@@ -355,6 +376,51 @@ async fn health() -> &'static str {
     "ok"
 }
 
+fn load_internal_auth_token() -> Result<Arc<Vec<u8>>, Box<dyn Error + Send + Sync>> {
+    let path = std::env::var("ORVEX_MCP_AUTH_TOKEN_FILE")
+        .unwrap_or_else(|_| "/etc/orvex-shared/internal-key".to_owned());
+    let token = fs::read_to_string(&path)?;
+    let token = token.trim_end_matches(['\\r', '\\n']);
+    if token.len() < 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(
+            "ORVEX MCP internal token must contain at least 64 hexadecimal characters".into(),
+        );
+    }
+    Ok(Arc::new(token.as_bytes().to_vec()))
+}
+
+fn constant_time_eq(expected: &[u8], presented: &[u8]) -> bool {
+    if expected.len() != presented.len() {
+        return false;
+    }
+    let mut difference = 0_u8;
+    for (left, right) in expected.iter().zip(presented) {
+        difference |= left ^ right;
+    }
+    difference == 0
+}
+
+async fn authenticate_mcp(
+    State(expected_token): State<Arc<Vec<u8>>>,
+    request: HttpRequest<Body>,
+    next: Next,
+) -> HttpResponse {
+    if !request.uri().path().starts_with("/mcp") {
+        return next.run(request).await;
+    }
+
+    let presented = request
+        .headers()
+        .get("x-orvex-internal-key")
+        .and_then(|value| value.to_str().ok());
+
+    if presented.is_some_and(|value| constant_time_eq(&expected_token, value.as_bytes())) {
+        return next.run(request).await;
+    }
+
+    StatusCode::UNAUTHORIZED.into_response()
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let filter = EnvFilter::try_from_env("RUST_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
@@ -366,6 +432,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         return Err("ORVEX VPS MCP must bind to a loopback address".into());
     }
 
+    let internal_token = load_internal_auth_token()?;
     let cancellation = CancellationToken::new();
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
@@ -382,7 +449,11 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
 
     let app = Router::new()
         .route("/health/live", get(health))
-        .route_service("/mcp", mcp_service);
+        .route_service("/mcp", mcp_service)
+        .layer(middleware::from_fn_with_state(
+            internal_token,
+            authenticate_mcp,
+        ));
 
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "ORVEX VPS MCP is listening on loopback");
