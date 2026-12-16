@@ -198,6 +198,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::{
         DEFAULT_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS, MAX_FRAME_BYTES, MAX_OUTPUT_BYTES,
         ExecCommandArgs, Operation, PROTOCOL_VERSION, Request, ValidationError, read_frame,
