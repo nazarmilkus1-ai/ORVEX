@@ -1,12 +1,6 @@
 mod executor_client;
 
-use std::{
-    collections::BTreeMap,
-    error::Error,
-    fs,
-    net::SocketAddr,
-    sync::Arc,
-};
+use std::{collections::BTreeMap, error::Error, fs, net::SocketAddr, sync::Arc};
 
 use axum::{
     Router,
@@ -503,8 +497,14 @@ mod tests {
 
     #[test]
     fn internal_token_comparison_accepts_only_exact_matches() {
-        assert!(super::constant_time_eq(b"0123456789abcdef", b"0123456789abcdef"));
-        assert!(!super::constant_time_eq(b"0123456789abcdef", b"0123456789abcdeg"));
+        assert!(super::constant_time_eq(
+            b"0123456789abcdef",
+            b"0123456789abcdef"
+        ));
+        assert!(!super::constant_time_eq(
+            b"0123456789abcdef",
+            b"0123456789abcdeg"
+        ));
         assert!(!super::constant_time_eq(b"0123456789abcdef", b"short"));
     }
 
