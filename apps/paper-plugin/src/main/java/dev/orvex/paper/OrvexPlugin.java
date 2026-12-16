@@ -75,6 +75,7 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
     private final Map<String, CommandRecord> commandJournal = new LinkedHashMap<>();
     private final ArrayDeque<ServerLogEntry> logQueue = new ArrayDeque<>();
     private final Object logQueueLock = new Object();
+    private final ThreadLocal<CommandOutput> activeCommandOutput = new ThreadLocal<>();
     private Path commandJournalPath;
     private ModerationJournal moderationJournal;
     private volatile boolean moderationJournalLoaded;
@@ -727,6 +728,7 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
             String message;
             CommandOutput output = new CommandOutput();
             ConsoleCommandSender capturingSender = capturingConsoleSender(output);
+            activeCommandOutput.set(output);
             try {
                 accepted = Bukkit.dispatchCommand(capturingSender, command);
                 message = accepted ? "Command dispatched by Paper." : "Paper did not find or accept the command.";
@@ -734,6 +736,8 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                 accepted = false;
                 message = "Paper failed to dispatch the command.";
                 getLogger().warning("ORVEX command dispatch failed: " + exception.getClass().getSimpleName());
+            } finally {
+                activeCommandOutput.remove();
             }
 
             if ("plugins".equalsIgnoreCase(command)) {
@@ -827,6 +831,10 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
             return sendMessageCalls;
         }
 
+        synchronized boolean hasSenderOutput() {
+            return sendMessageCalls > 0;
+        }
+
         synchronized void append(String message) {
             if (message == null || message.isEmpty()) return;
             for (int offset = 0; offset < message.length();) {
@@ -883,6 +891,12 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                 org.apache.logging.log4j.Level eventLevel = event.getLevel();
                 if (eventLevel == null || eventLevel.intLevel() > org.apache.logging.log4j.Level.INFO.intLevel()) {
                     return;
+                }
+                String eventLogger = event.getLoggerName();
+                CommandOutput commandOutput = activeCommandOutput.get();
+                if (commandOutput != null && !commandOutput.hasSenderOutput()
+                        && (eventLogger == null || !eventLogger.startsWith("dev.orvex.paper"))) {
+                    commandOutput.append(event.getMessage().getFormattedMessage());
                 }
                 String level = eventLevel.intLevel() <= org.apache.logging.log4j.Level.ERROR.intLevel()
                         ? "ERROR"
