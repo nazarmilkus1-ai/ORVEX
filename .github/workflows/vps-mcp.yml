@@ -67,6 +67,9 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
 
+      - name: Validate installer shell syntax
+        run: bash -n deploy/vps-mcp/install-orvex-vps-mcp-remote.sh
+
       - name: Clippy
         run: cargo clippy -p orvex-vps-mcp --all-targets -- -D warnings
 
