@@ -8,6 +8,7 @@ Requires=orvex-vps-mcp.service
 Type=simple
 User=orvex-tunnel
 Group=orvex-tunnel
+SupplementaryGroups=orvex-mcp-tunnel
 WorkingDirectory=/var/lib/orvex-tunnel
 Environment=HOME=/var/lib/orvex-tunnel
 EnvironmentFile=/etc/orvex-tunnel/tunnel.env
