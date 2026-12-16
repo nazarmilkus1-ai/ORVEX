@@ -3,7 +3,25 @@ set -euo pipefail
 
 ARCHIVE="orvex-vps-mcp-ol9-aarch64.tar.gz"
 CHECKSUM="${ARCHIVE}.sha256"
+INSTALL_SCRIPT="/tmp/install-orvex-vps-mcp-remote.sh"
+WORKDIR=""
+
+cleanup() {
+  if [[ -n "$WORKDIR" && -d "$WORKDIR" ]]; then
+    rm -rf "$WORKDIR"
+  fi
+  rm -f "/tmp/$ARCHIVE" "/tmp/$CHECKSUM" "$INSTALL_SCRIPT"
+}
+trap cleanup EXIT
+
 cd /tmp
+
+for command in sha256sum tar getconf sort head sudo systemctl curl; do
+  if ! command -v "$command" >/dev/null 2>&1; then
+    printf 'Required command is missing: %s\\n' "$command" >&2
+    exit 1
+  fi
+done
 
 sha256sum -c "$CHECKSUM"
 
@@ -23,7 +41,6 @@ if [[ "$OLDEST" != "$MIN_GLIBC" ]]; then
 fi
 
 WORKDIR="$(mktemp -d /tmp/orvex-vps-mcp.XXXXXX)"
-trap 'rm -rf "$WORKDIR"' EXIT
 
 tar -xzf "$ARCHIVE" -C "$WORKDIR"
 cd "$WORKDIR/orvex-vps-mcp"
