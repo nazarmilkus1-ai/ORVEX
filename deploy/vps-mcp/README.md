@@ -4,6 +4,11 @@ A standalone VPS Admin Control Plane for the Oracle Linux VPS host. It is separa
 
 ## Security boundary
 
+- `orvex-mcp` is the unprivileged Gateway identity and the only service identity allowed to connect to the Executor socket.
+- `orvex-tunnel` runs the outbound Secure MCP Tunnel client. It has a separate home directory and credentials file and is not a member of the `orvex-mcp` group.
+- The root Executor has no TCP listener. It checks Linux Unix-socket peer credentials against the Gateway UID.
+- The Gateway binds only to loopback. The Tunnel forwards HTTP to that local endpoint. The VPS requires no public inbound MCP port.
+
 The Gateway exposes host diagnostics plus `exec_command`, which forwards requested Linux commands to a separate root Privileged Executor.
 
 - `host_overview`: operating system, kernel, uptime, CPU model/count, 1/5/15-minute load averages, memory and swap totals.
@@ -27,7 +32,7 @@ Extract the downloaded GitHub Actions artifact, then extract `orvex-vps-mcp-inst
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install-orvex-vps-mcp.ps1 -RemoteHost opc@YOUR_VPS_HOST -SshKeyPath "$env:USERPROFILE\.ssh\YOUR_SSH_KEY"
 ```
 
-The installer verifies SHA256 on Windows and the VPS, checks ARM64 and GLIBC 2.34 compatibility, installs only the read-only MCP service, and checks `/health/live`. It does not install the OpenAI tunnel client or store credentials. The SSH account must already have non-interactive sudo for the required installation commands.
+The installer verifies SHA256 on Windows and the VPS, checks ARM64 and GLIBC 2.34 compatibility, installs the Gateway and root Executor services, separates the `orvex-mcp` and `orvex-tunnel` Linux accounts, migrates an existing Tunnel environment file without displaying its values, and checks `/health/live`. It does not install the OpenAI tunnel binary or create credentials. The SSH account must already have non-interactive sudo for the required installation commands.
 
 ## Install the MCP service
 
@@ -126,7 +131,7 @@ The client must remain running for MCP discovery and tool calls. To inspect logs
 
 ## Connect from ChatGPT
 
-In a supported ChatGPT workspace, open **Plugins**, select **+**, then **Add custom MCP server**. Choose **Tunnel**, select the same tunnel, configure the connection, and test a read-only tool such as `host_overview`.
+In ChatGPT, open the custom MCP connection option available in your interface. Select **Tunnel**, choose the same tunnel, configure the connection, then test `host_overview`. Verify root execution with the harmless command `id -u` through `exec_command`.
 
 Use the custom MCP connection option available in your ChatGPT interface and select the tunnel configured for this host.
 
