@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "apps/vps-mcp/**"
+      - "apps/vps-executor/**"
       - "deploy/vps-mcp/**"
       - "Cargo.toml"
       - "rust-toolchain.toml"
@@ -73,40 +74,45 @@ jobs:
           bash -n deploy/vps-mcp/smoke-test.sh
 
       - name: Clippy
-        run: cargo clippy -p orvex-vps-mcp --all-targets -- -D warnings
+        run: cargo clippy -p orvex-vps-mcp -p orvex-vps-executor --all-targets -- -D warnings
 
       - name: Test
-        run: cargo test -p orvex-vps-mcp
+        run: cargo test -p orvex-vps-mcp -p orvex-vps-executor
 
-      - name: Build native binary for runtime smoke test
-        run: cargo build -p orvex-vps-mcp
+      - name: Build native binaries for runtime smoke tests
+        run: cargo build -p orvex-vps-mcp -p orvex-vps-executor
 
       - name: Smoke-test HTTP health, loopback guard and graceful shutdown
         run: bash deploy/vps-mcp/smoke-test.sh
 
-      - name: Build release ARM64 binary for GLIBC 2.34
-        run: cargo zigbuild -p orvex-vps-mcp --release --target aarch64-unknown-linux-gnu.2.34
+      - name: Build release ARM64 binaries for GLIBC 2.34
+        run: cargo zigbuild -p orvex-vps-mcp -p orvex-vps-executor --release --target aarch64-unknown-linux-gnu.2.34
 
       - name: Verify binary compatibility and package
         run: |
           set -euo pipefail
           binary="target/aarch64-unknown-linux-gnu/release/orvex-vps-mcp"
-          file "$binary" | grep -q "ARM aarch64"
-          max_glibc="$(readelf --version-info "$binary" \
-            | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' \
-            | sort -Vu | tail -n 1)"
-          if [ -n "$max_glibc" ]; then
-            newest="$(printf '%s\n' "$max_glibc" GLIBC_2.34 | sort -V | tail -n 1)"
-            test "$newest" = "GLIBC_2.34"
-          fi
+          executor_binary="target/aarch64-unknown-linux-gnu/release/orvex-vps-executor"
+          for candidate in "$binary" "$executor_binary"; do
+            file "$candidate" | grep -q "ARM aarch64"
+            max_glibc="$(readelf --version-info "$candidate" \
+              | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' \
+              | sort -Vu | tail -n 1)"
+            if [ -n "$max_glibc" ]; then
+              newest="$(printf '%s\n' "$max_glibc" GLIBC_2.34 | sort -V | tail -n 1)"
+              test "$newest" = "GLIBC_2.34"
+            fi
+          done
           mkdir -p dist/orvex-vps-mcp
           install -m 0755 "$binary" dist/orvex-vps-mcp/orvex-vps-mcp
+          install -m 0755 "$executor_binary" dist/orvex-vps-mcp/orvex-vps-executor
           install -m 0644 deploy/vps-mcp/orvex-vps-mcp.service dist/orvex-vps-mcp/
+          install -m 0644 deploy/vps-mcp/orvex-vps-executor.service dist/orvex-vps-mcp/
           install -m 0644 deploy/vps-mcp/tunnel-client.service dist/orvex-vps-mcp/
           install -m 0644 deploy/vps-mcp/README.md dist/orvex-vps-mcp/
           (
             cd dist/orvex-vps-mcp
-            sha256sum orvex-vps-mcp orvex-vps-mcp.service tunnel-client.service README.md > SHA256SUMS
+            sha256sum orvex-vps-mcp orvex-vps-executor orvex-vps-mcp.service orvex-vps-executor.service tunnel-client.service README.md > SHA256SUMS
           )
           tar -C dist -czf dist/orvex-vps-mcp-ol9-aarch64.tar.gz orvex-vps-mcp
           (
