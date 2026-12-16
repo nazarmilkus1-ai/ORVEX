@@ -72,7 +72,7 @@ curl -fL -o SHA256SUMS.txt "$BASE/SHA256SUMS.txt"
 grep -F "$ASSET" SHA256SUMS.txt | sha256sum -c -
 
 mkdir -p /tmp/orvex-tunnel-client
-unzip -q "$ASSET" -d /tmp/orvex-tunnel-client
+python3 -m zipfile -e "$ASSET" /tmp/orvex-tunnel-client
 TUNNEL_BIN="$(find /tmp/orvex-tunnel-client -type f -name tunnel-client -print -quit)"
 test -n "$TUNNEL_BIN"
 sudo install -o root -g root -m 0755 "$TUNNEL_BIN" /usr/local/bin/tunnel-client
