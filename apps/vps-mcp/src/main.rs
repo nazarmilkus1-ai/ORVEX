@@ -1,4 +1,6 @@
-use std::{error::Error, net::SocketAddr};
+mod executor_client;
+
+use std::{collections::BTreeMap, error::Error, net::SocketAddr};
 
 use axum::{Router, routing::get};
 use rmcp::{
@@ -10,7 +12,7 @@ use rmcp::{
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     },
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sysinfo::{CpuRefreshKind, Disks, Networks, System};
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
@@ -91,6 +93,20 @@ struct ProcessSnapshot {
 struct TopProcessesArgs {
     /// Maximum number of rows to return. The server clamps this to 20.
     limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct ExecCommandToolArgs {
+    /// Full Linux shell command to execute as root on this VPS.
+    command: String,
+    /// Optional absolute or relative working directory.
+    working_directory: Option<String>,
+    /// Explicit environment variables for this command only. Values are not written to audit logs.
+    environment: Option<BTreeMap<String, String>>,
+    /// Command timeout in milliseconds. Defaults to 60000 and is capped at 900000.
+    timeout_ms: Option<u64>,
+    /// Maximum captured bytes per output stream. Defaults to 8192 and is capped at 32768.
+    max_output_bytes: Option<usize>,
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -229,6 +245,33 @@ impl HostTools {
         )]))
     }
 
+
+    #[tool(
+        description = "Execute a Linux Bash command on this VPS through the local root Privileged Executor. This runs with root authority and can change or delete host data, services, users, networking and containers. Use only for operations the user requested. The command runs non-interactively with a default 60-second timeout (maximum 15 minutes) and bounded stdout/stderr. Secrets in command output will be returned to the caller, so avoid printing secret values unless explicitly requested."
+    )]
+    #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
+    async fn exec_command(
+        &self,
+        rmcp::handler::server::wrapper::Parameters(args): rmcp::handler::server::wrapper::Parameters<ExecCommandToolArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        let request = executor_client::ExecCommandArgs {
+            command: args.command,
+            working_directory: args.working_directory,
+            environment: args.environment.unwrap_or_default(),
+            timeout_ms: args.timeout_ms,
+            max_output_bytes: args.max_output_bytes,
+        };
+
+        match executor_client::execute(request).await {
+            Ok(result) => Ok(CallToolResult::success(vec![ContentBlock::text(
+                json_result(&result),
+            )])),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(
+                format!("ORVEX Privileged Executor error: {error}"),
+            )])),
+        }
+    }
+
     #[tool(
         description = "Read-only process summary, sorted by memory use. Returns only process name, PID, CPU percentage and memory bytes. It never exposes command-line arguments, environment variables or file contents. Maximum 20 processes."
     )]
@@ -275,7 +318,7 @@ impl ServerHandler for HostTools {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::from_build_env())
             .with_instructions(
-                "ORVEX VPS MCP provides read-only host diagnostics. It has no shell tool, does not read secrets or command lines, and does not change host state.",
+                "ORVEX VPS MCP provides host diagnostics and administrative tools through a local Privileged Executor. The exec_command tool runs user-requested Linux commands with root authority on this host. Treat it as high privilege; command output is returned to the caller. High-impact or irreversible operations require the MCP client approval flow.",
             )
     }
 }
