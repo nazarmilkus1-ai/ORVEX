@@ -342,7 +342,10 @@ mod tests {
     #[test]
     fn process_limit_clamps_to_safe_bounds() {
         assert_eq!(process_limit(Some(0)), 1);
-        assert_eq!(process_limit(Some(MAX_PROCESS_ROWS + 100)), MAX_PROCESS_ROWS);
+        assert_eq!(
+            process_limit(Some(MAX_PROCESS_ROWS + 100)),
+            MAX_PROCESS_ROWS
+        );
     }
 
     #[test]
