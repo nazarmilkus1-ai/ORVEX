@@ -245,7 +245,6 @@ impl HostTools {
         )]))
     }
 
-
     #[tool(
         description = "Execute a Linux Bash command on this VPS through the local root Privileged Executor. This runs with root authority and can change or delete host data, services, users, networking and containers. Use only for operations the user requested. The command runs non-interactively with a default 60-second timeout (maximum 15 minutes) and bounded stdout/stderr. Secrets in command output will be returned to the caller, so avoid printing secret values unless explicitly requested."
     )]
@@ -266,9 +265,9 @@ impl HostTools {
             Ok(result) => Ok(CallToolResult::success(vec![ContentBlock::text(
                 json_result(&result),
             )])),
-            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(
-                format!("ORVEX Privileged Executor error: {error}"),
-            )])),
+            Err(error) => Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+                "ORVEX Privileged Executor error: {error}"
+            ))])),
         }
     }
 
