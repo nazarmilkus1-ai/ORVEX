@@ -1,8 +1,9 @@
 [Unit]
-Description=ORVEX VPS MCP read-only diagnostics
+Description=ORVEX VPS MCP Gateway
 Documentation=https://github.com/nazarmilkus1-ai/ORVEX
-After=network.target
+After=network.target orvex-vps-executor.service
 Wants=network.target
+Requires=orvex-vps-executor.service
 
 [Service]
 Type=simple
@@ -27,7 +28,8 @@ RestrictSUIDSGID=yes
 RestrictRealtime=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-RestrictAddressFamilies=AF_INET AF_INET6
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/run/orvex-admin-executor
 SystemCallArchitectures=native
 
 [Install]
