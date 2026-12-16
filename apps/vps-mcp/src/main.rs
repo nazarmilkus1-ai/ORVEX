@@ -188,7 +188,7 @@ impl HostTools {
             })
             .collect::<Vec<_>>();
 
-        processes.sort_by(|left, right| right.memory_bytes.cmp(&left.memory_bytes));
+        processes.sort_by_key(|process| std::cmp::Reverse(process.memory_bytes));
         processes.truncate(limit);
 
         let snapshot = ProcessSnapshot {
@@ -203,6 +203,7 @@ impl HostTools {
     }
 }
 
+#[allow(clippy::unused_async_trait_impl)]
 #[tool_handler]
 impl ServerHandler for HostTools {
     fn get_info(&self) -> ServerConfig {
