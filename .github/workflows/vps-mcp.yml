@@ -102,6 +102,19 @@ jobs:
             cd dist
             sha256sum orvex-vps-mcp-ol9-aarch64.tar.gz > orvex-vps-mcp-ol9-aarch64.tar.gz.sha256
           )
+          mkdir -p dist/installer
+          cp dist/orvex-vps-mcp-ol9-aarch64.tar.gz dist/installer/
+          cp dist/orvex-vps-mcp-ol9-aarch64.tar.gz.sha256 dist/installer/
+          cp deploy/vps-mcp/README.md deploy/vps-mcp/INSTALL-ORVEX-VPS-MCP.txt dist/installer/
+          cp deploy/vps-mcp/install-orvex-vps-mcp.ps1 deploy/vps-mcp/install-orvex-vps-mcp-remote.sh dist/installer/
+          (
+            cd dist/installer
+            zip -q -9 ../orvex-vps-mcp-installer.zip \
+              orvex-vps-mcp-ol9-aarch64.tar.gz \
+              orvex-vps-mcp-ol9-aarch64.tar.gz.sha256 \
+              README.md INSTALL-ORVEX-VPS-MCP.txt \
+              install-orvex-vps-mcp.ps1 install-orvex-vps-mcp-remote.sh
+          )
 
       - name: Upload verified build artifact
         uses: actions/upload-artifact@v4
@@ -110,5 +123,6 @@ jobs:
           path: |
             dist/orvex-vps-mcp-ol9-aarch64.tar.gz
             dist/orvex-vps-mcp-ol9-aarch64.tar.gz.sha256
+            dist/orvex-vps-mcp-installer.zip
           if-no-files-found: error
           retention-days: 14
