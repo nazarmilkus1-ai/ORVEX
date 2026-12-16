@@ -30,6 +30,27 @@ struct CapturedOutput {
     truncated: bool,
 }
 
+/// Owns the command's process group for the full lifetime of the request.
+///
+/// Dropping an MCP request future must not leave a root shell or its ordinary
+/// child processes running in the background. The group is also cleaned up
+/// when a synchronous command exits after launching background children.
+struct ProcessGroupGuard {
+    process_group: Pid,
+}
+
+impl ProcessGroupGuard {
+    fn new(process_group: Pid) -> Self {
+        Self { process_group }
+    }
+}
+
+impl Drop for ProcessGroupGuard {
+    fn drop(&mut self) {
+        signal_process_group(self.process_group, Signal::SIGKILL);
+    }
+}
+
 async fn read_limited<R>(mut reader: R, limit: usize) -> io::Result<CapturedOutput>
 where
     R: AsyncRead + Unpin,
@@ -120,6 +141,7 @@ pub async fn execute(args: ExecCommandArgs) -> io::Result<CommandResult> {
     let process_group_id = i32::try_from(raw_pid)
         .map_err(|_| io::Error::other("child process ID does not fit a Linux PID"))?;
     let process_group = Pid::from_raw(process_group_id);
+    let _process_group_guard = ProcessGroupGuard::new(process_group);
 
     let stdout = child
         .stdout
@@ -178,7 +200,12 @@ pub async fn execute(args: ExecCommandArgs) -> io::Result<CommandResult> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::{
+        collections::BTreeMap,
+        fs,
+        path::Path,
+        time::{Duration, SystemTime, UNIX_EPOCH},
+    };
 
     use crate::protocol::ExecCommandArgs;
 
@@ -192,6 +219,21 @@ mod tests {
             timeout_ms: None,
             max_output_bytes: None,
         }
+    }
+
+    fn process_is_running(pid: u32) -> bool {
+        let stat_path = format!("/proc/{pid}/stat");
+        let Ok(stat) = fs::read_to_string(stat_path) else {
+            return false;
+        };
+        let Some((_, fields)) = stat.rsplit_once(") ") else {
+            return false;
+        };
+        let Some(state) = fields.split_whitespace().next() else {
+            return false;
+        };
+
+        !matches!(state, "Z" | "X")
     }
 
     #[tokio::test]
@@ -223,6 +265,55 @@ mod tests {
 
         assert!(result.timed_out);
         assert!(result.duration_ms < 5_000);
+    }
+
+    #[tokio::test]
+    async fn cancellation_terminates_the_command_process_group() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock should be after the Unix epoch")
+            .as_nanos();
+        let pid_file = std::env::temp_dir().join(format!(
+            "orvex-executor-cancel-{}-{nonce}.pid",
+            std::process::id()
+        ));
+        let command = format!("sleep 30 & echo $! > {}; wait", pid_file.display());
+        let task = tokio::spawn(execute(args(&command)));
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !Path::new(&pid_file).exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the child process should publish its PID");
+
+        let child_pid = fs::read_to_string(&pid_file)
+            .expect("the child PID file should be readable")
+            .trim()
+            .parse::<u32>()
+            .expect("the child PID should be numeric");
+
+        task.abort();
+        assert!(
+            task.await
+                .expect_err("cancelled executor task should fail to join")
+                .is_cancelled()
+        );
+
+        let child_stopped = tokio::time::timeout(Duration::from_secs(3), async {
+            while process_is_running(child_pid) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .is_ok();
+        let _ = fs::remove_file(&pid_file);
+
+        assert!(
+            child_stopped,
+            "cancelling the request must stop its child process group"
+        );
     }
 
     #[tokio::test]
