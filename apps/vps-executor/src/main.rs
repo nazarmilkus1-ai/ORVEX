@@ -121,15 +121,14 @@ async fn handle_connection(
         return Ok(());
     }
 
-    let frame = match timeout(REQUEST_READ_TIMEOUT, read_frame(&mut stream)).await {
-        Ok(result) => result?,
-        Err(_) => {
-            tracing::warn!(
-                peer_uid,
-                "executor IPC request timed out before a complete frame"
-            );
-            return Ok(());
-        }
+    let frame = if let Ok(result) = timeout(REQUEST_READ_TIMEOUT, read_frame(&mut stream)).await {
+        result?
+    } else {
+        tracing::warn!(
+            peer_uid,
+            "executor IPC request timed out before a complete frame"
+        );
+        return Ok(());
     };
     let Some(frame) = frame else {
         return Ok(());
@@ -141,7 +140,7 @@ async fn handle_connection(
             Operation::Ping => {
                 tracing::info!(
                     target: "orvex_admin_audit",
-                    request_id = %request.request_id,
+                    request_id = %request.id,
                     peer_uid,
                     operation = "ping",
                     result = "success",
@@ -149,7 +148,7 @@ async fn handle_connection(
                 );
                 Response {
                     protocol_version: PROTOCOL_VERSION,
-                    request_id: request.request_id,
+                    request_id: request.id,
                     result: ResponseResult::Pong {
                         service: "orvex-vps-executor".to_owned(),
                         version: env!("CARGO_PKG_VERSION").to_owned(),
