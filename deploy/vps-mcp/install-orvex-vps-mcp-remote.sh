@@ -87,7 +87,7 @@ for path in \
   /etc/systemd/system/orvex-vps-mcp.service \
   /etc/systemd/system/orvex-vps-executor.service \
   /etc/systemd/system/tunnel-client.service \
-  /etc/orvex-mcp/tunnel.env; do
+  /etc/orvex-tunnel/tunnel.env; do
   if sudo -n test -e "$path"; then
     sudo -n cp -a "$path" "$BACKUP_DIR/"
   fi
