@@ -15,12 +15,11 @@ with socket.socket() as sock:
 PY
 )"
 
-LOG_FILE="${RUNNER_TEMP:-/tmp}/orvex-vps-mcp-smoke-$.log"
-TOKEN_FILE="${RUNNER_TEMP:-/tmp}/orvex-vps-mcp-token-$"
+LOG_FILE="${RUNNER_TEMP:-/tmp}/orvex-vps-mcp-smoke-$$.log"
+TOKEN_FILE="${RUNNER_TEMP:-/tmp}/orvex-vps-mcp-token-$$"
 SERVER_PID=""
 
 printf '%064d' 0 > "$TOKEN_FILE"
-
 
 cleanup() {
   if [[ -n "$SERVER_PID" ]]; then
@@ -31,7 +30,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-ORVEX_MCP_BIND="127.0.0.1:${PORT}" ORVEX_MCP_AUTH_TOKEN_FILE="$TOKEN_FILE" "$BINARY" >"$LOG_FILE" 2>&1 &
+ORVEX_MCP_BIND="127.0.0.1:${PORT}" \
+ORVEX_MCP_AUTH_TOKEN_FILE="$TOKEN_FILE" \
+  "$BINARY" >"$LOG_FILE" 2>&1 &
 SERVER_PID=$!
 
 ready=0
@@ -60,7 +61,27 @@ if [[ "$HEALTH_BODY" != "ok" ]]; then
   exit 1
 fi
 
-if ORVEX_MCP_BIND="0.0.0.0:${PORT}" "$BINARY" >"$LOG_FILE" 2>&1; then
+MISSING_AUTH_STATUS="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+  -X POST "http://127.0.0.1:${PORT}/mcp" \
+  -H 'content-type: application/json' --data '{}')"
+if [[ "$MISSING_AUTH_STATUS" != "401" ]]; then
+  printf 'Unauthenticated MCP request should return 401, received %s.\n' "$MISSING_AUTH_STATUS" >&2
+  exit 1
+fi
+
+AUTHORIZED_AUTH_STATUS="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+  -X POST "http://127.0.0.1:${PORT}/mcp" \
+  -H 'content-type: application/json' \
+  -H "X-Orvex-Internal-Key: $(cat "$TOKEN_FILE")" \
+  --data '{}')"
+if [[ "$AUTHORIZED_AUTH_STATUS" == "401" ]]; then
+  printf 'Authenticated MCP request was rejected.\n' >&2
+  exit 1
+fi
+
+if ORVEX_MCP_BIND="0.0.0.0:${PORT}" \
+  ORVEX_MCP_AUTH_TOKEN_FILE="$TOKEN_FILE" \
+  "$BINARY" >"$LOG_FILE" 2>&1; then
   printf 'MCP server unexpectedly accepted a non-loopback bind.\n' >&2
   exit 1
 fi
@@ -78,4 +99,4 @@ if ! wait "$SERVER_PID"; then
 fi
 SERVER_PID=""
 
-printf 'ORVEX VPS MCP runtime smoke test passed: loopback health, public-bind rejection, SIGTERM shutdown.\n'
+printf 'ORVEX VPS MCP smoke test passed: loopback health, internal-key enforcement, public-bind rejection, SIGTERM shutdown.\n'
