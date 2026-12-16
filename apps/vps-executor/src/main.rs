@@ -218,7 +218,7 @@ async fn wait_for_client_disconnect(stream: &UnixStream) -> &'static str {
         match stream.try_read(&mut probe) {
             Ok(0) => return "peer_closed",
             Ok(_) => return "unexpected_additional_data",
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {},
             Err(_) => return "socket_read_failed",
         }
     }
