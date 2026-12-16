@@ -15,19 +15,23 @@ with socket.socket() as sock:
 PY
 )"
 
-LOG_FILE="${RUNNER_TEMP:-/tmp}/orvex-vps-mcp-smoke-$$.log"
+LOG_FILE="${RUNNER_TEMP:-/tmp}/orvex-vps-mcp-smoke-$.log"
+TOKEN_FILE="${RUNNER_TEMP:-/tmp}/orvex-vps-mcp-token-$"
 SERVER_PID=""
+
+printf '%064d' 0 > "$TOKEN_FILE"
+
 
 cleanup() {
   if [[ -n "$SERVER_PID" ]]; then
     kill -TERM "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  rm -f "$LOG_FILE"
+  rm -f "$LOG_FILE" "$TOKEN_FILE"
 }
 trap cleanup EXIT
 
-ORVEX_MCP_BIND="127.0.0.1:${PORT}" "$BINARY" >"$LOG_FILE" 2>&1 &
+ORVEX_MCP_BIND="127.0.0.1:${PORT}" ORVEX_MCP_AUTH_TOKEN_FILE="$TOKEN_FILE" "$BINARY" >"$LOG_FILE" 2>&1 &
 SERVER_PID=$!
 
 ready=0
