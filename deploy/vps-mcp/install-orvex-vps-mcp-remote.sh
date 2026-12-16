@@ -16,7 +16,7 @@ trap cleanup EXIT
 
 cd /tmp
 
-for command in sha256sum tar getconf sort head sudo systemctl curl id uname useradd groupadd getent install mktemp rm awk tee date cp; do
+for command in sha256sum tar getconf sort head sudo systemctl curl id uname useradd groupadd getent usermod install mktemp rm awk tee date cp openssl tr; do
   if ! command -v "$command" >/dev/null 2>&1; then
     printf 'Required command is missing: %s\n' "$command" >&2
     exit 1
@@ -45,7 +45,7 @@ tar -xzf "$ARCHIVE" -C "$WORKDIR"
 cd "$WORKDIR/orvex-vps-mcp"
 sha256sum -c SHA256SUMS
 
-for file in orvex-vps-mcp orvex-vps-executor orvex-vps-mcp.service orvex-vps-executor.service; do
+for file in orvex-vps-mcp orvex-vps-executor orvex-vps-mcp.service orvex-vps-executor.service tunnel-client.service; do
   if [[ ! -f "$file" ]]; then
     printf 'Installer bundle is missing required file: %s\n' "$file" >&2
     exit 1
@@ -65,6 +65,12 @@ fi
 if ! id -u orvex-tunnel >/dev/null 2>&1; then
   sudo -n useradd --system --gid orvex-tunnel --home-dir /var/lib/orvex-tunnel --shell /sbin/nologin orvex-tunnel
 fi
+
+if ! getent group orvex-mcp-tunnel >/dev/null 2>&1; then
+  sudo -n groupadd --system orvex-mcp-tunnel
+fi
+sudo -n usermod -a -G orvex-mcp-tunnel orvex-mcp
+sudo -n usermod -a -G orvex-mcp-tunnel orvex-tunnel
 
 GATEWAY_UID="$(id -u orvex-mcp)"
 if [[ ! "$GATEWAY_UID" =~ ^[1-9][0-9]*$ ]]; then
@@ -113,6 +119,14 @@ sudo -n mv -f "$ENV_FILE.new" "$ENV_FILE"
 sudo -n install -d -o orvex-mcp -g orvex-mcp -m 0750 /var/lib/orvex-mcp
 sudo -n install -d -o orvex-tunnel -g orvex-tunnel -m 0700 /var/lib/orvex-tunnel
 sudo -n install -d -o root -g orvex-tunnel -m 0750 /etc/orvex-tunnel
+sudo -n install -d -o root -g orvex-mcp-tunnel -m 0750 /etc/orvex-shared
+
+# Generate one shared local credential. The value is never printed or stored in Git.
+if ! sudo -n test -s /etc/orvex-shared/internal-key; then
+  openssl rand -hex 32 | tr -d '\\r\\n' | sudo -n tee /etc/orvex-shared/internal-key >/dev/null
+fi
+sudo -n chown root:orvex-mcp-tunnel /etc/orvex-shared/internal-key
+sudo -n chmod 0640 /etc/orvex-shared/internal-key
 
 # Move the existing tunnel credentials without printing or changing their values.
 LEGACY_TUNNEL_ENV="/etc/orvex-mcp/tunnel.env"
@@ -123,10 +137,53 @@ if sudo -n test -f "$LEGACY_TUNNEL_ENV"; then
   fi
   sudo -n mv -f "$LEGACY_TUNNEL_ENV" "$BACKUP_DIR/tunnel.env.legacy"
 fi
-if sudo -n test -f "$TUNNEL_ENV"; then
-  sudo -n chown root:orvex-tunnel "$TUNNEL_ENV"
-  sudo -n chmod 0640 "$TUNNEL_ENV"
+if ! sudo -n test -f "$TUNNEL_ENV"; then
+  sudo -n install -o root -g orvex-tunnel -m 0640 /dev/null "$TUNNEL_ENV"
 fi
+
+# Preserve existing static MCP headers and add the private Gateway credential reference.
+sudo -n awk -v header='X-Orvex-Internal-Key: file:/etc/orvex-shared/internal-key' '
+  function trim(value) {
+    sub(/^[ \\t]+/, "", value)
+    sub(/[ \\t]+$/, "", value)
+    return value
+  }
+  BEGIN { updated = 0 }
+  /^MCP_EXTRA_HEADERS=/ {
+    value = trim(substr($0, index($0, "=") + 1))
+    if (substr(value, 1, 1) == "\\"" && substr(value, length(value), 1) == "\\"") {
+      value = substr(value, 2, length(value) - 2)
+    }
+    count = split(value, entries, ",")
+    merged = ""
+    found = 0
+    for (i = 1; i <= count; i++) {
+      item = trim(entries[i])
+      name = item
+      sub(/:.*/, "", name)
+      if (tolower(trim(name)) == "x-orvex-internal-key") {
+        item = header
+        found = 1
+      }
+      if (item != "") {
+        merged = merged (merged == "" ? "" : ", ") item
+      }
+    }
+    if (!found) {
+      merged = merged (merged == "" ? "" : ", ") header
+    }
+    print "MCP_EXTRA_HEADERS=\\\"" merged "\\\""
+    updated = 1
+    next
+  }
+  { print }
+  END {
+    if (!updated) print "MCP_EXTRA_HEADERS=\\\"" header "\\\""
+  }
+' "$TUNNEL_ENV" | sudo -n tee "$TUNNEL_ENV.new" >/dev/null
+sudo -n chown root:orvex-tunnel "$TUNNEL_ENV.new"
+sudo -n chmod 0640 "$TUNNEL_ENV.new"
+sudo -n mv -f "$TUNNEL_ENV.new" "$TUNNEL_ENV"
 
 # Stop dependent services before replacing their binaries.
 TUNNEL_WAS_ACTIVE=0
@@ -148,7 +205,15 @@ sudo -n systemctl enable --now orvex-vps-executor
 sudo -n systemctl is-active --quiet orvex-vps-executor
 sudo -n test -S /run/orvex-admin-executor/control.sock
 
-# Verify the intended Unix-socket boundary with both service identities.
+# Verify the intended secret and Unix-socket boundaries with both service identities.
+if ! sudo -n -u orvex-mcp test -r /etc/orvex-shared/internal-key; then
+  printf 'Gateway user cannot read the internal MCP credential.\\n' >&2
+  exit 1
+fi
+if ! sudo -n -u orvex-tunnel test -r /etc/orvex-shared/internal-key; then
+  printf 'Tunnel user cannot read the internal MCP credential.\\n' >&2
+  exit 1
+fi
 if ! sudo -n -u orvex-mcp test -w /run/orvex-admin-executor/control.sock; then
   printf 'Gateway user cannot access the Executor socket.\n' >&2
   exit 1
