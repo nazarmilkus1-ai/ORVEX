@@ -2,8 +2,7 @@ mod protocol;
 
 use std::{
     error::Error,
-    fs,
-    io,
+    fs, io,
     os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::Arc,
@@ -39,7 +38,10 @@ fn gateway_uid_from_env() -> Result<u32, Box<dyn Error + Send + Sync>> {
 
 fn validate_socket_parent(path: &Path) -> io::Result<()> {
     let parent = path.parent().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "socket path must have a parent")
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "socket path must have a parent",
+        )
     })?;
     let metadata = fs::symlink_metadata(parent)?;
     if !metadata.file_type().is_dir() {
@@ -122,7 +124,10 @@ async fn handle_connection(
     let frame = match timeout(REQUEST_READ_TIMEOUT, read_frame(&mut stream)).await {
         Ok(result) => result?,
         Err(_) => {
-            tracing::warn!(peer_uid, "executor IPC request timed out before a complete frame");
+            tracing::warn!(
+                peer_uid,
+                "executor IPC request timed out before a complete frame"
+            );
             return Ok(());
         }
     };
@@ -197,8 +202,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
 
     let expected_gateway_uid = gateway_uid_from_env()?;
     let socket_path = PathBuf::from(
-        std::env::var("ORVEX_EXECUTOR_SOCKET")
-            .unwrap_or_else(|_| DEFAULT_SOCKET_PATH.to_owned()),
+        std::env::var("ORVEX_EXECUTOR_SOCKET").unwrap_or_else(|_| DEFAULT_SOCKET_PATH.to_owned()),
     );
     let listener = bind_socket(&socket_path).await?;
     tracing::info!(
