@@ -1,3 +1,4 @@
+mod command;
 mod protocol;
 
 use std::{
@@ -136,26 +137,59 @@ async fn handle_connection(
 
     let request: Request = serde_json::from_slice(&frame)?;
     let response = match validate_request(&request) {
-        Ok(()) => match request.operation {
-            Operation::Ping => {
-                tracing::info!(
-                    target: "orvex_admin_audit",
-                    request_id = %request.id,
-                    peer_uid,
-                    operation = "ping",
-                    result = "success",
-                    "executor request"
-                );
-                Response {
-                    protocol_version: PROTOCOL_VERSION,
-                    request_id: request.id,
-                    result: ResponseResult::Pong {
+        Ok(()) => {
+            let request_id = request.id.clone();
+            let result = match request.operation {
+                Operation::Ping => {
+                    tracing::info!(
+                        target: "orvex_admin_audit",
+                        request_id = %request_id,
+                        peer_uid,
+                        operation = "ping",
+                        result = "success",
+                        "executor request"
+                    );
+                    ResponseResult::Pong {
                         service: "orvex-vps-executor".to_owned(),
                         version: env!("CARGO_PKG_VERSION").to_owned(),
-                    },
+                    }
                 }
+                Operation::ExecCommand(args) => match command::execute(args).await {
+                    Ok(result) => {
+                        tracing::info!(
+                            target: "orvex_admin_audit",
+                            request_id = %request_id,
+                            peer_uid,
+                            operation = "exec_command",
+                            exit_code = ?result.exit_code,
+                            timed_out = result.timed_out,
+                            duration_ms = result.duration_ms,
+                            "executor request completed"
+                        );
+                        ResponseResult::Command(result)
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            target: "orvex_admin_audit",
+                            request_id = %request_id,
+                            peer_uid,
+                            operation = "exec_command",
+                            error = %error,
+                            "executor request failed to start or complete"
+                        );
+                        ResponseResult::Error {
+                            code: "command_execution_failed".to_owned(),
+                            message: error.to_string(),
+                        }
+                    }
+                },
+            };
+            Response {
+                protocol_version: PROTOCOL_VERSION,
+                request_id,
+                result,
             }
-        },
+        }
         Err(error) => {
             let (code, message) = match error {
                 protocol::ValidationError::UnsupportedVersion => (
@@ -166,10 +200,42 @@ async fn handle_connection(
                     "invalid_request_id",
                     "The request ID must contain 1-128 ASCII letters, digits, '_' or '-'.",
                 ),
+                protocol::ValidationError::EmptyCommand => (
+                    "empty_command",
+                    "The command must contain non-empty text and no NUL byte.",
+                ),
+                protocol::ValidationError::CommandTooLong => (
+                    "command_too_long",
+                    "The command exceeds the 64 KiB limit.",
+                ),
+                protocol::ValidationError::InvalidWorkingDirectory => (
+                    "invalid_working_directory",
+                    "The working directory must be non-empty and contain no NUL byte.",
+                ),
+                protocol::ValidationError::TooManyEnvironmentVariables => (
+                    "too_many_environment_variables",
+                    "The request exceeds the environment variable count limit.",
+                ),
+                protocol::ValidationError::InvalidEnvironmentKey => (
+                    "invalid_environment_key",
+                    "Environment keys must use ASCII letters, digits and underscores, and start with a letter or underscore.",
+                ),
+                protocol::ValidationError::InvalidEnvironmentValue => (
+                    "invalid_environment_value",
+                    "An environment value exceeds the size limit or contains a NUL byte.",
+                ),
+                protocol::ValidationError::InvalidTimeout => (
+                    "invalid_timeout",
+                    "The timeout must be between 1 millisecond and 15 minutes.",
+                ),
+                protocol::ValidationError::InvalidOutputLimit => (
+                    "invalid_output_limit",
+                    "The output limit must be between 1 byte and 32 KiB per stream.",
+                ),
             };
             Response {
                 protocol_version: PROTOCOL_VERSION,
-                request_id: "invalid".to_owned(),
+                request_id: request.id,
                 result: ResponseResult::Error {
                     code: code.to_owned(),
                     message: message.to_owned(),
