@@ -95,9 +95,8 @@ where
         ));
     }
 
-    let frame_len = u32::try_from(payload.len()).map_err(|_| {
-        io::Error::new(io::ErrorKind::InvalidInput, "IPC payload is too large")
-    })?;
+    let frame_len = u32::try_from(payload.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "IPC payload is too large"))?;
 
     writer.write_all(&frame_len.to_be_bytes()).await?;
     writer.write_all(payload).await?;
