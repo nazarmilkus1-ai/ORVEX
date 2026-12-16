@@ -11,7 +11,7 @@ use rmcp::{
     },
 };
 use serde::Serialize;
-use sysinfo::{Disks, Networks, System};
+use sysinfo::{CpuRefreshKind, Disks, Networks, System};
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
@@ -128,7 +128,9 @@ impl HostTools {
     )]
     #[allow(clippy::unused_self, clippy::unnecessary_wraps)]
     async fn host_overview(&self) -> Result<CallToolResult, McpError> {
-        let system = System::new_all();
+        let mut system = System::new();
+        system.refresh_cpu_list(CpuRefreshKind::everything());
+        system.refresh_memory();
 
         let total_memory = system.total_memory();
         let used_memory = system.used_memory();
