@@ -351,7 +351,10 @@ mod tests {
         let mut client = UnixStream::connect(&socket_path)
             .await
             .expect("test client should connect");
-        let (server, _) = listener.accept().await.expect("connection should be accepted");
+        let (server, _) = listener
+            .accept()
+            .await
+            .expect("connection should be accepted");
         let expected_uid = current_uid();
         let server_task = tokio::spawn(handle_connection(server, expected_uid));
 
@@ -406,7 +409,10 @@ mod tests {
         let frame = read_frame(&mut client)
             .await
             .expect("closed connection should return clean EOF");
-        assert!(frame.is_none(), "unexpected UID must not receive a response");
+        assert!(
+            frame.is_none(),
+            "unexpected UID must not receive a response"
+        );
 
         server_task
             .await
