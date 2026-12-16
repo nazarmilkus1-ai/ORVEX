@@ -16,7 +16,7 @@ trap cleanup EXIT
 
 cd /tmp
 
-for command in sha256sum tar getconf sort head sudo systemctl curl id uname useradd install mktemp rm awk tee date cp; do
+for command in sha256sum tar getconf sort head sudo systemctl curl id uname useradd groupadd getent install mktemp rm awk tee date cp; do
   if ! command -v "$command" >/dev/null 2>&1; then
     printf 'Required command is missing: %s\n' "$command" >&2
     exit 1
@@ -52,8 +52,18 @@ for file in orvex-vps-mcp orvex-vps-executor orvex-vps-mcp.service orvex-vps-exe
   fi
 done
 
+if ! getent group orvex-mcp >/dev/null 2>&1; then
+  sudo -n groupadd --system orvex-mcp
+fi
 if ! id -u orvex-mcp >/dev/null 2>&1; then
-  sudo -n useradd --system --home-dir /var/lib/orvex-mcp --shell /sbin/nologin orvex-mcp
+  sudo -n useradd --system --gid orvex-mcp --home-dir /var/lib/orvex-mcp --shell /sbin/nologin orvex-mcp
+fi
+
+if ! getent group orvex-tunnel >/dev/null 2>&1; then
+  sudo -n groupadd --system orvex-tunnel
+fi
+if ! id -u orvex-tunnel >/dev/null 2>&1; then
+  sudo -n useradd --system --gid orvex-tunnel --home-dir /var/lib/orvex-tunnel --shell /sbin/nologin orvex-tunnel
 fi
 
 GATEWAY_UID="$(id -u orvex-mcp)"
@@ -69,7 +79,9 @@ for path in \
   /usr/local/bin/orvex-vps-mcp \
   /usr/local/bin/orvex-vps-executor \
   /etc/systemd/system/orvex-vps-mcp.service \
-  /etc/systemd/system/orvex-vps-executor.service; do
+  /etc/systemd/system/orvex-vps-executor.service \
+  /etc/systemd/system/tunnel-client.service \
+  /etc/orvex-mcp/tunnel.env; do
   if sudo -n test -e "$path"; then
     sudo -n cp -a "$path" "$BACKUP_DIR/"
   fi
@@ -99,6 +111,22 @@ sudo -n chmod 0640 "$ENV_FILE.new"
 sudo -n mv -f "$ENV_FILE.new" "$ENV_FILE"
 
 sudo -n install -d -o orvex-mcp -g orvex-mcp -m 0750 /var/lib/orvex-mcp
+sudo -n install -d -o orvex-tunnel -g orvex-tunnel -m 0700 /var/lib/orvex-tunnel
+sudo -n install -d -o root -g orvex-tunnel -m 0750 /etc/orvex-tunnel
+
+# Move the existing tunnel credentials without printing or changing their values.
+LEGACY_TUNNEL_ENV="/etc/orvex-mcp/tunnel.env"
+TUNNEL_ENV="/etc/orvex-tunnel/tunnel.env"
+if sudo -n test -f "$LEGACY_TUNNEL_ENV"; then
+  if ! sudo -n test -f "$TUNNEL_ENV"; then
+    sudo -n install -o root -g orvex-tunnel -m 0640 "$LEGACY_TUNNEL_ENV" "$TUNNEL_ENV"
+  fi
+  sudo -n mv -f "$LEGACY_TUNNEL_ENV" "$BACKUP_DIR/tunnel.env.legacy"
+fi
+if sudo -n test -f "$TUNNEL_ENV"; then
+  sudo -n chown root:orvex-tunnel "$TUNNEL_ENV"
+  sudo -n chmod 0640 "$TUNNEL_ENV"
+fi
 
 # Stop dependent services before replacing their binaries.
 TUNNEL_WAS_ACTIVE=0
@@ -113,6 +141,7 @@ sudo -n install -o root -g root -m 0755 orvex-vps-mcp /usr/local/bin/orvex-vps-m
 sudo -n install -o root -g root -m 0755 orvex-vps-executor /usr/local/bin/orvex-vps-executor
 sudo -n install -o root -g root -m 0644 orvex-vps-mcp.service /etc/systemd/system/orvex-vps-mcp.service
 sudo -n install -o root -g root -m 0644 orvex-vps-executor.service /etc/systemd/system/orvex-vps-executor.service
+sudo -n install -o root -g root -m 0644 tunnel-client.service /etc/systemd/system/tunnel-client.service
 sudo -n systemctl daemon-reload
 
 sudo -n systemctl enable --now orvex-vps-executor
