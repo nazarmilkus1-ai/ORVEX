@@ -148,6 +148,16 @@ sudo -n systemctl enable --now orvex-vps-executor
 sudo -n systemctl is-active --quiet orvex-vps-executor
 sudo -n test -S /run/orvex-admin-executor/control.sock
 
+# Verify the intended Unix-socket boundary with both service identities.
+if ! sudo -n -u orvex-mcp test -w /run/orvex-admin-executor/control.sock; then
+  printf 'Gateway user cannot access the Executor socket.\n' >&2
+  exit 1
+fi
+if sudo -n -u orvex-tunnel test -w /run/orvex-admin-executor/control.sock; then
+  printf 'Security check failed: Tunnel user can access the Executor socket.\n' >&2
+  exit 1
+fi
+
 sudo -n systemctl enable --now orvex-vps-mcp
 sudo -n systemctl is-active --quiet orvex-vps-mcp
 
