@@ -68,7 +68,7 @@ pub enum ResponseResult {
     Error { code: String, message: String },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValidationError {
     UnsupportedVersion,
     InvalidRequestId,
