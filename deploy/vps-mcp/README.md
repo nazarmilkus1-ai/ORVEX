@@ -7,7 +7,7 @@ A standalone VPS Admin Control Plane for the Oracle Linux VPS host. It is separa
 - `orvex-mcp` is the unprivileged Gateway identity and the only service identity allowed to connect to the Executor socket.
 - `orvex-tunnel` runs the outbound Secure MCP Tunnel client. It has a separate home directory and credentials file and is not a member of the `orvex-mcp` group.
 - The root Executor has no TCP listener. It checks Linux Unix-socket peer credentials against the Gateway UID.
-- The Gateway binds only to loopback. The Tunnel forwards HTTP to that local endpoint. The VPS requires no public inbound MCP port.
+- The Gateway binds only to loopback and requires a per-host secret header. The Tunnel Client reads that key from a protected file and injects it only on outbound MCP requests. The shared key is readable by Gateway and Tunnel identities, but the Tunnel account is not in the Executor socket group. The VPS requires no public inbound MCP port.
 
 The Gateway exposes host diagnostics plus `exec_command`, which forwards requested Linux commands to a separate root Privileged Executor.
 
@@ -46,12 +46,7 @@ tar -xzf orvex-vps-mcp-ol9-aarch64.tar.gz -C /tmp/orvex-vps-mcp
 cd /tmp/orvex-vps-mcp/orvex-vps-mcp
 sha256sum -c SHA256SUMS
 
-sudo useradd --system --home-dir /var/lib/orvex-mcp --shell /sbin/nologin orvex-mcp
-sudo install -o root -g root -m 0755 orvex-vps-mcp /usr/local/bin/orvex-vps-mcp
-sudo install -o root -g root -m 0644 orvex-vps-mcp.service /etc/systemd/system/orvex-vps-mcp.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now orvex-vps-mcp
-sudo systemctl status orvex-vps-mcp --no-pager
+Use the included PowerShell/SSH installer instead of these legacy manual commands. The Admin Control Plane requires two Linux identities, a root Executor service, a shared MCP authentication key, and a separate Tunnel service account. The installer sets these permissions and verifies that the Tunnel account cannot access the Executor socket.
 ```
 
 Verify locally:
@@ -60,7 +55,7 @@ Verify locally:
 curl --fail http://127.0.0.1:8787/health/live
 ```
 
-The health endpoint should return `ok`. MCP clients use `http://127.0.0.1:8787/mcp`.
+The health endpoint should return `ok`. The MCP endpoint at `http://127.0.0.1:8787/mcp` rejects requests without the internal Tunnel header.
 
 ## Install the official OpenAI tunnel client
 
@@ -107,6 +102,8 @@ Enter these values in the editor:
 CONTROL_PLANE_TUNNEL_ID=tunnel_REPLACE_WITH_REAL_ID
 CONTROL_PLANE_API_KEY=REPLACE_WITH_RUNTIME_KEY
 MCP_SERVER_URL=http://127.0.0.1:8787/mcp
+
+# The installer also adds MCP_EXTRA_HEADERS with a file-backed internal key.
 ```
 
 Then restrict the file:
@@ -114,6 +111,8 @@ Then restrict the file:
 ```bash
 sudo chown root:orvex-tunnel /etc/orvex-tunnel/tunnel.env
 sudo chmod 0640 /etc/orvex-tunnel/tunnel.env
+
+# The installer stores the shared key at /etc/orvex-shared/internal-key and adds a file-backed MCP_EXTRA_HEADERS entry.
 ```
 
 Install and start the tunnel service:
