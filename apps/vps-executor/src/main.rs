@@ -208,6 +208,22 @@ async fn dispatch_operation(
     }
 }
 
+async fn wait_for_client_disconnect(stream: &UnixStream) -> &'static str {
+    let mut probe = [0_u8; 1];
+    loop {
+        if stream.readable().await.is_err() {
+            return "socket_readiness_failed";
+        }
+
+        match stream.try_read(&mut probe) {
+            Ok(0) => return "peer_closed",
+            Ok(_) => return "unexpected_additional_data",
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
+            Err(_) => return "socket_read_failed",
+        }
+    }
+}
+
 async fn handle_connection(
     mut stream: UnixStream,
     expected_gateway_uid: u32,
@@ -238,7 +254,23 @@ async fn handle_connection(
     let request: Request = serde_json::from_slice(&frame)?;
     let request_id = request.id.clone();
     let result = match validate_request(&request) {
-        Ok(()) => dispatch_operation(&request_id, request.operation, peer_uid).await,
+        Ok(()) => {
+            tokio::select! {
+                biased;
+                reason = wait_for_client_disconnect(&stream) => {
+                    tracing::info!(
+                        target: "orvex_admin_audit",
+                        request_id,
+                        peer_uid,
+                        operation = "exec_command",
+                        reason,
+                        "executor request cancelled because the IPC client disconnected"
+                    );
+                    return Ok(());
+                }
+                result = dispatch_operation(&request_id, request.operation, peer_uid) => result,
+            }
+        }
         Err(error) => validation_error_result(error),
     };
     let response = Response {
@@ -320,12 +352,16 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::BTreeMap,
+        fs,
         os::unix::fs::MetadataExt,
-        time::{SystemTime, UNIX_EPOCH},
+        path::Path,
+        time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
     use crate::protocol::{
-        Operation, PROTOCOL_VERSION, Request, Response, ResponseResult, read_frame, write_frame,
+        ExecCommandArgs, Operation, PROTOCOL_VERSION, Request, Response, ResponseResult,
+        read_frame, write_frame,
     };
     use tokio::net::{UnixListener, UnixStream};
 
@@ -387,6 +423,87 @@ mod tests {
             .expect("authorized request should complete");
         drop(listener);
         std::fs::remove_file(socket_path).expect("test socket should be removed");
+    }
+
+    fn process_is_running(pid: u32) -> bool {
+        let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        let Some((_, fields)) = stat.rsplit_once(") ") else {
+            return false;
+        };
+        let Some(state) = fields.split_whitespace().next() else {
+            return false;
+        };
+        !matches!(state, "Z" | "X")
+    }
+
+    #[tokio::test]
+    async fn disconnecting_ipc_client_cancels_the_running_command() {
+        let socket_path = test_socket_path();
+        let pid_file = socket_path.with_extension("pid");
+        let listener = UnixListener::bind(&socket_path).expect("test socket should bind");
+        let mut client = UnixStream::connect(&socket_path)
+            .await
+            .expect("test client should connect");
+        let (server, _) = listener
+            .accept()
+            .await
+            .expect("connection should be accepted");
+        let server_task = tokio::spawn(handle_connection(server, current_uid()));
+        let command = format!("sleep 30 & echo $! > {}; wait", pid_file.display());
+        let request = Request {
+            protocol_version: PROTOCOL_VERSION,
+            id: "disconnect-cancel".to_owned(),
+            operation: Operation::ExecCommand(ExecCommandArgs {
+                command,
+                working_directory: None,
+                environment: BTreeMap::new(),
+                timeout_ms: None,
+                max_output_bytes: None,
+            }),
+        };
+        let payload = serde_json::to_vec(&request).expect("request should serialize");
+        write_frame(&mut client, &payload)
+            .await
+            .expect("request should be sent");
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !Path::new(&pid_file).exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the child process should publish its PID");
+
+        let child_pid = fs::read_to_string(&pid_file)
+            .expect("the child PID file should be readable")
+            .trim()
+            .parse::<u32>()
+            .expect("the child PID should be numeric");
+
+        drop(client);
+        tokio::time::timeout(Duration::from_secs(3), server_task)
+            .await
+            .expect("Executor should cancel the command after client disconnect")
+            .expect("Executor connection task should join")
+            .expect("client disconnect should be handled cleanly");
+
+        let child_stopped = tokio::time::timeout(Duration::from_secs(3), async {
+            while process_is_running(child_pid) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .is_ok();
+
+        let _ = fs::remove_file(&pid_file);
+        drop(listener);
+        fs::remove_file(socket_path).expect("test socket should be removed");
+        assert!(
+            child_stopped,
+            "disconnecting the IPC client must stop the root command process group"
+        );
     }
 
     #[tokio::test]
