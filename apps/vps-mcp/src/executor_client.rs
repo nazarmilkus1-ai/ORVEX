@@ -1,18 +1,22 @@
 use std::{
     collections::BTreeMap,
     sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
+    time::timeout,
 };
 
 const PROTOCOL_VERSION: u16 = 1;
 const MAX_FRAME_BYTES: usize = 1024 * 1024;
 const DEFAULT_SOCKET_PATH: &str = "/run/orvex-admin-executor/control.sock";
+const DEFAULT_COMMAND_TIMEOUT_MS: u64 = 60_000;
+const MAX_COMMAND_TIMEOUT_MS: u64 = 15 * 60 * 1_000;
+const RESPONSE_GRACE_MS: u64 = 10_000;
 static REQUEST_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,6 +77,17 @@ fn next_request_id() -> String {
 }
 
 pub async fn execute(args: ExecCommandArgs) -> Result<CommandResult, String> {
+    let timeout_ms = args
+        .timeout_ms
+        .unwrap_or(DEFAULT_COMMAND_TIMEOUT_MS)
+        .min(MAX_COMMAND_TIMEOUT_MS)
+        .saturating_add(RESPONSE_GRACE_MS);
+    timeout(Duration::from_millis(timeout_ms), execute_inner(args))
+        .await
+        .map_err(|_| "Timed out while waiting for the Privileged Executor response.".to_owned())?
+}
+
+async fn execute_inner(args: ExecCommandArgs) -> Result<CommandResult, String> {
     let request_id = next_request_id();
     let request = Request {
         protocol_version: PROTOCOL_VERSION,
