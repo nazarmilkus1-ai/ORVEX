@@ -10,7 +10,7 @@ const MAX_REQUEST_ID_BYTES: usize = 128;
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Request {
     pub protocol_version: u16,
-    pub request_id: String,
+    pub id: String,
     pub operation: Operation,
 }
 
@@ -45,7 +45,7 @@ pub fn validate_request(request: &Request) -> Result<(), ValidationError> {
         return Err(ValidationError::UnsupportedVersion);
     }
 
-    let id = request.request_id.as_bytes();
+    let id = request.id.as_bytes();
     if id.is_empty()
         || id.len() > MAX_REQUEST_ID_BYTES
         || !id
@@ -136,7 +136,7 @@ mod tests {
     #[tokio::test]
     async fn frame_rejects_payload_over_limit() {
         let (mut writer, mut reader) = duplex(16);
-        let oversized = (MAX_FRAME_BYTES as u32 + 1).to_be_bytes();
+        let oversized = 1_048_577_u32.to_be_bytes();
         writer.write_all(&oversized).await.unwrap();
 
         let error = read_frame(&mut reader).await.unwrap_err();
@@ -147,14 +147,14 @@ mod tests {
     fn request_requires_supported_version_and_safe_id() {
         let valid = Request {
             protocol_version: PROTOCOL_VERSION,
-            request_id: "req_123-abc".to_owned(),
+            id: "req_123-abc".to_owned(),
             operation: Operation::Ping,
         };
         assert_eq!(validate_request(&valid), Ok(()));
 
         let unsupported = Request {
             protocol_version: PROTOCOL_VERSION + 1,
-            request_id: "req_123".to_owned(),
+            id: "req_123".to_owned(),
             operation: Operation::Ping,
         };
         assert_eq!(
@@ -164,7 +164,7 @@ mod tests {
 
         let invalid_id = Request {
             protocol_version: PROTOCOL_VERSION,
-            request_id: "bad id".to_owned(),
+            id: "bad id".to_owned(),
             operation: Operation::Ping,
         };
         assert_eq!(
