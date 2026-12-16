@@ -35,7 +35,6 @@ Write-Host "Archive SHA256 verified: $ActualHash" -ForegroundColor Green
 $SshOptions = @(
     '-i', $SshKeyPath,
     '-o', 'IdentitiesOnly=yes',
-    '-o', 'BatchMode=yes',
     '-o', 'ConnectTimeout=10'
 )
 
