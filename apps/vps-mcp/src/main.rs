@@ -197,7 +197,7 @@ impl HostTools {
         let mut interfaces = networks
             .iter()
             .map(|(name, data)| NetworkInterfaceUsage {
-                interface: name.to_string_lossy().into_owned(),
+                interface: name.to_owned(),
                 received_bytes_total: data.total_received(),
                 transmitted_bytes_total: data.total_transmitted(),
                 received_packets_total: data.total_packets_received(),
