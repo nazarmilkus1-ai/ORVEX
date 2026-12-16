@@ -16,7 +16,7 @@ trap cleanup EXIT
 
 cd /tmp
 
-for command in sha256sum tar getconf sort head sudo systemctl curl id uname useradd install mktemp rm; do
+for command in sha256sum tar getconf sort head sudo systemctl curl id uname useradd install mktemp rm awk tee date cp; do
   if ! command -v "$command" >/dev/null 2>&1; then
     printf 'Required command is missing: %s\n' "$command" >&2
     exit 1
@@ -41,30 +41,102 @@ if [[ "$OLDEST" != "$MIN_GLIBC" ]]; then
 fi
 
 WORKDIR="$(mktemp -d /tmp/orvex-vps-mcp.XXXXXX)"
-
 tar -xzf "$ARCHIVE" -C "$WORKDIR"
 cd "$WORKDIR/orvex-vps-mcp"
 sha256sum -c SHA256SUMS
+
+for file in orvex-vps-mcp orvex-vps-executor orvex-vps-mcp.service orvex-vps-executor.service; do
+  if [[ ! -f "$file" ]]; then
+    printf 'Installer bundle is missing required file: %s\n' "$file" >&2
+    exit 1
+  fi
+done
 
 if ! id -u orvex-mcp >/dev/null 2>&1; then
   sudo -n useradd --system --home-dir /var/lib/orvex-mcp --shell /sbin/nologin orvex-mcp
 fi
 
-sudo -n install -d -o orvex-mcp -g orvex-mcp -m 0750 /var/lib/orvex-mcp
-sudo -n install -o root -g root -m 0755 orvex-vps-mcp /usr/local/bin/orvex-vps-mcp
-sudo -n install -o root -g root -m 0644 orvex-vps-mcp.service /etc/systemd/system/orvex-vps-mcp.service
-sudo -n systemctl daemon-reload
-sudo -n systemctl enable orvex-vps-mcp
-sudo -n systemctl restart orvex-vps-mcp
-sudo -n systemctl is-active --quiet orvex-vps-mcp
-
-if ! curl --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 \
-  http://127.0.0.1:8787/health/live; then
-  sudo -n systemctl status orvex-vps-mcp --no-pager || true
+GATEWAY_UID="$(id -u orvex-mcp)"
+if [[ ! "$GATEWAY_UID" =~ ^[1-9][0-9]*$ ]]; then
+  printf 'Invalid orvex-mcp service UID: %s\n' "$GATEWAY_UID" >&2
   exit 1
 fi
 
-printf '\nORVEX VPS MCP service is active.\n'
-printf 'Listener: 127.0.0.1:8787 (loopback only).\n'
-printf 'Tools: host_overview, disk_usage, network_summary, top_processes (read-only).\n'
-printf 'Tunnel client: not installed; configure it separately with a scoped runtime key.\n'
+# Keep a private snapshot of the previous binaries and service units for recovery.
+BACKUP_DIR="/var/backups/orvex-vps-mcp-$(date -u +%Y%m%dT%H%M%SZ)"
+sudo -n install -d -o root -g root -m 0700 "$BACKUP_DIR"
+for path in \
+  /usr/local/bin/orvex-vps-mcp \
+  /usr/local/bin/orvex-vps-executor \
+  /etc/systemd/system/orvex-vps-mcp.service \
+  /etc/systemd/system/orvex-vps-executor.service; do
+  if sudo -n test -e "$path"; then
+    sudo -n cp -a "$path" "$BACKUP_DIR/"
+  fi
+done
+
+# Preserve existing Executor environment entries and update only the Gateway UID.
+sudo -n install -d -o root -g orvex-mcp -m 0750 /etc/orvex-admin-executor
+ENV_FILE="/etc/orvex-admin-executor/executor.env"
+if sudo -n test -f "$ENV_FILE"; then
+  sudo -n awk -v uid="$GATEWAY_UID" '
+    BEGIN { updated = 0 }
+    /^ORVEX_GATEWAY_UID=/ {
+      if (!updated) print "ORVEX_GATEWAY_UID=" uid
+      updated = 1
+      next
+    }
+    { print }
+    END {
+      if (!updated) print "ORVEX_GATEWAY_UID=" uid
+    }
+  ' "$ENV_FILE" | sudo -n tee "$ENV_FILE.new" >/dev/null
+else
+  printf 'ORVEX_GATEWAY_UID=%s\n' "$GATEWAY_UID" | sudo -n tee "$ENV_FILE.new" >/dev/null
+fi
+sudo -n chown root:orvex-mcp "$ENV_FILE.new"
+sudo -n chmod 0640 "$ENV_FILE.new"
+sudo -n mv -f "$ENV_FILE.new" "$ENV_FILE"
+
+sudo -n install -d -o orvex-mcp -g orvex-mcp -m 0750 /var/lib/orvex-mcp
+
+# Stop dependent services before replacing their binaries.
+TUNNEL_WAS_ACTIVE=0
+if sudo -n systemctl is-active --quiet tunnel-client 2>/dev/null; then
+  TUNNEL_WAS_ACTIVE=1
+  sudo -n systemctl stop tunnel-client
+fi
+sudo -n systemctl stop orvex-vps-mcp 2>/dev/null || true
+sudo -n systemctl stop orvex-vps-executor 2>/dev/null || true
+
+sudo -n install -o root -g root -m 0755 orvex-vps-mcp /usr/local/bin/orvex-vps-mcp
+sudo -n install -o root -g root -m 0755 orvex-vps-executor /usr/local/bin/orvex-vps-executor
+sudo -n install -o root -g root -m 0644 orvex-vps-mcp.service /etc/systemd/system/orvex-vps-mcp.service
+sudo -n install -o root -g root -m 0644 orvex-vps-executor.service /etc/systemd/system/orvex-vps-executor.service
+sudo -n systemctl daemon-reload
+
+sudo -n systemctl enable --now orvex-vps-executor
+sudo -n systemctl is-active --quiet orvex-vps-executor
+sudo -n test -S /run/orvex-admin-executor/control.sock
+
+sudo -n systemctl enable --now orvex-vps-mcp
+sudo -n systemctl is-active --quiet orvex-vps-mcp
+
+if [[ "$TUNNEL_WAS_ACTIVE" == "1" ]]; then
+  sudo -n systemctl start tunnel-client
+fi
+
+if ! curl --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 \
+  http://127.0.0.1:8787/health/live; then
+  sudo -n systemctl status orvex-vps-executor orvex-vps-mcp --no-pager || true
+  printf '\nPrevious service files and binaries are backed up at %s.\n' "$BACKUP_DIR" >&2
+  exit 1
+fi
+
+printf '\nORVEX VPS Admin Control Plane services are active.\n'
+printf 'Gateway: 127.0.0.1:8787 (loopback only).\n'
+printf 'Executor: root service via /run/orvex-admin-executor/control.sock.\n'
+printf 'Gateway UID verified by Executor: %s.\n' "$GATEWAY_UID"
+printf 'MCP tool: exec_command (root authority).\n'
+printf 'Previous binaries and service files backup: %s\n' "$BACKUP_DIR"
+printf 'Tunnel client credentials remain separate; no runtime key was created or changed.\n'
