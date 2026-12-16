@@ -107,6 +107,10 @@ fn json_result<T: Serialize>(value: &T) -> String {
         .unwrap_or_else(|error| format!("Could not serialize result: {error}"))
 }
 
+fn process_limit(requested: Option<usize>) -> usize {
+    requested.unwrap_or(10).clamp(1, MAX_PROCESS_ROWS)
+}
+
 #[tool_router]
 impl HostTools {
     fn new() -> Self {
@@ -227,7 +231,7 @@ impl HostTools {
         &self,
         rmcp::handler::server::wrapper::Parameters(args): rmcp::handler::server::wrapper::Parameters<TopProcessesArgs>,
     ) -> Result<CallToolResult, McpError> {
-        let limit = args.limit.unwrap_or(10).clamp(1, MAX_PROCESS_ROWS);
+        let limit = process_limit(args.limit);
         let mut system = System::new_all();
         tokio::time::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL).await;
         system.refresh_all();
@@ -318,7 +322,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
 
 #[cfg(test)]
 mod tests {
-    use super::percentage;
+    use super::{MAX_PROCESS_ROWS, percentage, process_limit};
 
     #[test]
     fn percentage_handles_zero_total() {
@@ -328,5 +332,21 @@ mod tests {
     #[test]
     fn percentage_uses_byte_values() {
         assert_eq!(percentage(25, 100), 25.0);
+    }
+
+    #[test]
+    fn process_limit_defaults_to_ten() {
+        assert_eq!(process_limit(None), 10);
+    }
+
+    #[test]
+    fn process_limit_clamps_to_safe_bounds() {
+        assert_eq!(process_limit(Some(0)), 1);
+        assert_eq!(process_limit(Some(MAX_PROCESS_ROWS + 100)), MAX_PROCESS_ROWS);
+    }
+
+    #[test]
+    fn process_limit_preserves_valid_values() {
+        assert_eq!(process_limit(Some(7)), 7);
     }
 }
