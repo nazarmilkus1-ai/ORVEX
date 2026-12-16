@@ -15,7 +15,7 @@ The installer:
 - binds the MCP service to 127.0.0.1:8787;
 - checks the systemd service and /health/live endpoint.
 
-The installer does not install the OpenAI tunnel client, create a tunnel, store API credentials, expose a public listener, or open firewall ports.
+The installer does not install the OpenAI tunnel binary, create a tunnel, or generate API credentials. It preserves/migrates an existing runtime key file to `/etc/orvex-tunnel/tunnel.env` without printing its contents, exposes no public listener, and opens no firewall ports.
 
 Requirements:
 - Windows OpenSSH client (ssh.exe and scp.exe) is available in PATH.
