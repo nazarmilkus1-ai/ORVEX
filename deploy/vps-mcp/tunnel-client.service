@@ -1,0 +1,40 @@
+[Unit]
+Description=OpenAI Secure MCP Tunnel Client for ORVEX VPS
+After=network-online.target orvex-vps-mcp.service
+Wants=network-online.target
+Requires=orvex-vps-mcp.service
+
+[Service]
+Type=simple
+User=orvex-tunnel
+Group=orvex-tunnel
+SupplementaryGroups=orvex-mcp-tunnel
+WorkingDirectory=/var/lib/orvex-tunnel
+Environment=HOME=/var/lib/orvex-tunnel
+EnvironmentFile=/etc/orvex-tunnel/tunnel.env
+Environment=HEALTH_LISTEN_ADDR=127.0.0.1:8788
+ExecStart=/usr/local/bin/tunnel-client run --log.level=info --log.format=json
+Restart=always
+RestartSec=2
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+
+StateDirectory=orvex-tunnel
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

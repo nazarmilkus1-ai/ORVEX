@@ -1,0 +1,36 @@
+[Unit]
+Description=ORVEX VPS MCP Gateway
+Documentation=https://github.com/nazarmilkus1-ai/ORVEX
+After=network.target orvex-vps-executor.service
+Wants=network.target
+Requires=orvex-vps-executor.service
+
+[Service]
+Type=simple
+User=orvex-mcp
+Group=orvex-mcp
+SupplementaryGroups=orvex-mcp-tunnel
+Environment=ORVEX_MCP_BIND=127.0.0.1:8787
+Environment=RUST_LOG=info
+Environment=ORVEX_MCP_AUTH_TOKEN_FILE=/etc/orvex-shared/internal-key
+ExecStart=/usr/local/bin/orvex-vps-mcp
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/run/orvex-admin-executor
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

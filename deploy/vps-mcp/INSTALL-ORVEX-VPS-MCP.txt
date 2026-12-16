@@ -1,0 +1,34 @@
+ORVEX VPS MCP INSTALLER
+
+1. Download the "orvex-vps-mcp-ol9-aarch64" artifact from a successful VPS MCP CI run.
+2. Extract the downloaded GitHub Actions artifact ZIP.
+3. Extract "orvex-vps-mcp-installer.zip" into a separate folder.
+4. Open PowerShell in that folder.
+5. Run the installer with your SSH destination and key path:
+
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\install-orvex-vps-mcp.ps1 -RemoteHost opc@YOUR_VPS_HOST -SshKeyPath "$env:USERPROFILE\.ssh\YOUR_SSH_KEY"
+
+The installer:
+- verifies the archive SHA256 on Windows and again on the VPS;
+- confirms the VPS architecture is aarch64 and GLIBC is at least 2.34;
+- installs the ORVEX Gateway and separate root Privileged Executor systemd services;
+- binds the MCP service to 127.0.0.1:8787;
+- checks the systemd service and /health/live endpoint.
+
+The installer does not install the OpenAI Tunnel Client, create a tunnel, or create its runtime API key. It preserves/migrates an existing Tunnel environment file without printing its contents, creates a file-backed internal Gateway header, exposes no public listener, and opens no firewall ports.
+
+Requirements:
+- Windows OpenSSH client (ssh.exe and scp.exe) is available in PATH.
+- SSH access to the target host works with the specified private key.
+- The SSH account has passwordless sudo for the required install/systemctl commands.
+
+Security:
+- Never share your private SSH key or runtime API key.
+- The MCP exposes `exec_command`, which has root authority. The Tunnel Client runs under a separate `orvex-tunnel` account and cannot connect to the root Executor socket.
+- The OpenAI tunnel client and its dedicated runtime key are preserved/migrated separately under `/etc/orvex-tunnel/tunnel.env`.
+
+
+IMPORTANT PRIVILEGE NOTICE
+The `exec_command` MCP tool executes Bash commands as Linux root. It has authority to modify or delete host files, services, networking, packages, and data. Treat this MCP connection like root SSH access. Back up the VPS and keep a recovery SSH session available before installing. Do not expose TCP port 8787 publicly.
+
+The OpenAI Secure MCP Tunnel end-to-end path has not yet been verified on the target Oracle VPS. After installing the Gateway and Executor, install/configure the official Tunnel Client separately and run harmless connectivity checks before any administrative changes.
