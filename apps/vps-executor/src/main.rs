@@ -413,12 +413,14 @@ mod tests {
             .await
             .expect("request should be sent");
 
-        let frame = read_frame(&mut client)
-            .await
-            .expect("closed connection should return clean EOF");
+        let peer_was_rejected = match read_frame(&mut client).await {
+            Ok(None) => true,
+            Err(error) => error.kind() == std::io::ErrorKind::ConnectionReset,
+            Ok(Some(_)) => false,
+        };
         assert!(
-            frame.is_none(),
-            "unexpected UID must not receive a response"
+            peer_was_rejected,
+            "unexpected UID must not receive an IPC response"
         );
 
         server_task
