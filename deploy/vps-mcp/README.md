@@ -122,7 +122,7 @@ sudo chmod 0640 /etc/orvex-tunnel/tunnel.env
 Install and start the tunnel service:
 
 ```bash
-sudo install -o root -g root -m 0644 tunnel-client.service /etc/systemd/system/tunnel-client.service
+# The installer already placed tunnel-client.service in /etc/systemd/system.
 sudo systemctl daemon-reload
 sudo systemctl enable --now tunnel-client
 sudo systemctl status tunnel-client --no-pager
