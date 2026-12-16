@@ -24,6 +24,19 @@ The official OpenAI Secure MCP Tunnel client forwards requests over an outbound 
 
 The VPS is Oracle Linux 9 ARM64 with GLIBC 2.34. The release workflow cross-compiles for ARM64 on Ubuntu 24.04 with `cargo-zigbuild`, targets GLIBC 2.34, and verifies the binary's architecture and maximum GLIBC requirement before packaging. Do not replace or upgrade the VPS system GLIBC.
 
+## Before installing
+
+**This MCP has root authority.** The `exec_command` tool runs requested Bash commands as Linux root. Treat access to this MCP like root SSH access: a command can change or delete system files, stop services, alter networking, or affect data.
+
+Before installing:
+- Confirm you have a working SSH session and a recovery path to the VPS.
+- Take an Oracle Cloud boot-volume backup or instance backup before changing services.
+- Use a maintenance window. Keep the VPS console/SSH access available.
+- Do not open port 8787 to the public internet. The Gateway must stay on `127.0.0.1`; the Tunnel connection is outbound.
+- Keep the runtime API key and SSH private key out of ChatGPT, shell history, Git, and logs.
+
+The installer installs the root Executor and Gateway together. It does not install the OpenAI Tunnel Client or create its runtime API key. After installation, verify the tunnel with harmless checks before using commands that modify the host.
+
 ## Quick install from Windows
 
 Extract the downloaded GitHub Actions artifact, then extract `orvex-vps-mcp-installer.zip`. Open PowerShell in that folder and run:
@@ -125,4 +138,4 @@ In ChatGPT, open the custom MCP connection option available in your interface. S
 
 ## Current limitations
 
-The current implementation exposes root shell execution. Typed filesystem, systemd, Docker, package, network, storage, and backup tools are still being implemented. Do not install this draft on the live VPS yet. PR #11 remains a Draft.
+The current implementation exposes `exec_command` with root authority. Typed filesystem, systemd, Docker, package, network, storage, and backup tools are still being implemented. Rust CI, VPS MCP CI, and the full disposable Container Build staging sequence have passed on the current branch head. However, the OpenAI Secure MCP Tunnel has not yet been connected end-to-end to the target Oracle VPS. Treat this as a privileged pre-release build, not a production release. Install only after reviewing the root-access warning and taking a recoverable VPS backup. PR #11 remains a Draft.
