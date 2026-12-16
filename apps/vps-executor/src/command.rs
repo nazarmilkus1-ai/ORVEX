@@ -71,7 +71,7 @@ fn signal_process_group(process_group: Pid, signal: Signal) {
     }
 }
 
-fn join_error(error: tokio::task::JoinError) -> io::Error {
+fn join_error(error: &tokio::task::JoinError) -> io::Error {
     io::Error::other(format!("command output reader failed: {error}"))
 }
 
@@ -79,8 +79,8 @@ async fn join_output_readers(
     stdout_task: &mut JoinHandle<io::Result<CapturedOutput>>,
     stderr_task: &mut JoinHandle<io::Result<CapturedOutput>>,
 ) -> io::Result<(CapturedOutput, CapturedOutput)> {
-    let stdout = (&mut *stdout_task).await.map_err(join_error)??;
-    let stderr = (&mut *stderr_task).await.map_err(join_error)??;
+    let stdout = (&mut *stdout_task).await.map_err(|error| join_error(&error))??;
+    let stderr = (&mut *stderr_task).await.map_err(|error| join_error(&error))??;
     Ok((stdout, stderr))
 }
 
@@ -128,36 +128,35 @@ pub async fn execute(args: ExecCommandArgs) -> io::Result<CommandResult> {
     let mut stdout_task = tokio::spawn(read_limited(stdout, output_limit));
     let mut stderr_task = tokio::spawn(read_limited(stderr, output_limit));
 
-    let (exit_status, timed_out) = match timeout(timeout_duration, child.wait()).await {
-        Ok(status) => (status?, false),
-        Err(_) => {
-            signal_process_group(process_group, Signal::SIGTERM);
-            match timeout(TERMINATION_GRACE, child.wait()).await {
-                Ok(status) => (status?, true),
-                Err(_) => {
-                    signal_process_group(process_group, Signal::SIGKILL);
-                    (child.wait().await?, true)
-                }
-            }
+    let (exit_status, timed_out) = if let Ok(status) =
+        timeout(timeout_duration, child.wait()).await
+    {
+        (status?, false)
+    } else {
+        signal_process_group(process_group, Signal::SIGTERM);
+        if let Ok(status) = timeout(TERMINATION_GRACE, child.wait()).await {
+            (status?, true)
+        } else {
+            signal_process_group(process_group, Signal::SIGKILL);
+            (child.wait().await?, true)
         }
     };
 
-    let captured = match timeout(
+    let captured = if let Ok(result) = timeout(
         OUTPUT_DRAIN_TIMEOUT,
         join_output_readers(&mut stdout_task, &mut stderr_task),
     )
     .await
     {
-        Ok(result) => result?,
-        Err(_) => {
-            // A shell that backgrounds a process can exit while that process
-            // still holds the inherited pipes. Stop the remaining group so
-            // this synchronous request does not leak an untracked process.
-            signal_process_group(process_group, Signal::SIGTERM);
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            signal_process_group(process_group, Signal::SIGKILL);
-            join_output_readers(&mut stdout_task, &mut stderr_task).await?
-        }
+        result?
+    } else {
+        // A shell that backgrounds a process can exit while that process
+        // still holds the inherited pipes. Stop the remaining group so
+        // this synchronous request does not leak an untracked process.
+        signal_process_group(process_group, Signal::SIGTERM);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        signal_process_group(process_group, Signal::SIGKILL);
+        join_output_readers(&mut stdout_task, &mut stderr_task).await?
     };
 
     let duration_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -176,6 +175,8 @@ pub async fn execute(args: ExecCommandArgs) -> io::Result<CommandResult> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use crate::protocol::ExecCommandArgs;
 
     use super::execute;
@@ -184,7 +185,7 @@ mod tests {
         ExecCommandArgs {
             command: command.to_owned(),
             working_directory: None,
-            environment: Default::default(),
+            environment: BTreeMap::default(),
             timeout_ms: None,
             max_output_bytes: None,
         }
