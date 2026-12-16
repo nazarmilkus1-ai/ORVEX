@@ -192,9 +192,7 @@ mod tests {
 
     #[tokio::test]
     async fn executes_command_and_preserves_nonzero_exit_code() {
-        let result = execute(args("printf 'executor-ok'; exit 7"))
-            .await
-            .unwrap();
+        let result = execute(args("printf 'executor-ok'; exit 7")).await.unwrap();
 
         assert_eq!(result.stdout, "executor-ok");
         assert_eq!(result.exit_code, Some(7));
