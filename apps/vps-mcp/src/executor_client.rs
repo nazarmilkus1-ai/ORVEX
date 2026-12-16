@@ -100,14 +100,18 @@ async fn execute_inner(args: ExecCommandArgs) -> Result<CommandResult, String> {
     if payload.is_empty() || payload.len() > MAX_FRAME_BYTES {
         return Err("Executor request exceeds the 1 MiB IPC frame limit.".to_owned());
     }
-    let frame_len = u32::try_from(payload.len())
-        .map_err(|_| "Executor request is too large.".to_owned())?;
+    let frame_len =
+        u32::try_from(payload.len()).map_err(|_| "Executor request is too large.".to_owned())?;
 
-    let socket_path = std::env::var("ORVEX_EXECUTOR_SOCKET")
-        .unwrap_or_else(|_| DEFAULT_SOCKET_PATH.to_owned());
+    let socket_path =
+        std::env::var("ORVEX_EXECUTOR_SOCKET").unwrap_or_else(|_| DEFAULT_SOCKET_PATH.to_owned());
     let mut stream = UnixStream::connect(&socket_path)
         .await
-        .map_err(|error| format!("Could not connect to the local Privileged Executor socket ({socket_path}): {error}"))?;
+        .map_err(|error| {
+            format!(
+                "Could not connect to the local Privileged Executor socket ({socket_path}): {error}"
+            )
+        })?;
 
     stream
         .write_all(&frame_len.to_be_bytes())
@@ -168,8 +172,10 @@ mod tests {
         let first = next_request_id();
         let second = next_request_id();
         assert_ne!(first, second);
-        assert!(first
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'));
+        assert!(
+            first
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        );
     }
 }
