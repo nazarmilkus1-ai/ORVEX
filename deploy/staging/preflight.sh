@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="${SCRIPT_DIR}/.env"
-COMPOSE_FILE="${SCRIPT_DIR}/compose.yml"
+COMPOSE_FILE="${SCRIPT_DIR}/${ORVEX_COMPOSE_FILE:-compose.yml}"
 
 fail() {
   printf 'Preflight failed: %s\n' "$1" >&2
@@ -18,6 +18,7 @@ case "${1:-}" in
 esac
 
 [[ -f "$ENV_FILE" ]] || fail "deploy/staging/.env is missing. Copy .env.example and configure it."
+[[ -f "$COMPOSE_FILE" ]] || fail "Compose file not found. Set ORVEX_COMPOSE_FILE to compose.yml or compose.upstream.yml."
 command -v docker >/dev/null 2>&1 || fail "Docker is not installed or not on PATH."
 docker compose version >/dev/null 2>&1 || fail "Docker Compose plugin is unavailable."
 
