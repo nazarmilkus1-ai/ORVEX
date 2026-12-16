@@ -144,14 +144,14 @@ fi
 # Preserve existing static MCP headers and add the private Gateway credential reference.
 sudo -n awk -v header='X-Orvex-Internal-Key: file:/etc/orvex-shared/internal-key' '
   function trim(value) {
-    sub(/^[ \\t]+/, "", value)
-    sub(/[ \\t]+$/, "", value)
+    sub(/^[ \t]+/, "", value)
+    sub(/[ \t]+$/, "", value)
     return value
   }
   BEGIN { updated = 0 }
   /^MCP_EXTRA_HEADERS=/ {
     value = trim(substr($0, index($0, "=") + 1))
-    if (substr(value, 1, 1) == "\\"" && substr(value, length(value), 1) == "\\"") {
+    if (substr(value, 1, 1) == "\"" && substr(value, length(value), 1) == "\"") {
       value = substr(value, 2, length(value) - 2)
     }
     count = split(value, entries, ",")
@@ -172,13 +172,13 @@ sudo -n awk -v header='X-Orvex-Internal-Key: file:/etc/orvex-shared/internal-key
     if (!found) {
       merged = merged (merged == "" ? "" : ", ") header
     }
-    print "MCP_EXTRA_HEADERS=\\\"" merged "\\\""
+    printf "MCP_EXTRA_HEADERS=\"%s\"\n", merged
     updated = 1
     next
   }
   { print }
   END {
-    if (!updated) print "MCP_EXTRA_HEADERS=\\\"" header "\\\""
+    if (!updated) printf "MCP_EXTRA_HEADERS=\"%s\"\n", header
   }
 ' "$TUNNEL_ENV" | sudo -n tee "$TUNNEL_ENV.new" >/dev/null
 sudo -n chown root:orvex-tunnel "$TUNNEL_ENV.new"
