@@ -59,7 +59,7 @@ Use the official `openai/tunnel-client` release for Linux ARM64. At the time thi
 ```bash
 cd /tmp
 VERSION=v0.0.23
-ASSET="tunnel-client-runtime-${VERSION}-linux-arm64.zip"
+ASSET="tunnel-client-${VERSION}-linux-arm64.zip"
 BASE="https://github.com/openai/tunnel-client/releases/download/${VERSION}"
 
 curl -fL -o "$ASSET" "$BASE/$ASSET"
