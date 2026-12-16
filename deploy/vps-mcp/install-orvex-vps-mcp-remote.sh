@@ -37,7 +37,8 @@ sudo -n install -d -o orvex-mcp -g orvex-mcp -m 0750 /var/lib/orvex-mcp
 sudo -n install -o root -g root -m 0755 orvex-vps-mcp /usr/local/bin/orvex-vps-mcp
 sudo -n install -o root -g root -m 0644 orvex-vps-mcp.service /etc/systemd/system/orvex-vps-mcp.service
 sudo -n systemctl daemon-reload
-sudo -n systemctl enable --now orvex-vps-mcp
+sudo -n systemctl enable orvex-vps-mcp
+sudo -n systemctl restart orvex-vps-mcp
 sudo -n systemctl is-active --quiet orvex-vps-mcp
 
 if ! curl --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 \
