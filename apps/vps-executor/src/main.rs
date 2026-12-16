@@ -312,3 +312,107 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     tracing::info!("ORVEX VPS Privileged Executor stopped");
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        os::unix::fs::MetadataExt,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    use crate::protocol::{
+        Operation, PROTOCOL_VERSION, Request, Response, ResponseResult, read_frame, write_frame,
+    };
+    use tokio::net::{UnixListener, UnixStream};
+
+    use super::handle_connection;
+
+    fn test_socket_path() -> std::path::PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock should be after the Unix epoch")
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "orvex-executor-test-{}-{nonce}.sock",
+            std::process::id()
+        ))
+    }
+
+    fn current_uid() -> u32 {
+        std::fs::metadata("/proc/self")
+            .expect("process metadata should be available")
+            .uid()
+    }
+
+    #[tokio::test]
+    async fn accepts_ipc_from_the_configured_gateway_uid() {
+        let socket_path = test_socket_path();
+        let listener = UnixListener::bind(&socket_path).expect("test socket should bind");
+        let mut client = UnixStream::connect(&socket_path)
+            .await
+            .expect("test client should connect");
+        let (server, _) = listener.accept().await.expect("connection should be accepted");
+        let expected_uid = current_uid();
+        let server_task = tokio::spawn(handle_connection(server, expected_uid));
+
+        let request = Request {
+            protocol_version: PROTOCOL_VERSION,
+            id: "peer-check".to_owned(),
+            operation: Operation::Ping,
+        };
+        let payload = serde_json::to_vec(&request).expect("request should serialize");
+        write_frame(&mut client, &payload)
+            .await
+            .expect("request should be sent");
+
+        let frame = read_frame(&mut client)
+            .await
+            .expect("response frame should be readable")
+            .expect("authorized peer should receive a response");
+        let response: Response =
+            serde_json::from_slice(&frame).expect("response should deserialize");
+        assert_eq!(response.request_id, "peer-check");
+        assert!(matches!(response.result, ResponseResult::Pong { .. }));
+
+        server_task
+            .await
+            .expect("executor task should join")
+            .expect("authorized request should complete");
+        drop(listener);
+        std::fs::remove_file(socket_path).expect("test socket should be removed");
+    }
+
+    #[tokio::test]
+    async fn rejects_ipc_from_an_unexpected_uid() {
+        let socket_path = test_socket_path();
+        let listener = UnixListener::bind(&socket_path).expect("test socket should bind");
+        let mut client = UnixStream::connect(&socket_path)
+            .await
+            .expect("test client should connect");
+        let (server, _) = listener.accept().await.expect("connection should be accepted");
+        let unexpected_uid = current_uid() ^ 1;
+        let server_task = tokio::spawn(handle_connection(server, unexpected_uid));
+
+        let request = Request {
+            protocol_version: PROTOCOL_VERSION,
+            id: "rejected-peer".to_owned(),
+            operation: Operation::Ping,
+        };
+        let payload = serde_json::to_vec(&request).expect("request should serialize");
+        write_frame(&mut client, &payload)
+            .await
+            .expect("request should be sent");
+
+        let frame = read_frame(&mut client)
+            .await
+            .expect("closed connection should return clean EOF");
+        assert!(frame.is_none(), "unexpected UID must not receive a response");
+
+        server_task
+            .await
+            .expect("executor task should join")
+            .expect("unauthorized peer should be rejected without a server error");
+        drop(listener);
+        std::fs::remove_file(socket_path).expect("test socket should be removed");
+    }
+}
