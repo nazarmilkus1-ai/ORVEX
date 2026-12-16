@@ -51,11 +51,12 @@ Use two local services with a narrow Unix-domain-socket boundary.
 
 - Runs as the dedicated unprivileged system user `orvex-mcp`.
 - Hosts the MCP Streamable HTTP endpoint on `127.0.0.1:8787`.
-- Exposes the administrative tools to the MCP client.
-- Validates the authenticated MCP/Tunnel request path and validates tool arguments.
+- Exposes diagnostics and administrative tools to the MCP client.
+- Requires `X-Orvex-Internal-Key` on every `/mcp` request. The key is loaded at startup from `/etc/orvex-shared/internal-key`; comparison uses a constant-time byte loop. The health endpoint remains available without the key.
 - Does not run as root and does not directly spawn privileged host commands.
 - Forwards versioned operation requests to the local Privileged Executor over a Unix domain socket.
 - Returns the real operation result, including exit status and bounded stdout/stderr, to the MCP client.
+- Runs with the primary group `orvex-mcp` for Executor socket access and supplementary group `orvex-mcp-tunnel` for the shared internal key.
 
 ### 2. Privileged Executor
 
@@ -72,11 +73,13 @@ The Gateway-to-Executor socket is the privilege boundary. Compromise of the Gate
 
 ### 3. Secure MCP Tunnel
 
-- The existing Tunnel client continues to run as `orvex-mcp` and forwards to the Gateway's loopback endpoint.
-- The Executor socket is never exposed through the Tunnel.
-- The MCP endpoint remains loopback-only.
-- The Gateway must validate the authenticated request path. Do not assume that loopback binding alone authenticates local callers. Confirm which authorization headers or client identity data the installed Tunnel forwards before selecting the final Gateway authentication mechanism.
-- Runtime credentials stay in a root-owned or appropriately permissioned environment file. Never commit them or paste them into chat.
+- Runs as the separate unprivileged system user `orvex-tunnel`, not as `orvex-mcp`.
+- Uses `MCP_EXTRA_HEADERS` to inject `X-Orvex-Internal-Key: file:/etc/orvex-shared/internal-key` into requests sent to the configured MCP HTTP origin. The Tunnel Client documents `file:`-backed static MCP header values and scopes them to the MCP server origin.
+- The shared key file is root-owned, group `orvex-mcp-tunnel`, mode `0640`. The shared directory is root-owned, group `orvex-mcp-tunnel`, mode `0750`. Gateway and Tunnel have this group as a supplementary group.
+- Tunnel is not a member of `orvex-mcp`; it cannot connect to the Executor socket. The root Executor socket group remains `orvex-mcp`.
+- The MCP endpoint remains loopback-only; no inbound firewall port is opened.
+- The installer preserves an existing Tunnel environment file, migrates it to `/etc/orvex-tunnel/tunnel.env`, and adds the file-backed internal header without printing the runtime API key or shared token.
+- Runtime credentials stay in permission-restricted files. Never commit them or paste them into chat.
 
 ### 4. IPC protocol
 
@@ -141,7 +144,7 @@ The system is intentionally administrative, not read-only. Do not require a conf
 - Routine inspection and ordinary reversible changes run when the user has requested them.
 - High-impact or difficult-to-reverse actions require a separate explicit human approval before execution. Examples include destructive disk/filesystem operations, bulk deletion, irreversible data removal, disabling the only remote access path, firewall changes that risk lockout, restore-overwrite operations, reboot, and shutdown.
 - Show the exact target and effect in the approval request. Approval must be scoped to that operation, not a generic unlimited grant.
-- Use MCP client/tool confirmation support where available. Do not implement a model-controlled boolean such as `force=true` as the sole approval mechanism.
+- The `exec_command` tool advertises `readOnlyHint=false` and `destructiveHint=true` via MCP ToolAnnotations. These are client-facing hints, not server-side enforcement. The MCP client controls any confirmation UI. Do not implement a model-controlled boolean such as `force=true` as the sole approval mechanism.
 - Before configuration changes, create a backup or rollback plan when feasible. Verify service health or the resulting setting after applying the change.
 - Never silently retry an operation that could duplicate an irreversible effect.
 
@@ -183,6 +186,8 @@ The system is intentionally administrative, not read-only. Do not require a conf
 The Admin Control Plane is not complete until all of the following are true:
 
 - The remote MCP client discovers the administrative tools through the actual configured Tunnel.
+- A request to `/mcp` without `X-Orvex-Internal-Key` receives HTTP 401.
+- A request through Tunnel with the file-backed internal key is accepted by the Gateway, and the Tunnel service account cannot write/connect to the Executor socket.
 - A harmless command is executed on the real Oracle VPS and its true stdout, stderr, and exit code are returned.
 - A second operation independently verifies the command's postcondition.
 - The system can create, read, modify, and remove a test file on the VPS.
@@ -199,8 +204,9 @@ The Admin Control Plane is not complete until all of the following are true:
 - PR #10 head is `83e2d6aa734889c8e9dc0e9c83604b0160524c6bcd8a2c2884c02bf5e51a3ad2`.
 - PR #10 description and source implement only four read-only tools: `host_overview`, `disk_usage`, `network_summary`, and `top_processes`.
 - `apps/vps-mcp/src/main.rs` rejects non-loopback binds and registers only those diagnostic tools.
-- `deploy/vps-mcp/orvex-vps-mcp.service` runs as `orvex-mcp` and applies a restrictive read-only systemd sandbox.
-- The current installer installs only that unprivileged diagnostics service. The Tunnel unit is separate.
+- `deploy/vps-mcp/orvex-vps-mcp.service` runs as `orvex-mcp`, requires the Executor, loads the shared key, and stays loopback-only.
+- `deploy/vps-mcp/tunnel-client.service` runs as `orvex-tunnel`, with only supplementary access to the internal-key group.
+- The installer creates the shared key, migrates Tunnel configuration, verifies the account/socket permissions, and installs all three units together.
 - The verified head's earlier CI and disposable staging results are recorded in the ORVEX Notion journal. Those results do not verify the new Executor, live installation, or the actual Tunnel connection.
 - No direct SSH/shell tool to the user's Oracle VPS is available in this working session. Do not claim VPS access or perform live host changes through GitHub.
 - The user confirmed that a custom MCP setup is available in their ChatGPT interface. Do not treat plan restrictions as a blocker; verify the actual connection path in the user's environment.
