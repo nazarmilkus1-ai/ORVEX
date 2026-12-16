@@ -16,9 +16,9 @@ trap cleanup EXIT
 
 cd /tmp
 
-for command in sha256sum tar getconf sort head sudo systemctl curl; do
+for command in sha256sum tar getconf sort head sudo systemctl curl id uname useradd install mktemp rm; do
   if ! command -v "$command" >/dev/null 2>&1; then
-    printf 'Required command is missing: %s\\n' "$command" >&2
+    printf 'Required command is missing: %s\n' "$command" >&2
     exit 1
   fi
 done
