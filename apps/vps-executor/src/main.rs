@@ -204,10 +204,9 @@ async fn handle_connection(
                     "empty_command",
                     "The command must contain non-empty text and no NUL byte.",
                 ),
-                protocol::ValidationError::CommandTooLong => (
-                    "command_too_long",
-                    "The command exceeds the 64 KiB limit.",
-                ),
+                protocol::ValidationError::CommandTooLong => {
+                    ("command_too_long", "The command exceeds the 64 KiB limit.")
+                }
                 protocol::ValidationError::InvalidWorkingDirectory => (
                     "invalid_working_directory",
                     "The working directory must be non-empty and contain no NUL byte.",
