@@ -736,6 +736,11 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                 getLogger().warning("ORVEX command dispatch failed: " + exception.getClass().getSimpleName());
             }
 
+            if ("plugins".equalsIgnoreCase(command)) {
+                getLogger().info("ORVEX command output diagnostics: sendMessageCalls="
+                        + output.sendMessageCalls() + ", capturedChars=" + output.value().length()
+                        + ", truncated=" + output.truncated());
+            }
             CommandRecord completed = new CommandRecord("completed", accepted, message,
                     output.value(), output.truncated(), System.currentTimeMillis());
             synchronized (commandJournal) {
@@ -773,6 +778,9 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                 ConsoleCommandSender.class.getClassLoader(),
                 new Class<?>[] {ConsoleCommandSender.class},
                 (proxy, method, arguments) -> {
+                    if ("sendMessage".equals(method.getName())) {
+                        output.recordSendMessageCall();
+                    }
                     if ("sendMessage".equals(method.getName()) && arguments != null) {
                         for (Object argument : arguments) {
                             if (argument instanceof String message) {
@@ -809,6 +817,15 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
         private int bytes;
         private int lines = 1;
         private boolean truncated;
+        private int sendMessageCalls;
+
+        synchronized void recordSendMessageCall() {
+            sendMessageCalls++;
+        }
+
+        synchronized int sendMessageCalls() {
+            return sendMessageCalls;
+        }
 
         synchronized void append(String message) {
             if (message == null || message.isEmpty()) return;
