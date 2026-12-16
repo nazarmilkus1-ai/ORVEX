@@ -60,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           rustc -vV
-          cargo zigbuild --version
+          cargo zigbuild --help >/dev/null
           zig version
           readelf --version
 
