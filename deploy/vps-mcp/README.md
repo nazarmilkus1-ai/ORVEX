@@ -4,10 +4,11 @@ A standalone, read-only diagnostics MCP server for the Oracle Linux VPS host. It
 
 ## Security boundary
 
-The initial release exposes only three read-only tools:
+The initial release exposes four read-only tools:
 
-- `host_overview`: operating system, kernel, uptime, CPU model/count, memory and swap totals.
+- `host_overview`: operating system, kernel, uptime, CPU model/count, 1/5/15-minute load averages, memory and swap totals.
 - `disk_usage`: mounted filesystem capacity and free space.
+- `network_summary`: per-interface cumulative byte, packet and error counters. It does not return IP or MAC addresses.
 - `top_processes`: process names, PIDs, CPU percentage and memory use.
 
 It does not provide a shell, run user-supplied commands, read process arguments, inspect environment variables, read arbitrary files, or change host state. It runs as the unprivileged `orvex-mcp` account and binds only to `127.0.0.1:8787`.
@@ -18,17 +19,21 @@ The official OpenAI Secure MCP Tunnel client forwards requests over an outbound 
 
 The VPS is Oracle Linux 9 ARM64 with GLIBC 2.34. The release workflow cross-compiles for ARM64 on Ubuntu 24.04 with `cargo-zigbuild`, targets GLIBC 2.34, and verifies the binary's architecture and maximum GLIBC requirement before packaging. Do not replace or upgrade the VPS system GLIBC.
 
+## Quick install from Windows
+
+Extract the downloaded GitHub Actions artifact, then extract `orvex-vps-mcp-installer.zip`. Open PowerShell in that folder and run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-orvex-vps-mcp.ps1 -RemoteHost opc@YOUR_VPS_HOST -SshKeyPath "$env:USERPROFILE\.ssh\YOUR_SSH_KEY"
+```
+
+The installer verifies SHA256 on Windows and the VPS, checks ARM64 and GLIBC 2.34 compatibility, installs only the read-only MCP service, and checks `/health/live`. It does not install the OpenAI tunnel client or store credentials. The SSH account must already have non-interactive sudo for the required installation commands.
+
 ## Install the MCP service
 
-Download the verified `orvex-vps-mcp-ol9-aarch64` artifact from the successful **VPS MCP CI** run attached to PR #10. Verify the accompanying archive SHA256 before extracting it. The archive contains:
+Download the verified `orvex-vps-mcp-ol9-aarch64` artifact from the successful **VPS MCP CI** run attached to PR #10. Verify the accompanying archive SHA256 before extracting it. The GitHub Actions artifact contains the verified tar archive, its `.sha256` file, and `orvex-vps-mcp-installer.zip`. The installer ZIP contains the tar archive, checksum, this README, and parameterized PowerShell/remote-shell installers.
 
-- `orvex-vps-mcp`
-- `orvex-vps-mcp.service`
-- `tunnel-client.service`
-- this README
-- `SHA256SUMS`
-
-Copy the archive to the VPS, then run:
+For manual installation, copy the archive to the VPS, then run:
 
 ```bash
 mkdir -p /tmp/orvex-vps-mcp
