@@ -225,7 +225,7 @@ mod tests {
 
     #[tokio::test]
     async fn applies_an_explicit_working_directory_and_environment() {
-        let mut request = args("printf '%s:%s' "$PWD" "$ORVEX_EXECUTOR_TEST"");
+        let mut request = args("printf '%s:%s' \"$PWD\" \"$ORVEX_EXECUTOR_TEST\"");
         request.working_directory = Some("/tmp".to_owned());
         request
             .environment
