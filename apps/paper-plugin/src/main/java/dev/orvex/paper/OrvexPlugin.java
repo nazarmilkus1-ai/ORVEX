@@ -16,6 +16,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.ComponentLike;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -780,6 +781,8 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                                 for (String message : messages) output.append(message);
                             } else if (argument instanceof Component component) {
                                 output.append(PlainTextComponentSerializer.plainText().serialize(component));
+                            } else if (argument instanceof ComponentLike componentLike) {
+                                output.append(PlainTextComponentSerializer.plainText().serialize(componentLike.asComponent()));
                             } else if (argument instanceof Component[] components) {
                                 for (Component component : components) {
                                     output.append(PlainTextComponentSerializer.plainText().serialize(component));
