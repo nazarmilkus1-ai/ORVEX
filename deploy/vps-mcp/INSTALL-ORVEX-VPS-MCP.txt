@@ -11,7 +11,7 @@ ORVEX VPS MCP INSTALLER
 The installer:
 - verifies the archive SHA256 on Windows and again on the VPS;
 - confirms the VPS architecture is aarch64 and GLIBC is at least 2.34;
-- installs only the read-only ORVEX VPS MCP systemd service;
+- installs the ORVEX Gateway and separate root Privileged Executor systemd services;
 - binds the MCP service to 127.0.0.1:8787;
 - checks the systemd service and /health/live endpoint.
 
@@ -24,5 +24,5 @@ Requirements:
 
 Security:
 - Never share your private SSH key or runtime API key.
-- The MCP has no shell tool, root execution, arbitrary file reader, process command-line output, or write operations.
-- The OpenAI tunnel must be configured separately with a dedicated runtime key limited to Tunnels Read and Use.
+- The MCP exposes `exec_command`, which has root authority. The Tunnel Client runs under a separate `orvex-tunnel` account and cannot connect to the root Executor socket.
+- The OpenAI tunnel client and its dedicated runtime key are preserved/migrated separately under `/etc/orvex-tunnel/tunnel.env`.
