@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BINARY="\${1:-target/debug/orvex-vps-mcp}"
+BINARY="${1:-target/debug/orvex-vps-mcp}"
 if [[ ! -x "$BINARY" ]]; then
   printf 'MCP binary is missing or not executable: %s\n' "$BINARY" >&2
   exit 1
@@ -15,7 +15,7 @@ with socket.socket() as sock:
 PY
 )"
 
-LOG_FILE="\${RUNNER_TEMP:-/tmp}/orvex-vps-mcp-smoke-$$.log"
+LOG_FILE="${RUNNER_TEMP:-/tmp}/orvex-vps-mcp-smoke-$$.log"
 SERVER_PID=""
 
 cleanup() {
@@ -27,12 +27,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-ORVEX_MCP_BIND="127.0.0.1:\${PORT}" "$BINARY" >"$LOG_FILE" 2>&1 &
+ORVEX_MCP_BIND="127.0.0.1:${PORT}" "$BINARY" >"$LOG_FILE" 2>&1 &
 SERVER_PID=$!
 
 ready=0
 for _ in $(seq 1 30); do
-  if curl --fail --silent "http://127.0.0.1:\${PORT}/health/live" >/dev/null; then
+  if curl --fail --silent "http://127.0.0.1:${PORT}/health/live" >/dev/null; then
     ready=1
     break
   fi
@@ -50,13 +50,13 @@ if [[ "$ready" != "1" ]]; then
   exit 1
 fi
 
-HEALTH_BODY="$(curl --fail --silent "http://127.0.0.1:\${PORT}/health/live")"
+HEALTH_BODY="$(curl --fail --silent "http://127.0.0.1:${PORT}/health/live")"
 if [[ "$HEALTH_BODY" != "ok" ]]; then
   printf 'Unexpected health response: %s\n' "$HEALTH_BODY" >&2
   exit 1
 fi
 
-if ORVEX_MCP_BIND="0.0.0.0:\${PORT}" "$BINARY" >"$LOG_FILE" 2>&1; then
+if ORVEX_MCP_BIND="0.0.0.0:${PORT}" "$BINARY" >"$LOG_FILE" 2>&1; then
   printf 'MCP server unexpectedly accepted a non-loopback bind.\n' >&2
   exit 1
 fi
