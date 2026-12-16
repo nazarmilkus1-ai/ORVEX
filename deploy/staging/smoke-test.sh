@@ -323,9 +323,23 @@ status="$(request_status "$TMP_DIR/response.json" \
   "$BASE_URL/api/v1/servers/$server_id/commands/$output_command_id" \
   --header "Authorization: Bearer $access_token")"
 expect_status "$status" 200 "captured command output"
-jq -e '.status == "succeeded" and
+if ! jq -e '.status == "succeeded" and
   (.result_output | type == "string" and contains("ORVEX")) and
-  (.output_truncated == false)' "$TMP_DIR/response.json" >/dev/null
+  (.output_truncated == false)' "$TMP_DIR/response.json" >/dev/null; then
+  echo "Command output capture diagnostics (API response):" >&2
+  jq '{status, result_message, result_output_length: ((.result_output // "") | length), result_output_contains_orvex: ((.result_output // "") | contains("ORVEX")), output_truncated}' "$TMP_DIR/response.json" >&2
+  echo "Command output capture diagnostics (PostgreSQL row):" >&2
+  "${COMPOSE[@]}" exec -T postgres psql -U orvex -d orvex -At \
+    -c "SELECT json_build_object(
+          'status', status,
+          'result_output_length', COALESCE(length(result_output), 0),
+          'result_output_contains_orvex', COALESCE(result_output ILIKE '%ORVEX%', FALSE),
+          'output_truncated', output_truncated
+        )::text
+        FROM server_commands WHERE id = '$output_command_id';" >&2
+  tail -n 120 "$TMP_DIR/paper.log" >&2 || true
+  exit 1
+fi
 
 # Exercise typed Paper moderation against a disposable UUID. The server is online,
 # but the target UUID is intentionally offline so the permanent ban and unban
