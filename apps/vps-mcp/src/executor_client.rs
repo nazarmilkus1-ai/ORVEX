@@ -105,13 +105,11 @@ async fn execute_inner(args: ExecCommandArgs) -> Result<CommandResult, String> {
 
     let socket_path =
         std::env::var("ORVEX_EXECUTOR_SOCKET").unwrap_or_else(|_| DEFAULT_SOCKET_PATH.to_owned());
-    let mut stream = UnixStream::connect(&socket_path)
-        .await
-        .map_err(|error| {
-            format!(
-                "Could not connect to the local Privileged Executor socket ({socket_path}): {error}"
-            )
-        })?;
+    let mut stream = UnixStream::connect(&socket_path).await.map_err(|error| {
+        format!(
+            "Could not connect to the local Privileged Executor socket ({socket_path}): {error}"
+        )
+    })?;
 
     stream
         .write_all(&frame_len.to_be_bytes())
