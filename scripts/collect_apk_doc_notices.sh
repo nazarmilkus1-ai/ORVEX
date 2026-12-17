@@ -1,12 +1,12 @@
 #!/bin/sh
 set -eu
 
-bundle_file="${1:?bundle output path is required}"
-manifest_file="${2:?manifest output path is required}"
-bundle_image_path="${3:-usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt}"
-inventory_file="${4:-$(dirname "$manifest_file")/apk-doc-file-inventory.tsv}"
-database="${APK_INSTALLED_DB:-/lib/apk/db/installed}"
-root="${APK_DOC_ROOT:-/}"
+bundle_file="\${1:?bundle output path is required}"
+manifest_file="\${2:?manifest output path is required}"
+bundle_image_path="\${3:-usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt}"
+inventory_file="\${4:-$(dirname "$manifest_file")/apk-doc-file-inventory.tsv}"
+database="\${APK_INSTALLED_DB:-/lib/apk/db/installed}"
+root="\${APK_DOC_ROOT:-/}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
@@ -72,13 +72,69 @@ printf '%s\n' "# Alpine Linux runtime package notices" \
 printf 'source_package\tdoc_package\tdoc_version\tsource_path\tbundled_path\tsha256\n' > "$manifest_file"
 printf 'source_package\tdoc_package\tdoc_version\tdoc_path\tfile_class\tsize_bytes\tsha256\n' > "$inventory_file"
 
-root_prefix="${root%/}"
+root_prefix="\${root%/}"
 [ -n "$root_prefix" ] || root_prefix="/"
+resolved_root="$(readlink -f "$root_prefix")"
+if [ ! -d "$resolved_root" ]; then
+    echo "APK documentation root is not a directory: $root" >&2
+    exit 1
+fi
+
+# Accept only regular, non-symlink files whose resolved path remains inside
+# the matching package directory under usr/share/doc or usr/share/licenses.
+safe_file_path() {
+    candidate=$1
+    package_path=$2
+    [ -f "$candidate" ] || return 1
+    [ ! -L "$candidate" ] || return 1
+
+    case "$package_path" in
+        usr/share/doc/*)
+            relative_path=\${package_path#usr/share/doc/}
+            base_dir="$resolved_root/usr/share/doc"
+            ;;
+        usr/share/licenses/*)
+            relative_path=\${package_path#usr/share/licenses/}
+            base_dir="$resolved_root/usr/share/licenses"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+
+    package_component=\${relative_path%%/*}
+    [ -n "$package_component" ] || return 1
+    [ "$package_component" != "." ] || return 1
+    [ "$package_component" != ".." ] || return 1
+
+    [ -d "$base_dir" ] || return 1
+    resolved_base="$(readlink -f "$base_dir")" || return 1
+    case "$resolved_base" in
+        "$resolved_root"/*) ;;
+        *) return 1 ;;
+    esac
+
+    package_dir="$base_dir/$package_component"
+    [ -d "$package_dir" ] || return 1
+    [ ! -L "$package_dir" ] || return 1
+    resolved_package_dir="$(readlink -f "$package_dir")" || return 1
+    case "$resolved_package_dir" in
+        "$resolved_base"/*) ;;
+        *) return 1 ;;
+    esac
+
+    resolved_file="$(readlink -f "$candidate")" || return 1
+    case "$resolved_file" in
+        "$resolved_package_dir"/*) printf '%s\n' "$resolved_file" ;;
+        *) return 1 ;;
+    esac
+}
+
 tab="$(printf '\t')"
 while IFS="$tab" read -r source_package doc_package doc_version doc_path; do
     if [ "$root_prefix" = "/" ]; then file="/$doc_path"; else file="$root_prefix/$doc_path"; fi
-    [ -f "$file" ] || continue
-    base="${doc_path##*/}"
+    file="$(safe_file_path "$file" "$doc_path")" || continue
+    base="\${doc_path##*/}"
     lower_base="$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')"
     digest=""
     size="$(wc -c < "$file" | tr -d '[:space:]')"
@@ -107,7 +163,7 @@ done < "$work/doc-files.tsv"
 count=0
 while IFS="$tab" read -r source_package doc_package doc_version source_path; do
     if [ "$root_prefix" = "/" ]; then file="/$source_path"; else file="$root_prefix/$source_path"; fi
-    [ -f "$file" ] || continue
+    file="$(safe_file_path "$file" "$source_path")" || continue
     digest="$(sha256sum "$file" | awk '{print $1}')"
     printf '\n\n============================================================\n' >> "$bundle_file"
     printf 'Source package: %s\nDoc package: %s %s\nOriginal path: /%s\nSHA-256: %s\n\n' \
