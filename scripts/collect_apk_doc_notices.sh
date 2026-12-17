@@ -177,6 +177,14 @@ if [ "$count" -eq 0 ]; then
     cat "$work/notice-files.tsv" >&2
     echo "Selected documentation paths:" >&2
     cat "$work/doc-files.tsv" >&2
+    tab="$(printf '\\t')"
+    while IFS="$tab" read -r source_package doc_package doc_version source_path; do
+        candidate="/$source_path"
+        if [ -L "$candidate" ]; then link_state="symlink"; else link_state="regular"; fi
+        echo "Path check: $candidate type=$link_state is_file=$([ -f "$candidate" ] && echo yes || echo no) resolved=$(readlink -f "$candidate" 2>/dev/null || true)" >&2
+    done < "$work/notice-files.tsv"
+    echo "Doc root: $(readlink -f /usr/share/doc 2>/dev/null || true)" >&2
+    echo "License root: $(readlink -f /usr/share/licenses 2>/dev/null || true)" >&2
     exit 1
 fi
 
