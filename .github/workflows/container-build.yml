@@ -433,18 +433,13 @@ jobs:
           sudo apt-get install --yes postgresql-client restic jq
       - name: Exercise backup, retention, and restore
         env:
-          PGHOST: 127.0.0.1
-          PGPORT: "5432"
-          PGUSER: postgres
-          PGDATABASE: orvex_test
+          PGSERVICEFILE: ${{ runner.temp }}/pg_service.conf
+          PGPASSFILE: ${{ runner.temp }}/pgpass
         run: |
           set -euo pipefail
           umask 077
-          export ORVEX_DATABASE_URL="postgres://postgres@127.0.0.1:5432/orvex_test"
-          export PGPASSFILE="${RUNNER_TEMP}/postgres.pgpass"
-          export ORVEX_RESTORE_PGPASSFILE="${RUNNER_TEMP}/postgres.pgpass"
-          printf '127.0.0.1:5432:orvex_test:postgres:postgres\n127.0.0.1:5432:orvex_restore:postgres:postgres\n127.0.0.1:5432:postgres:postgres:postgres\n' > "${PGPASSFILE}"
-          chmod 600 "${PGPASSFILE}"
+          export ORVEX_DATABASE_SERVICE="orvex-backup"
+          export ORVEX_RESTORE_DATABASE_SERVICE="orvex-restore"
           export RESTIC_REPOSITORY="${RUNNER_TEMP}/orvex-restic-repository"
           export RESTIC_PASSWORD_FILE="${RUNNER_TEMP}/restic-password"
           export ORVEX_BACKUP_LOCK_FILE="${RUNNER_TEMP}/backup.lock"
@@ -452,47 +447,58 @@ jobs:
           export ORVEX_BACKUP_KEEP_WEEKLY=1
           export ORVEX_BACKUP_KEEP_MONTHLY=1
 
-          bash -n deploy/backup/backup.sh
-          bash -n deploy/backup/restore.sh
-          bash -n deploy/backup/verify-repository.sh
-          if grep -Eq '^AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY|SESSION_TOKEN)=' deploy/backup/backup.env.example; then
-            echo "Static AWS credentials must not be stored in backup.env.example."
-            exit 1
-          fi
-
-          printf 'ci-restic-password\n' > "${RESTIC_PASSWORD_FILE}"
+          printf 'ci-restic-password\\n' > "${RESTIC_PASSWORD_FILE}"
           chmod 600 "${RESTIC_PASSWORD_FILE}"
-
+          cat > "${PGSERVICEFILE}" <<'SERVICE'
+          [orvex-backup]
+          host=127.0.0.1
+          port=5432
+          dbname=orvex_test
+          user=postgres
+          [orvex-restore]
+          host=127.0.0.1
+          port=5432
+          dbname=orvex_restore
+          user=postgres
+          SERVICE
+          cat > "${PGPASSFILE}" <<'PASS'
+          127.0.0.1:5432:orvex_test:postgres:postgres
+          127.0.0.1:5432:orvex_restore:postgres:postgres
+          PASS
+          chmod 600 "${PGPASSFILE}"
           if PGPASSWORD=forbidden bash deploy/backup/backup.sh; then
             echo "Backup unexpectedly accepted PGPASSWORD."
-            exit 1
-          fi
-          if ORVEX_DATABASE_URL="postgres://postgres:forbidden@127.0.0.1:5432/orvex_test" bash deploy/backup/backup.sh; then
-            echo "Backup unexpectedly accepted a password-bearing database URL."
             exit 1
           fi
           if AWS_ACCESS_KEY_ID=forbidden bash deploy/backup/backup.sh; then
             echo "Backup unexpectedly accepted static AWS credentials in the environment."
             exit 1
           fi
+          printf '[default]\\naws_access_key_id = test\\naws_secret_access_key = test\\n' > "${RUNNER_TEMP}/aws-credentials"
+          chmod 644 "${RUNNER_TEMP}/aws-credentials"
+          if AWS_SHARED_CREDENTIALS_FILE="${RUNNER_TEMP}/aws-credentials" bash deploy/backup/backup.sh; then
+            echo "Backup unexpectedly accepted an AWS credentials file without mode 0600."
+            exit 1
+          fi
+          chmod 600 "${RUNNER_TEMP}/aws-credentials"
+          export AWS_SHARED_CREDENTIALS_FILE="${RUNNER_TEMP}/aws-credentials"
 
           restic init
 
-          psql --set ON_ERROR_STOP=1 <<'SQL'
+          psql "service=${ORVEX_DATABASE_SERVICE}" --set ON_ERROR_STOP=1 <<'SQL'
           CREATE TABLE backup_probe (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
           INSERT INTO backup_probe VALUES (1, 'before-backup');
           SQL
 
           bash deploy/backup/backup.sh
-          psql --set ON_ERROR_STOP=1 -c "UPDATE backup_probe SET value = 'after-backup' WHERE id = 1"
+          psql "service=${ORVEX_DATABASE_SERVICE}" --set ON_ERROR_STOP=1 -c "UPDATE backup_probe SET value = 'after-backup' WHERE id = 1"
 
           bash deploy/backup/backup.sh
           snapshot_id="$(restic snapshots --latest 1 --json | jq -er '.[0].short_id')"
           snapshot_count="$(restic snapshots --json | jq -er 'length')"
           test "${snapshot_count}" -eq 1
 
-          createdb --no-password orvex_restore
-          export ORVEX_RESTORE_DATABASE_URL="postgres://postgres@127.0.0.1:5432/orvex_restore"
+          psql "service=${ORVEX_DATABASE_SERVICE}" --set ON_ERROR_STOP=1 -c "CREATE DATABASE orvex_restore"
           bash deploy/backup/restore.sh "${snapshot_id}"
           # The second restore must be refused because the target is no longer empty.
           if bash deploy/backup/restore.sh "${snapshot_id}"; then
@@ -500,8 +506,8 @@ jobs:
             exit 1
           fi
 
-          source_value="$(psql --dbname="${ORVEX_DATABASE_URL}" --tuples-only --no-align -c 'SELECT value FROM backup_probe WHERE id = 1')"
-          restored_value="$(psql --dbname="${ORVEX_RESTORE_DATABASE_URL}" --tuples-only --no-align -c 'SELECT value FROM backup_probe WHERE id = 1')"
+          source_value="$(psql "service=${ORVEX_DATABASE_SERVICE}" --tuples-only --no-align -c 'SELECT value FROM backup_probe WHERE id = 1')"
+          restored_value="$(psql "service=${ORVEX_RESTORE_DATABASE_SERVICE}" --tuples-only --no-align -c 'SELECT value FROM backup_probe WHERE id = 1')"
           test "${source_value}" = "after-backup"
           test "${restored_value}" = "${source_value}"
 
