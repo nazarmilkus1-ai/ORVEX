@@ -210,7 +210,6 @@ struct OAuthStateRow {
     link_session_id: Option<Uuid>,
 }
 
-
 fn oauth_link_state_is_consistent(
     link_user_id: Option<Uuid>,
     link_session_id: Option<Uuid>,
@@ -2668,7 +2667,10 @@ async fn social_callback(
     }
 
     if !oauth_link_state_is_consistent(oauth_state.link_user_id, oauth_state.link_session_id) {
-        tracing::warn!(provider, "OAuth state has an incomplete social-link binding");
+        tracing::warn!(
+            provider,
+            "OAuth state has an incomplete social-link binding"
+        );
         return social_redirect(&state, "/dashboard?social_link_error=1", true);
     }
 
@@ -6972,7 +6974,6 @@ mod two_factor_crypto_tests {
     }
 }
 
-
 #[cfg(test)]
 mod oauth_link_state_tests {
     use super::oauth_link_state_is_consistent;
@@ -6984,7 +6985,10 @@ mod oauth_link_state_tests {
         let session_id = Uuid::new_v4();
 
         assert!(oauth_link_state_is_consistent(None, None));
-        assert!(oauth_link_state_is_consistent(Some(user_id), Some(session_id)));
+        assert!(oauth_link_state_is_consistent(
+            Some(user_id),
+            Some(session_id)
+        ));
         assert!(!oauth_link_state_is_consistent(Some(user_id), None));
         assert!(!oauth_link_state_is_consistent(None, Some(session_id)));
     }
