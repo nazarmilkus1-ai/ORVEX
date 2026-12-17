@@ -382,7 +382,7 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
     def setUp(self):
         self.njs_path = "usr/share/licenses/ORVEX/nginx-njs-0.8.10/LICENSE"
         self.quickjs_path = "usr/share/licenses/ORVEX/quickjs-2024.07.24/LICENSE"
-        self.njs_hash = "e6d076f2ea19d2621ebdef31c1d0940a0d0327b77f7fb41210f71639c54a21a5"
+        self.njs_hash = "26192c1e96c52677ae18b31c6c4b8a86c88ae9f1845da31684f769585f71822b"
         self.quickjs_hash = "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d"
         self.header = (
             "package\tversion\tecosystem\tsource_repository\tsource_ref\tsource_commit"
