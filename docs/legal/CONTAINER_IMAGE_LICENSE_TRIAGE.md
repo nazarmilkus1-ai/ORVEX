@@ -751,3 +751,42 @@ Reviewed the exact Alpine aports recipes pinned by the latest Dashboard artifact
 - No new notice was copied into the image. No `license_declared` or SPDX field was rewritten. No candidate was promoted to verified or cleared.
 - Next evidence needed: inspect the exact upstream legal files for the pinned source archives, determine which files/components are installed by each package, then deliberately bundle applicable notices and rerun the final-image audit. The five Nginx packages remain a separate unresolved source-revision and license-expression task.
 - The container-image commercial distribution gate remains open. This is a technical evidence record, not legal advice or release approval.
+
+
+## Exact NGINX package-origin review. 18 Dec 2026
+
+The five Dashboard packages previously lacking a usable Alpine `c:` source commit were traced to the upstream NGINX packaging repository rather than guessed to be Alpine-native source packages. The exact package family is:
+
+- `nginx 1.27.5-r1`
+- `nginx-module-geoip 1.27.5-r1`
+- `nginx-module-image-filter 1.27.5-r1`
+- `nginx-module-xslt 1.27.5-r1`
+- `nginx-module-njs 1.27.5.0.8.10-r1`
+
+### Packaging provenance
+
+- Upstream `nginx/pkg-oss` tag `1.27.5-1` resolves to commit `45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa`.
+- Its `contrib/src/nginx/version` pins NGINX `1.27.5`; `contrib/src/njs/version` pins njs `0.8.10`; `contrib/src/quickjs/version` pins QuickJS version `2024.07.24` at git hash `6e2e68fd0896957f92eb6c242a2e048c1ef3cae0`.
+- The exact tag's Alpine packaging Makefile copies `docs/nginx.copyright` into the base package's `COPYRIGHT`, and copies `docs/nginx-module-<name>.copyright` into each dynamic module package's `COPYRIGHT`.
+- The exact tag's geoip, image-filter and xslt module makefiles configure built-in NGINX modules. They do not introduce separate module source archives.
+- The exact tag's njs makefile builds from the pinned njs and QuickJS source archives. It also installs the njs CLI binary. The package-level `COPYRIGHT` is copied from `docs/nginx-module-njs.copyright`.
+
+### Notice and source evidence
+
+| Package | Exact upstream source/packaging evidence | Current conclusion |
+|---|---|---|
+| `nginx` | NGINX source release `release-1.27.5`; upstream `LICENSE` contains the two-condition redistribution grant and disclaimer. The pkg-oss base package installs `docs/nginx.copyright` as `COPYRIGHT`. | The package COPYRIGHT is source-origin evidence for the NGINX core. The source and binary notice conditions are represented in the extracted file. Keep file-level scope review open for bundled or separately licensed code. |
+| `nginx-module-geoip` | pkg-oss tag `1.27.5-1`, `alpine/Makefile.module-geoip`; module is configured from the NGINX source tree. Its package COPYRIGHT is copied from `docs/nginx-module-geoip.copyright`, byte-identical to the base NGINX copyright file in this tag. | Evidence supports the same NGINX two-condition notice for the built-in module source. It does not cover the separate GeoIP runtime dependency. |
+| `nginx-module-image-filter` | pkg-oss tag `1.27.5-1`, `alpine/Makefile.module-image-filter`; module is configured from the NGINX source tree. Its package COPYRIGHT is copied from `docs/nginx-module-image-filter.copyright`, byte-identical to the base NGINX copyright file. | Evidence supports the same NGINX two-condition notice for the built-in module source. It does not cover GD or other runtime dependencies. |
+| `nginx-module-xslt` | pkg-oss tag `1.27.5-1`, `alpine/Makefile.module-xslt`; module is configured from the NGINX source tree. Its package COPYRIGHT is copied from `docs/nginx-module-xslt.copyright`, byte-identical to the base NGINX copyright file. | Evidence supports the same NGINX two-condition notice for the built-in module source. It does not cover libxml2/libxslt runtime dependencies. |
+| `nginx-module-njs` | pkg-oss tag `1.27.5-1`, `alpine/Makefile.module-njs`; njs `0.8.10` source plus QuickJS `2024.07.24` at the exact pinned git hash. The njs source `LICENSE` has a two-condition redistribution grant. QuickJS's pinned `LICENSE` has an MIT grant. | The package COPYRIGHT covers the NGINX/njs notice family but does not include the separate QuickJS MIT notice. The module also embeds/links QuickJS-derived code, so the QuickJS notice must be evaluated for inclusion in the runtime notice bundle. Do not treat the single NJS COPYRIGHT as complete third-party notice coverage. |
+
+### Audit impact and remaining checks
+
+- The previously missing Alpine source-package commit values are now explained by a traceable external package origin: exact pkg-oss tag and commit. This does not change the Alpine APK database's empty `c:` fields and must not be represented as an Alpine aports commit.
+- The four non-njs package COPYRIGHT files share the same content hash in the audited image. The njs COPYRIGHT is distinct.
+- QuickJS is an additional source origin for the njs module. Its MIT license text is not present among the eight legal-text files extracted from the audited Dashboard image. This is a concrete notice-delivery gap to address in the audit build.
+- The NJS packaging COPYRIGHT source predates some copyright holders/years in the pinned njs 0.8.10 upstream LICENSE. Preserve the exact packaged file as evidence and review whether the upstream current notice needs to accompany it.
+- The NGINX package-level notice does not automatically cover separately packaged runtime dependencies such as GeoIP, GD, libxml2 or libxslt. Keep those dependencies in their own package/file review.
+- No SPDX expression, package metadata, image contents, or notice mapping was changed by this source review. No package was marked cleared. Next step is to add verified QuickJS and any required current njs notice to the generated Dashboard legal bundle, rerun the exact final-image audit, and confirm the package-to-source file scope.
+- Commercial distribution clearance remains open. This is a technical evidence record, not legal advice or release approval.
