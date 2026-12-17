@@ -9,6 +9,9 @@ use orvex_infrastructure_postgres::OutboxMessage;
 use orvex_worker::{EventPublisher, PublishError};
 
 /// SMTP publisher for verification, password recovery and account invitation events.
+///
+/// SMTP delivery is at-least-once. If the relay accepts a message but the
+/// acknowledgement is lost or the worker times out, a retry can send a duplicate.
 #[derive(Clone)]
 pub struct SmtpEmailPublisher {
     transport: AsyncSmtpTransport<Tokio1Executor>,
@@ -92,7 +95,7 @@ impl EventPublisher for SmtpEmailPublisher {
                 (
                     "Confirm your new ORVEX email address",
                     format!(
-                        "A request was made to change the email address on your ORVEX account. Confirm the new address by opening this one-time link:\\n\\n{}/auth/confirm-email-change?token={}\\n\\nThe link expires in 30 minutes. Your current email remains active until confirmation. If you did not request this change, ignore this message and review your account sessions.",
+                        "A request was made to change the email address on your ORVEX account. Confirm the new address by opening this one-time link:\n\n{}/auth/confirm-email-change?token={}\n\nThe link expires in 30 minutes. Your current email remains active until confirmation. If you did not request this change, ignore this message and review your account sessions.",
                         self.public_base_url, token
                     ),
                 )
@@ -107,7 +110,7 @@ impl EventPublisher for SmtpEmailPublisher {
                 (
                     "Email change requested for your ORVEX account",
                     format!(
-                        "A request was made to change your ORVEX account email address to {new_email}. The current address remains active until the new address is confirmed. If you did not make this request, change your password and review active sessions.\\n\\nOpen ORVEX: {}",
+                        "A request was made to change your ORVEX account email address to {new_email}. The current address remains active until the new address is confirmed. If you did not make this request, change your password and review active sessions.\n\nOpen ORVEX: {}",
                         self.public_base_url
                     ),
                 )
@@ -122,7 +125,7 @@ impl EventPublisher for SmtpEmailPublisher {
                 (
                     "Your ORVEX account email was changed",
                     format!(
-                        "The primary email address for your ORVEX account was changed to {new_email}. All refresh sessions were revoked. If you did not make this change, use account recovery and contact support.\\n\\nOpen ORVEX: {}",
+                        "The primary email address for your ORVEX account was changed to {new_email}. All refresh sessions were revoked. If you did not make this change, use account recovery and contact support.\n\nOpen ORVEX: {}",
                         self.public_base_url
                     ),
                 )

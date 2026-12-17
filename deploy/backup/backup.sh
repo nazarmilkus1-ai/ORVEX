@@ -16,9 +16,39 @@ require_command() {
   command -v "$1" >/dev/null 2>&1 || fail "Required command is missing: $1."
 }
 
+require_private_file() {
+  local name="$1"
+  local path="${!name:-}"
+  [[ -n "$path" && -f "$path" && -r "$path" ]] || fail "$name must point to a readable file."
+  local mode
+  mode="$(stat -c '%a' -- "$path")"
+  [[ "$mode" == "600" ]] || fail "$name must point to a file with mode 600."
+}
+
+reject_database_url_password() {
+  local name="$1"
+  local value="${!name:-}"
+  if [[ "$value" =~ ^[a-zA-Z][a-zA-Z0-9+.-]*://[^/@:]+:[^/@]*@ ]]; then
+    fail "$name must not contain a password. Use PGPASSFILE with mode 600."
+  fi
+}
+
 require_value ORVEX_DATABASE_URL
+require_value PGPASSFILE
 require_value RESTIC_REPOSITORY
 require_value RESTIC_PASSWORD_FILE
+
+[[ -z "${PGPASSWORD:-}" ]] || fail "Do not set PGPASSWORD. Use PGPASSFILE with mode 600."
+reject_database_url_password ORVEX_DATABASE_URL
+require_private_file PGPASSFILE
+require_private_file RESTIC_PASSWORD_FILE
+
+if [[ -n "${AWS_ACCESS_KEY_ID:-}" || -n "${AWS_SECRET_ACCESS_KEY:-}" || -n "${AWS_SESSION_TOKEN:-}" || -n "${MINIO_ACCESS_KEY:-}" || -n "${MINIO_SECRET_KEY:-}" ]]; then
+  fail "Do not pass static S3 credentials through environment variables. Use AWS_SHARED_CREDENTIALS_FILE or an instance role."
+fi
+if [[ -n "${AWS_SHARED_CREDENTIALS_FILE:-}" ]]; then
+  require_private_file AWS_SHARED_CREDENTIALS_FILE
+fi
 
 require_command pg_dump
 require_command pg_restore
@@ -59,6 +89,7 @@ pg_dump \
   --format=custom \
   --no-owner \
   --no-acl \
+  --no-password \
   --dbname="$ORVEX_DATABASE_URL" \
   --file="$dump_file"
 
