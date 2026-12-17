@@ -366,7 +366,12 @@ impl PostgresServerRepository {
     ) -> Result<bool, RepositoryError> {
         let result = sqlx::query(
             "UPDATE outbox_events
-             SET published_at = NOW(), locked_by = NULL, lock_token = NULL,
+             SET published_at = NOW(),
+                 payload = CASE
+                     WHEN event_type LIKE 'identity.%' THEN '{}'::jsonb
+                     ELSE payload
+                 END,
+                 locked_by = NULL, lock_token = NULL,
                  locked_until = NULL, last_error = NULL
              WHERE id = $1 AND published_at IS NULL
                AND lock_token = $2 AND locked_until > NOW()",
@@ -640,6 +645,70 @@ mod tests {
             .await
             .expect("completed event should not be claimable");
         assert_eq!(completed_claim.len(), 0);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn successful_identity_delivery_redacts_outbox_payload(pool: PgPool) {
+        let repository = PostgresServerRepository::new(pool.clone());
+        let identity_event_id = Uuid::new_v4();
+        let server_event_id = Uuid::new_v4();
+        let aggregate_id = Uuid::new_v4();
+
+        repository
+            .enqueue_outbox_event(
+                identity_event_id,
+                aggregate_id,
+                "identity.password_reset_requested",
+                serde_json::json!({
+                    "email": "user@example.com",
+                    "reset_token": "sensitive-one-time-token"
+                }),
+            )
+            .await
+            .expect("identity event should be queued");
+        repository
+            .enqueue_outbox_event(
+                server_event_id,
+                aggregate_id,
+                "server.state.changed",
+                serde_json::json!({"state": "online"}),
+            )
+            .await
+            .expect("server event should be queued");
+
+        let claims = repository
+            .claim_outbox_events("redaction-worker", 2, 60)
+            .await
+            .expect("worker should claim both events");
+        assert_eq!(claims.len(), 2);
+
+        for event in claims {
+            repository
+                .mark_outbox_event_published(
+                    event.id,
+                    event.lock_token.expect("claimed event has a lease token"),
+                )
+                .await
+                .expect("delivery should be acknowledged");
+        }
+
+        let identity_payload = sqlx::query_scalar::<_, sqlx::types::Json<serde_json::Value>>(
+            "SELECT payload FROM outbox_events WHERE id = $1",
+        )
+        .bind(identity_event_id)
+        .fetch_one(&pool)
+        .await
+        .expect("identity payload should remain queryable");
+        assert_eq!(identity_payload.0, serde_json::json!({}));
+
+        let server_payload = sqlx::query_scalar::<_, sqlx::types::Json<serde_json::Value>>(
+            "SELECT payload FROM outbox_events WHERE id = $1",
+        )
+        .bind(server_event_id)
+        .fetch_one(&pool)
+        .await
+        .expect("server payload should remain queryable");
+        assert_eq!(server_payload.0, serde_json::json!({"state": "online"}));
     }
 
     #[sqlx::test(migrations = "./migrations")]

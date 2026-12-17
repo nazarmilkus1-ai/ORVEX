@@ -15,6 +15,15 @@ snapshot_id="$1"
 [[ "$snapshot_id" =~ ^[[:xdigit:]]{8,64}$ ]] || fail "Pass an explicit Restic snapshot ID (8 to 64 hexadecimal characters)."
 
 [[ -n "${RESTIC_REPOSITORY:-}" ]] || fail "RESTIC_REPOSITORY is required."
+[[ -z "${PGPASSWORD:-}" ]] || fail "Do not set PGPASSWORD. Use PGPASSFILE with mode 600."
+if [[ -n "${AWS_ACCESS_KEY_ID:-}" || -n "${AWS_SECRET_ACCESS_KEY:-}" || -n "${AWS_SESSION_TOKEN:-}" || -n "${MINIO_ACCESS_KEY:-}" || -n "${MINIO_SECRET_KEY:-}" ]]; then
+  fail "Do not pass static S3 credentials through environment variables. Use AWS_SHARED_CREDENTIALS_FILE or an instance role."
+fi
+if [[ -n "${AWS_SHARED_CREDENTIALS_FILE:-}" ]]; then
+  [[ -f "$AWS_SHARED_CREDENTIALS_FILE" && -r "$AWS_SHARED_CREDENTIALS_FILE" ]] || fail "AWS_SHARED_CREDENTIALS_FILE must point to a readable file."
+  aws_credentials_mode="$(stat -c '%a' -- "$AWS_SHARED_CREDENTIALS_FILE")"
+  [[ "$aws_credentials_mode" == "600" ]] || fail "AWS_SHARED_CREDENTIALS_FILE must have mode 600."
+fi
 [[ -n "${RESTIC_PASSWORD_FILE:-}" && -s "$RESTIC_PASSWORD_FILE" ]] || fail "RESTIC_PASSWORD_FILE is missing or empty."
 [[ -n "${ORVEX_RESTORE_DATABASE_SERVICE:-}" ]] || fail "ORVEX_RESTORE_DATABASE_SERVICE is required."
 [[ -n "${PGSERVICEFILE:-}" && -f "$PGSERVICEFILE" && ! -L "$PGSERVICEFILE" ]] || fail "PGSERVICEFILE must point to a regular, non-symlink service file."
