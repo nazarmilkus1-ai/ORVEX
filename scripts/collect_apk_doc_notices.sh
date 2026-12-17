@@ -163,6 +163,11 @@ done < "$work/notice-files.tsv"
 
 if [ "$count" -eq 0 ]; then
     echo "No legal files were found in installed Alpine -doc subpackages." >&2
+    echo "Resolved APK root: $resolved_root" >&2
+    echo "Selected notice paths:" >&2
+    cat "$work/notice-files.tsv" >&2
+    echo "Selected documentation paths:" >&2
+    cat "$work/doc-files.tsv" >&2
     exit 1
 fi
 
