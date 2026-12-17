@@ -15,25 +15,7 @@ snapshot_id="$1"
 [[ "$snapshot_id" =~ ^[[:xdigit:]]{8,64}$ ]] || fail "Pass an explicit Restic snapshot ID (8 to 64 hexadecimal characters)."
 
 [[ -n "${RESTIC_REPOSITORY:-}" ]] || fail "RESTIC_REPOSITORY is required."
-[[ -n "${RESTIC_PASSWORD_FILE:-}" && -s "$RESTIC_PASSWORD_FILE" ]] || fail "RESTIC_PASSWORD_FILE is missing or empty."
-[[ -n "${ORVEX_RESTORE_DATABASE_URL:-}" ]] || fail "ORVEX_RESTORE_DATABASE_URL is required."
 [[ -z "${PGPASSWORD:-}" ]] || fail "Do not set PGPASSWORD. Use PGPASSFILE with mode 600."
-
-if [[ "$ORVEX_RESTORE_DATABASE_URL" =~ ^[a-zA-Z][a-zA-Z0-9+.-]*://[^/@:]+:[^/@]*@ ]]; then
-  fail "ORVEX_RESTORE_DATABASE_URL must not contain a password. Use ORVEX_RESTORE_PGPASSFILE with mode 600."
-fi
-
-restore_pgpass="${ORVEX_RESTORE_PGPASSFILE:-${PGPASSFILE:-}}"
-[[ -n "$restore_pgpass" ]] || fail "ORVEX_RESTORE_PGPASSFILE or PGPASSFILE is required."
-[[ -f "$restore_pgpass" && -r "$restore_pgpass" ]] || fail "The restore PGPASSFILE must be a readable file."
-pgpass_mode="$(stat -c '%a' -- "$restore_pgpass")"
-[[ "$pgpass_mode" == "600" ]] || fail "The restore PGPASSFILE must have mode 600."
-export PGPASSFILE="$restore_pgpass"
-
-for command_name in restic pg_restore psql stat; do
-  command -v "$command_name" >/dev/null 2>&1 || fail "Required command is missing: $command_name."
-done
-
 if [[ -n "${AWS_ACCESS_KEY_ID:-}" || -n "${AWS_SECRET_ACCESS_KEY:-}" || -n "${AWS_SESSION_TOKEN:-}" || -n "${MINIO_ACCESS_KEY:-}" || -n "${MINIO_SECRET_KEY:-}" ]]; then
   fail "Do not pass static S3 credentials through environment variables. Use AWS_SHARED_CREDENTIALS_FILE or an instance role."
 fi
@@ -42,6 +24,17 @@ if [[ -n "${AWS_SHARED_CREDENTIALS_FILE:-}" ]]; then
   aws_credentials_mode="$(stat -c '%a' -- "$AWS_SHARED_CREDENTIALS_FILE")"
   [[ "$aws_credentials_mode" == "600" ]] || fail "AWS_SHARED_CREDENTIALS_FILE must have mode 600."
 fi
+[[ -n "${RESTIC_PASSWORD_FILE:-}" && -s "$RESTIC_PASSWORD_FILE" ]] || fail "RESTIC_PASSWORD_FILE is missing or empty."
+[[ -n "${ORVEX_RESTORE_DATABASE_SERVICE:-}" ]] || fail "ORVEX_RESTORE_DATABASE_SERVICE is required."
+[[ -n "${PGSERVICEFILE:-}" && -f "$PGSERVICEFILE" && ! -L "$PGSERVICEFILE" ]] || fail "PGSERVICEFILE must point to a regular, non-symlink service file."
+[[ -n "${PGPASSFILE:-}" && -s "$PGPASSFILE" && -f "$PGPASSFILE" && ! -L "$PGPASSFILE" ]] || fail "PGPASSFILE must point to a non-empty, regular, non-symlink password file."
+
+for command_name in restic pg_restore psql stat id; do
+  command -v "$command_name" >/dev/null 2>&1 || fail "Required command is missing: $command_name."
+done
+
+pgpass_metadata="$(stat -c '%u:%a' -- "$PGPASSFILE")"
+[[ "$pgpass_metadata" == "$(id -u):600" ]] || fail "PGPASSFILE must be owned by the restore service user with mode 600."
 
 password_mode="$(stat -c '%a' -- "$RESTIC_PASSWORD_FILE")"
 if (( (8#$password_mode & 077) != 0 )); then
@@ -59,8 +52,7 @@ pg_restore --list "$dump_file" >/dev/null
 
 # Refuse a non-empty target before making any changes. This prevents an
 # accidental restore into an existing production database.
-target_object_count="$(psql "$ORVEX_RESTORE_DATABASE_URL" \
-  --no-password \
+target_object_count="$(psql "service=$ORVEX_RESTORE_DATABASE_SERVICE" \
   --set ON_ERROR_STOP=1 \
   --tuples-only \
   --no-align \
@@ -75,8 +67,7 @@ pg_restore \
   --single-transaction \
   --no-owner \
   --no-privileges \
-  --no-password \
-  --dbname="$ORVEX_RESTORE_DATABASE_URL" \
+  --dbname="service=$ORVEX_RESTORE_DATABASE_SERVICE" \
   "$dump_file"
 
 printf 'ORVEX PostgreSQL restore completed. Verify the restored application before switching traffic.\n'
