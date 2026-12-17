@@ -813,3 +813,16 @@ The audit parser now accepts this narrow external-source mapping only for `nginx
 - No package is marked commercially cleared.
 - The exact-head Container Build must complete, and the resulting Dashboard artifact must show both notice files extracted and both source mappings as verified before this delivery gap is considered closed.
 - Other NGINX dependencies and the wider container-image legal review remain open. Commercial distribution clearance remains blocked pending the complete source-to-binary and notice review.
+
+
+## Dashboard audit artifact review and digest correction. 18 Dec 2026
+
+The Dashboard image build on commit `9b003a06df9279678f644215a6d2fc57572646bd15aa60aa2c7bc696154912a7` succeeded and produced artifact `17171972411`.
+
+- Both njs and QuickJS license files were present in the final image and extracted by the audit.
+- QuickJS mapped to `nginx-module-njs` as `VERIFIED_SOURCE_NOTICE_CANDIDATE`.
+- The first njs mapping did not pass the SHA-256 check. The manifest digest had been calculated from a manually transcribed text rather than the exact committed file bytes. The artifact's extracted njs license bytes establish the correct digest: `26192c1e96c52677ae18b31c6c4b8a86c88ae9f1845da31684f769585f71822b`.
+- Corrected the external notice manifest and parser test fixture to this exact digest. This is a content-integrity correction, not a license-expression change.
+- The audit also treated the curated and external TSV mapping manifests as legal documents because their filenames contain the token `notice`. Updated the scanner to exclude those metadata manifests from the legal-text inventory.
+- The first artifact therefore showed one verified QuickJS mapping, not two. The corrected parser and manifest require a new exact-head Dashboard image audit before njs mapping can be considered verified.
+- No package metadata or SPDX expression was changed. No commercial clearance is claimed.
