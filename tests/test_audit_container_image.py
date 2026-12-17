@@ -80,8 +80,8 @@ Source: source-name
         self.assertEqual(AUDIT.build_debian_source_rows(packages, {
             "libgcc-s1": ("gcc-12", "12.2.0-14+deb12u1", "SOURCE_FIELD_VERSION")
         }), [
-            ("libgcc-s1", "12.2.0-14+deb12u1", "gcc-12", "12.2.0-14+deb12u1", "SOURCE_FIELD_VERSION"),
             ("unknown", "1.0", "", "", "SOURCE_METADATA_MISSING"),
+            ("libgcc-s1", "12.2.0-14+deb12u1", "gcc-12", "12.2.0-14+deb12u1", "SOURCE_FIELD_VERSION"),
         ])
 
 
