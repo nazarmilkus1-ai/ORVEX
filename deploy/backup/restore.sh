@@ -16,11 +16,16 @@ snapshot_id="$1"
 
 [[ -n "${RESTIC_REPOSITORY:-}" ]] || fail "RESTIC_REPOSITORY is required."
 [[ -n "${RESTIC_PASSWORD_FILE:-}" && -s "$RESTIC_PASSWORD_FILE" ]] || fail "RESTIC_PASSWORD_FILE is missing or empty."
-[[ -n "${ORVEX_RESTORE_DATABASE_URL:-}" ]] || fail "ORVEX_RESTORE_DATABASE_URL is required."
+[[ -n "${ORVEX_RESTORE_DATABASE_SERVICE:-}" ]] || fail "ORVEX_RESTORE_DATABASE_SERVICE is required."
+[[ -n "${PGSERVICEFILE:-}" && -f "$PGSERVICEFILE" && ! -L "$PGSERVICEFILE" ]] || fail "PGSERVICEFILE must point to a regular, non-symlink service file."
+[[ -n "${PGPASSFILE:-}" && -s "$PGPASSFILE" && -f "$PGPASSFILE" && ! -L "$PGPASSFILE" ]] || fail "PGPASSFILE must point to a non-empty, regular, non-symlink password file."
 
 for command_name in restic pg_restore psql; do
   command -v "$command_name" >/dev/null 2>&1 || fail "Required command is missing: $command_name."
 done
+
+pgpass_metadata="$(stat -c '%u:%a' -- "$PGPASSFILE")"
+[[ "$pgpass_metadata" == "$(id -u):600" ]] || fail "PGPASSFILE must be owned by the restore service user with mode 600."
 
 password_mode="$(stat -c '%a' -- "$RESTIC_PASSWORD_FILE")"
 if (( (8#$password_mode & 077) != 0 )); then
@@ -38,7 +43,7 @@ pg_restore --list "$dump_file" >/dev/null
 
 # Refuse a non-empty target before making any changes. This prevents an
 # accidental restore into an existing production database.
-target_object_count="$(psql "$ORVEX_RESTORE_DATABASE_URL" \
+target_object_count="$(psql "service=$ORVEX_RESTORE_DATABASE_SERVICE" \
   --set ON_ERROR_STOP=1 \
   --tuples-only \
   --no-align \
@@ -53,7 +58,7 @@ pg_restore \
   --single-transaction \
   --no-owner \
   --no-privileges \
-  --dbname="$ORVEX_RESTORE_DATABASE_URL" \
+  --dbname="service=$ORVEX_RESTORE_DATABASE_SERVICE" \
   "$dump_file"
 
 printf 'ORVEX PostgreSQL restore completed. Verify the restored application before switching traffic.\n'
