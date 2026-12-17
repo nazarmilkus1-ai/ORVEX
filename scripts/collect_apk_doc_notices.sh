@@ -1,12 +1,12 @@
 #!/bin/sh
 set -eu
 
-bundle_file="\${1:?bundle output path is required}"
-manifest_file="\${2:?manifest output path is required}"
-bundle_image_path="\${3:-usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt}"
-inventory_file="\${4:-$(dirname "$manifest_file")/apk-doc-file-inventory.tsv}"
-database="\${APK_INSTALLED_DB:-/lib/apk/db/installed}"
-root="\${APK_DOC_ROOT:-/}"
+bundle_file="${1:?bundle output path is required}"
+manifest_file="${2:?manifest output path is required}"
+bundle_image_path="${3:-usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt}"
+inventory_file="${4:-$(dirname "$manifest_file")/apk-doc-file-inventory.tsv}"
+database="${APK_INSTALLED_DB:-/lib/apk/db/installed}"
+root="${APK_DOC_ROOT:-/}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
@@ -72,7 +72,7 @@ printf '%s\n' "# Alpine Linux runtime package notices" \
 printf 'source_package\tdoc_package\tdoc_version\tsource_path\tbundled_path\tsha256\n' > "$manifest_file"
 printf 'source_package\tdoc_package\tdoc_version\tdoc_path\tfile_class\tsize_bytes\tsha256\n' > "$inventory_file"
 
-root_prefix="\${root%/}"
+root_prefix="${root%/}"
 [ -n "$root_prefix" ] || root_prefix="/"
 resolved_root="$(readlink -f "$root_prefix")"
 if [ ! -d "$resolved_root" ]; then
@@ -90,11 +90,11 @@ safe_file_path() {
 
     case "$package_path" in
         usr/share/doc/*)
-            relative_path=\${package_path#usr/share/doc/}
+            relative_path=${package_path#usr/share/doc/}
             base_dir="$resolved_root/usr/share/doc"
             ;;
         usr/share/licenses/*)
-            relative_path=\${package_path#usr/share/licenses/}
+            relative_path=${package_path#usr/share/licenses/}
             base_dir="$resolved_root/usr/share/licenses"
             ;;
         *)
@@ -102,7 +102,7 @@ safe_file_path() {
             ;;
     esac
 
-    package_component=\${relative_path%%/*}
+    package_component=${relative_path%%/*}
     [ -n "$package_component" ] || return 1
     [ "$package_component" != "." ] || return 1
     [ "$package_component" != ".." ] || return 1
@@ -134,7 +134,7 @@ tab="$(printf '\t')"
 while IFS="$tab" read -r source_package doc_package doc_version doc_path; do
     if [ "$root_prefix" = "/" ]; then file="/$doc_path"; else file="$root_prefix/$doc_path"; fi
     file="$(safe_file_path "$file" "$doc_path")" || continue
-    base="\${doc_path##*/}"
+    base="${doc_path##*/}"
     lower_base="$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')"
     digest=""
     size="$(wc -c < "$file" | tr -d '[:space:]')"
