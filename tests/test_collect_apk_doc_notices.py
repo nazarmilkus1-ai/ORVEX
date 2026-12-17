@@ -103,12 +103,12 @@ R:LICENSE
             package_dir = doc_root / "usr/share/doc/demo"
             package_dir.mkdir(parents=True)
             (package_dir / "NOTICE").write_text("trusted package notice\n", encoding="utf-8")
-            (package_dir / "COPYING-target").write_text("in-tree symlink target\n", encoding="utf-8")
+            (package_dir / "README.md").write_text("in-tree symlink target\n", encoding="utf-8")
 
             outside = root / "outside.txt"
             outside.write_text("external secret must not be collected\n", encoding="utf-8")
             (package_dir / "LICENSE-external").symlink_to(outside)
-            (package_dir / "LICENSE-internal").symlink_to(package_dir / "COPYING-target")
+            (package_dir / "LICENSE-internal").symlink_to(package_dir / "README.md")
 
             database.write_text(
                 """P:demo-doc
@@ -116,7 +116,7 @@ V:1.0-r0
 o:demo
 F:usr/share/doc/demo
 R:NOTICE
-R:COPYING-target
+R:README.md
 R:LICENSE-external
 R:LICENSE-internal
 """,
@@ -148,7 +148,9 @@ R:LICENSE-internal
             self.assertEqual({row["source_path"] for row in notice_rows}, {"usr/share/doc/demo/NOTICE"})
             with inventory.open(newline="", encoding="utf-8") as handle:
                 inventory_rows = list(csv.DictReader(handle, delimiter="\t"))
-            self.assertEqual({row["doc_path"] for row in inventory_rows}, {"usr/share/doc/demo/NOTICE"})
+            by_path = {row["doc_path"]: row for row in inventory_rows}
+            self.assertEqual(set(by_path), {"usr/share/doc/demo/NOTICE", "usr/share/doc/demo/README.md"})
+            self.assertEqual(by_path["usr/share/doc/demo/README.md"]["file_class"], "OTHER_DOC_FILE")
 
     def test_fails_when_apk_database_is_missing(self):
         with tempfile.TemporaryDirectory() as temp_dir:
