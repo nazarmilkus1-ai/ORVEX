@@ -16,7 +16,9 @@ require_command() {
   command -v "$1" >/dev/null 2>&1 || fail "Required command is missing: $1."
 }
 
-require_value ORVEX_DATABASE_URL
+require_value ORVEX_DATABASE_SERVICE
+require_value PGSERVICEFILE
+require_value PGPASSFILE
 require_value RESTIC_REPOSITORY
 require_value RESTIC_PASSWORD_FILE
 
@@ -25,6 +27,11 @@ require_command pg_restore
 require_command restic
 require_command flock
 require_command stat
+
+[[ -f "$PGSERVICEFILE" && ! -L "$PGSERVICEFILE" ]] || fail "PGSERVICEFILE must point to a regular, non-symlink service file."
+[[ -s "$PGPASSFILE" && -f "$PGPASSFILE" && ! -L "$PGPASSFILE" ]] || fail "PGPASSFILE must point to a non-empty, regular, non-symlink password file."
+pgpass_metadata="$(stat -c '%u:%a' -- "$PGPASSFILE")"
+[[ "$pgpass_metadata" == "$(id -u):600" ]] || fail "PGPASSFILE must be owned by the backup service user with mode 600."
 
 [[ -s "$RESTIC_PASSWORD_FILE" ]] || fail "RESTIC_PASSWORD_FILE is missing or empty."
 password_mode="$(stat -c '%a' -- "$RESTIC_PASSWORD_FILE")"
@@ -59,7 +66,7 @@ pg_dump \
   --format=custom \
   --no-owner \
   --no-acl \
-  --dbname="$ORVEX_DATABASE_URL" \
+  --dbname="service=$ORVEX_DATABASE_SERVICE" \
   --file="$dump_file"
 
 [[ -s "$dump_file" ]] || fail "pg_dump produced an empty archive."
