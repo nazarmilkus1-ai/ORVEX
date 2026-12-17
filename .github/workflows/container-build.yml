@@ -84,14 +84,25 @@ jobs:
         run: |
           cp deploy/staging/.env.example deploy/staging/.env
           docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml config --quiet
+          docker compose --env-file deploy/staging/.env -f deploy/staging/compose.upstream.yml config --quiet
       - name: Validate staging preflight and functional smoke scripts
         run: |
+          set -euo pipefail
           bash -n deploy/staging/preflight.sh
           bash -n deploy/staging/smoke-test.sh
           if bash deploy/staging/preflight.sh; then
             echo "Preflight unexpectedly accepted the example environment."
             exit 1
           fi
+          sed -i \
+            -e "s#^POSTGRES_PASSWORD=.*#POSTGRES_PASSWORD=$(openssl rand -hex 32)#" \
+            -e "s#^ORVEX_JWT_SECRET=.*#ORVEX_JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')#" \
+            -e "s#^ORVEX_TOTP_ENCRYPTION_KEY=.*#ORVEX_TOTP_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n')#" \
+            -e 's#^ORVEX_CORS_ALLOWED_ORIGINS=.*#ORVEX_CORS_ALLOWED_ORIGINS=https://staging.invalid#' \
+            -e 's#^ORVEX_PUBLIC_BASE_URL=.*#ORVEX_PUBLIC_BASE_URL=https://staging.invalid#' \
+            deploy/staging/.env
+          bash deploy/staging/preflight.sh
+          ORVEX_COMPOSE_FILE=compose.upstream.yml bash deploy/staging/preflight.sh
           rm -f deploy/staging/.env
       - name: Verify environment files are ignored
         run: |
@@ -308,10 +319,10 @@ jobs:
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
-          gradle-version: "8.10.2"
+          gradle-version: "9.9.4"
       - name: Build ORVEX Paper plugin
         shell: bash
         run: |
@@ -333,16 +344,16 @@ jobs:
             echo "Maven Central returned HTTP 429. Retrying Gradle in ${delay}s (attempt ${attempt}/6)."
             sleep "${delay}"
           done
-      - name: Download Paper 1.21.4 server
+      - name: Download Paper 26.3 server
         run: |
           builds="$(curl --fail --silent --show-error \
             --header "User-Agent: ORVEX-CI/1.0 (+https://github.com/nazarmilkus1-ai/ORVEX)" \
             --header "Accept: application/json" \
-            https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds)"
-          download="$(jq -cer 'first(.[] | select(.channel == "STABLE") | .downloads."server:default")' <<< "$builds")"
+            https://fill.papermc.io/v3/projects/paper/versions/26.3/builds)"
+          download="$(jq -cer 'first(.[] | select(.id == 277 and .channel == "STABLE") | .downloads."server:default")' <<< "$builds")"
           paper_url="$(jq -er '.url' <<< "$download")"
           paper_sha256="$(jq -er '.checksums.sha256' <<< "$download")"
-          paper_jar="${RUNNER_TEMP}/paper-1.21.4.jar"
+          paper_jar="${RUNNER_TEMP}/paper-26.3.jar"
           curl --fail --location --silent --show-error "$paper_url" --output "$paper_jar"
           echo "$paper_sha256  $paper_jar" | sha256sum --check --status
       - name: Create disposable staging secrets
@@ -362,9 +373,22 @@ jobs:
       - name: Validate staging configuration
         working-directory: deploy/staging
         run: bash preflight.sh
-      - name: Build and start staging stack
+      - name: Start disposable CI PostgreSQL and staging stack
         working-directory: deploy/staging
-        run: docker compose --env-file .env -f compose.yml up --build -d
+        run: |
+          set -euo pipefail
+          docker network create shared-db
+          docker compose --profile ci --env-file .env -f compose.yml up -d postgres
+          ready=false
+          for attempt in $(seq 1 60); do
+            if docker compose --profile ci --env-file .env -f compose.yml exec -T postgres pg_isready -U orvex -d orvex; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+          docker compose --profile ci --env-file .env -f compose.yml up --build -d api dashboard
       - name: Verify API readiness through Dashboard
         run: |
           ready=false
@@ -387,7 +411,7 @@ jobs:
       - name: Exercise identity and server lifecycle
         working-directory: deploy/staging
         env:
-          ORVEX_PAPER_JAR: ${{ runner.temp }}/paper-1.21.4.jar
+          ORVEX_PAPER_JAR: ${{ runner.temp }}/paper-26.3.jar
           ORVEX_PLUGIN_JAR: ${{ github.workspace }}/apps/paper-plugin/build/libs/orvex-paper-plugin-0.1.0.jar
           ORVEX_SMOKE_ORIGIN: https://staging.invalid
         run: bash smoke-test.sh
@@ -395,7 +419,8 @@ jobs:
         if: always()
         run: |
           if [ -f deploy/staging/.env ]; then
-            docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml down --volumes --remove-orphans
+            docker compose --profile ci --env-file deploy/staging/.env -f deploy/staging/compose.yml down --volumes --remove-orphans
+            docker network rm shared-db >/dev/null 2>&1 || true
             rm -f deploy/staging/.env
           fi
 
