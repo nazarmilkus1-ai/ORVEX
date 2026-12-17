@@ -108,8 +108,12 @@ safe_file_path() {
     [ -f "$candidate" ] || return 1
 
     case "$package_path" in
-        usr/share/doc/*) base_dir="$resolved_root/usr/share/doc" ;;
-        usr/share/licenses/*) base_dir="$resolved_root/usr/share/licenses" ;;
+        usr/share/doc/*)
+            if [ "$resolved_root" = "/" ]; then base_dir="/usr/share/doc"; else base_dir="$resolved_root/usr/share/doc"; fi
+            ;;
+        usr/share/licenses/*)
+            if [ "$resolved_root" = "/" ]; then base_dir="/usr/share/licenses"; else base_dir="$resolved_root/usr/share/licenses"; fi
+            ;;
         *) return 1 ;;
     esac
 
