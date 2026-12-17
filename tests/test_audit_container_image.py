@@ -413,15 +413,20 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
             "name": key[0], "versionInfo": key[1],
             "externalRefs": [{"referenceLocator": "pkg:apk/alpine/nginx-module-njs@1.27.5.0.8.10-r1"}],
         }]
+        direct_path = "usr/share/licenses/nginx-module-njs/COPYRIGHT"
         rows = AUDIT.build_package_notice_map(
             packages,
-            [("nginx-module-njs", key[1], "apk", "usr/lib/nginx/modules/ngx_http_js_module.so", "apk-installed-db")],
-            {self.njs_path, self.quickjs_path},
+            [
+                ("nginx-module-njs", key[1], "apk", "usr/lib/nginx/modules/ngx_http_js_module.so", "apk-installed-db"),
+                ("nginx-module-njs", key[1], "apk", direct_path, "apk-installed-db"),
+            ],
+            {self.njs_path, self.quickjs_path, direct_path},
             verified_package_notices=verified,
         )
-        self.assertEqual(len(rows), 2)
-        self.assertEqual({row[3] for row in rows}, {"nginx/njs", "bellard/quickjs"})
-        self.assertTrue(all(row[5] == "VERIFIED_SOURCE_NOTICE_CANDIDATE" for row in rows))
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({row[3] for row in rows if row[5] == "VERIFIED_SOURCE_NOTICE_CANDIDATE"},
+                         {"nginx/njs", "bellard/quickjs"})
+        self.assertTrue(any(row[5] == "DIRECT_PACKAGE_PATH_MATCH" for row in rows))
 
     def test_rejects_unapproved_recipe_or_changed_notice_bytes(self):
         altered = self.rows.replace("45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "0" * 40, 1)
