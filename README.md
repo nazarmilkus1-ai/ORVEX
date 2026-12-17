@@ -304,8 +304,8 @@ These steps are intended for contributors and local testing. They are not a prod
 | Rust | Stable toolchain, `rustfmt`, `clippy` |
 | PostgreSQL | 17 |
 | Node.js | 22 |
-| Java | 21 |
-| Gradle | 8.10.2 |
+| Java | 25 |
+| Gradle | 9.9.4 |
 | Minecraft server | Paper 26.3 build 277 for current integration tests |
 | Docker | Docker Engine and Compose plugin for staging |
 
