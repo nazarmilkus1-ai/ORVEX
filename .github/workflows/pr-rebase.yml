@@ -84,16 +84,50 @@ jobs:
 
           git switch --force-create rebase-target "refs/remotes/origin/${head_ref}"
 
-          # A historical README commit can conflict even when the final PR README
-          # is byte-for-byte identical to the selected base. In that one case,
-          # keep the base README. Never auto-resolve conflicts in other files.
-          base_readme_blob="$(git rev-parse "refs/remotes/origin/${base_ref}:README.md")"
-          head_readme_blob="$(git rev-parse "refs/remotes/origin/${head_ref}:README.md")"
+          # Resolve historical README conflicts only when the final difference
+          # is limited to the three explicitly expected Paper 26.3 documentation lines.
           base_readme="refs/remotes/origin/${base_ref}:README.md"
-          if [[ "$base_readme_blob" == "$head_readme_blob" ]] &&
-             git show "$base_readme" | grep -Fq 'docs/legal/THIRD_PARTY_NOTICES.md' &&
-             git show "$base_readme" | grep -Fq 'docs/legal/CONTAINER_IMAGE_LICENSE_TRIAGE.md'; then
-            echo "Final README is identical on base and PR head; historical README-only conflicts may keep base."
+          head_readme="refs/remotes/origin/${head_ref}:README.md"
+          git show "$base_readme" > "${RUNNER_TEMP}/base-README.md"
+          git show "$head_readme" > "${RUNNER_TEMP}/head-README.md"
+          if python - "${RUNNER_TEMP}/base-README.md" "${RUNNER_TEMP}/head-README.md" <<'PY'
+          from pathlib import Path
+          import sys
+
+          base = Path(sys.argv[1]).read_text(encoding="utf-8")
+          head = Path(sys.argv[2]).read_text(encoding="utf-8")
+          pairs = [
+              (
+                  "- Paper 1.21.4 startup and plugin pairing.",
+                  "- Paper 26.3 build 277 startup and plugin pairing on Java 25.",
+              ),
+              (
+                  "| Paper plugin | Java 21, Paper API, Gradle | Server-side agent and supported game operations. |",
+                  "| Paper plugin | Java 25, Paper API 26.3, Gradle 9.9.4 | Server-side agent and supported game operations. |",
+              ),
+              (
+                  "| Minecraft server | Paper 1.21.4 for current integration tests |",
+                  "| Minecraft server | Paper 26.3 build 277 for current integration tests |",
+              ),
+          ]
+          if not all(base.count(old) == 1 and head.count(new) == 1 for old, new in pairs):
+              raise SystemExit(1)
+          marker = "__ORVEX_PAPER_VERSION_DOCUMENTATION__"
+          normalized_base = base
+          normalized_head = head
+          for old, new in pairs:
+              normalized_base = normalized_base.replace(old, marker)
+              normalized_head = normalized_head.replace(new, marker)
+          required = (
+              "docs/legal/THIRD_PARTY_NOTICES.md",
+              "docs/legal/CONTAINER_IMAGE_LICENSE_TRIAGE.md",
+          )
+          if not all(link in base and link in head for link in required):
+              raise SystemExit(1)
+          raise SystemExit(0 if normalized_base == normalized_head else 1)
+          PY
+          then
+            echo "README differs only by the three verified Paper 26.3 documentation lines."
             if ! git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" rebase "refs/remotes/origin/${base_ref}"; then
               while [[ -d .git/rebase-merge || -d .git/rebase-apply ]]; do
                 conflicts="$(git diff --name-only --diff-filter=U)"
