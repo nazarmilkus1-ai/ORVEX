@@ -38,7 +38,7 @@ F:usr/share/doc/demo
 R:LICENSES
 R:README.license
 R:copyrights.txt
-R:README.md
+R:COPYING-target
 F:usr/share/licenses/demo
 R:COPYRIGHT
 
@@ -84,7 +84,8 @@ R:LICENSE
             self.assertEqual(by_path["usr/share/doc/demo/LICENSES"]["file_class"], "LEGAL_NAME_CANDIDATE")
             self.assertEqual(by_path["usr/share/doc/demo/README.license"]["file_class"], "LEGAL_NAME_CANDIDATE")
             self.assertEqual(by_path["usr/share/doc/demo/copyrights.txt"]["file_class"], "LEGAL_NAME_CANDIDATE")
-            self.assertEqual(by_path["usr/share/doc/demo/README.md"]["file_class"], "OTHER_DOC_FILE")
+            self.assertEqual(by_path["usr/share/doc/demo/COPYING-target"]["file_class"], "LEGAL_NAME_CANDIDATE")
+            self.assertEqual(by_path["usr/share/doc/demo/LICENSE-internal"]["file_class"], "LEGAL_NAME_CANDIDATE")
             self.assertEqual(by_path["usr/share/licenses/demo/COPYRIGHT"]["file_class"], "LICENSE_DIRECTORY_FILE")
             self.assertEqual(
                 by_path["usr/share/doc/demo/LICENSES"]["sha256"],
@@ -104,12 +105,12 @@ R:LICENSE
             package_dir = doc_root / "usr/share/doc/demo"
             package_dir.mkdir(parents=True)
             (package_dir / "NOTICE").write_text("trusted package notice\n", encoding="utf-8")
-            (package_dir / "README.md").write_text("in-tree symlink target\n", encoding="utf-8")
+            (package_dir / "COPYING-target").write_text("in-tree symlink target\n", encoding="utf-8")
 
             outside = root / "outside.txt"
             outside.write_text("external secret must not be collected\n", encoding="utf-8")
             (package_dir / "LICENSE-external").symlink_to(outside)
-            (package_dir / "LICENSE-internal").symlink_to(package_dir / "README.md")
+            (package_dir / "LICENSE-internal").symlink_to(package_dir / "COPYING-target")
 
             database.write_text(
                 """P:demo-doc
@@ -117,7 +118,7 @@ V:1.0-r0
 o:demo
 F:usr/share/doc/demo
 R:NOTICE
-R:README.md
+R:COPYING-target
 R:LICENSE-external
 R:LICENSE-internal
 """,
@@ -144,10 +145,10 @@ R:LICENSE-internal
             bundle_text = bundle.read_text(encoding="utf-8")
             self.assertIn("trusted package notice", bundle_text)
             self.assertNotIn("external secret must not be collected", bundle_text)
-            self.assertNotIn("in-tree symlink target", bundle_text)
+            self.assertIn("in-tree symlink target", bundle_text)
             with manifest.open(newline="", encoding="utf-8") as handle:
                 notice_rows = list(csv.DictReader(handle, delimiter="\t"))
-            self.assertEqual({row["source_path"] for row in notice_rows}, {"usr/share/doc/demo/NOTICE"})
+            self.assertEqual({row["source_path"] for row in notice_rows}, {"usr/share/doc/demo/NOTICE", "usr/share/doc/demo/COPYING-target", "usr/share/doc/demo/LICENSE-internal"})
             with inventory.open(newline="", encoding="utf-8") as handle:
                 inventory_rows = list(csv.DictReader(handle, delimiter="\t"))
             by_path = {row["doc_path"]: row for row in inventory_rows}
