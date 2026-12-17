@@ -38,6 +38,7 @@ on:
       - "deploy/backup/**"
       - "scripts/audit_container_image.py"
       - "scripts/collect_apk_doc_notices.sh"
+      - "tests/**"
       - "docs/legal/**"
       - "apps/paper-plugin/**"
       - ".github/workflows/paper-plugin.yml"
