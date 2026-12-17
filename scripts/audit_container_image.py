@@ -330,7 +330,7 @@ def parse_external_runtime_notice_map(content, notice_hashes):
     result = {}
     if not content or not content.strip():
         return result
-    reader = csv.DictReader(io.StringIO(content), delimiter="\\t")
+    reader = csv.DictReader(io.StringIO(content), delimiter="\t")
     required = {
         "package", "version", "ecosystem", "source_repository", "source_ref",
         "source_commit", "package_recipe_repository", "package_recipe_ref",
