@@ -382,23 +382,23 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
     def setUp(self):
         self.njs_path = "usr/share/licenses/ORVEX/nginx-njs-0.8.10/LICENSE"
         self.quickjs_path = "usr/share/licenses/ORVEX/quickjs-2024.07.24/LICENSE"
-        self.njs_hash = "bd55cc776217170404ba3aad1ac8c06ab6c2d56d48f8974ef539dfb33700b088"
+        self.njs_hash = "e6d076f2ea19d2621ebdef31c1d0940a0d0327b77f7fb41210f71639c54a21a5"
         self.quickjs_hash = "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d"
         self.header = (
-            "package\\tversion\\tecosystem\\tsource_repository\\tsource_ref\\tsource_commit"
-            "\\tpackage_recipe_repository\\tpackage_recipe_ref\\tpackage_recipe_commit"
-            "\\tsource_path\\tbundled_path\\tsha256\\tnotice_kind\\n"
+            "package\tversion\tecosystem\tsource_repository\tsource_ref\tsource_commit"
+            "\tpackage_recipe_repository\tpackage_recipe_ref\tpackage_recipe_commit"
+            "\tsource_path\tbundled_path\tsha256\tnotice_kind\n"
         )
         self.rows = (
-            "nginx-module-njs\\t1.27.5.0.8.10-r1\\tapk\\tnginx/njs\\t0.8.10"
-            "\\t9d3e71ca656b920e3e63b0e647aca8e91669d29a\\tnginx/pkg-oss\\t1.27.5-1"
-            "\\t45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa\\tLICENSE\\t"
-            + self.njs_path + "\\t" + self.njs_hash + "\\tLICENSE_TEXT\\n"
-            + "nginx-module-njs\\t1.27.5.0.8.10-r1\\tapk\\tbellard/quickjs"
-            "\\t2024.07.24\\t6e2e68fd0896957f92eb6c242a2e048c1ef3cae0"
-            "\\tnginx/pkg-oss\\t1.27.5-1\\t45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa"
-            "\\tLICENSE\\t" + self.quickjs_path + "\\t" + self.quickjs_hash
-            + "\\tLICENSE_TEXT\\n"
+            "nginx-module-njs\t1.27.5.0.8.10-r1\tapk\tnginx/njs\t0.8.10"
+            "\t9d3e71ca656b920e3e63b0e647aca8e91669d29a\tnginx/pkg-oss\t1.27.5-1"
+            "\t45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa\tLICENSE\t"
+            + self.njs_path + "\t" + self.njs_hash + "\tLICENSE_TEXT\n"
+            + "nginx-module-njs\t1.27.5.0.8.10-r1\tapk\tbellard/quickjs"
+            "\t2024.07.24\t6e2e68fd0896957f92eb6c242a2e048c1ef3cae0"
+            "\tnginx/pkg-oss\t1.27.5-1\t45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa"
+            "\tLICENSE\t" + self.quickjs_path + "\t" + self.quickjs_hash
+            + "\tLICENSE_TEXT\n"
         )
 
     def test_accepts_exact_njs_and_quickjs_notices_for_pinned_package_recipe(self):
