@@ -732,3 +732,22 @@ Dashboard:
 Цей запуск покращив інвентаризацію, але не закрив ліцензійний review. Debian bundles містять пакетні copyright notices, проте SBOM все ще має численні unresolved LicenseRef terms і manual-review flags. Dashboard має значний обсяг пакетів без прямого або shared-source notice match. Зберігати оригінальний SPDX без guessed replacements.
 
 Усі три container images залишаються **не cleared для комерційного розповсюдження** до завершення source-to-binary/file-level mapping, перевірки обов'язкових notices та окремого review Paper API/server distribution. Цей аудит не є юридичним висновком чи дозволом на реліз.
+
+
+## Exact Alpine recipe review: libpng, TIFF and tzdata. 18 Dec 2026
+
+Reviewed the exact Alpine aports recipes pinned by the latest Dashboard artifact from Container Build run `50170152882` (artifact `17170875061`, Dashboard Alpine 3.21.3). This is source-recipe evidence only; no SPDX expressions or notice mappings were changed.
+
+| Runtime package | Exact recipe commit | Recipe declaration and packaging behavior | Evidence conclusion |
+|---|---|---|---|
+| `libpng 1.6.47-r0` | [b7f398fb](https://github.com/alpinelinux/aports/commit/b7f398fb35c0533ad2b0d3b693c09dcb08eb5974) | Declares `license="Libpng"`; defines `libpng-doc`; runtime `package()` runs upstream `make install`. | The exact-version doc inventory contains no `libpng-doc` files. The runtime image has no mapped libpng license text. Preserve the non-SPDX `Libpng` identifier and unresolved notice coverage. The recipe alone does not establish which upstream license file applies to the installed shared library. |
+| `tiff 4.7.0-r0` | [cb62264d](https://github.com/alpinelinux/aports/commit/cb62264d3973d8a6ffb6b9b97ddf44705183bd54) | Declares `license="libtiff"`; defines `tiff-doc`; runtime `package()` runs CMake install. | The exact-version doc inventory contains no `tiff-doc` files. No TIFF license text is mapped into the final image. Preserve `libtiff` as a custom identifier; source-file scope and notice delivery remain open. |
+| `tzdata 2025b-r0` | [c4a545b4](https://github.com/alpinelinux/aports/commit/c4a545b4457088daf2edfe933fecbaa8eeb774a4) | Declares `license="Public-Domain"`; builds from three source archives: IANA tzcode, IANA tzdata and POSIXTZ. Runtime packaging installs zoneinfo data, `zic`, `zdump` and the POSIXTZ utility. The `tzdata-doc` subpackage is conditional on the docs meta-package plus `tzdata-utils`, and its recipe comment says those docs are for the utils, not the main package. | The scanner records `LicenseRef-Public-Domain`, and the exact-version doc inventory has no tzdata notice. Do not normalize this to an SPDX expression from the package declaration alone. Review all three source origins and the files shipped in the runtime package before making a conclusion. |
+
+### Audit impact
+
+- The latest Dashboard artifact still reports 68 runtime packages, 9 unresolved `LicenseRef` terms, 6 packages without a usable expression, 41 manual-review flags and 54 packages without a direct/shared-source notice candidate.
+- The three recipes above provide exact version-pinned source metadata and explain why a documentation subpackage notice was not present in the final image. They do not prove that the relevant upstream legal text was delivered.
+- No new notice was copied into the image. No `license_declared` or SPDX field was rewritten. No candidate was promoted to verified or cleared.
+- Next evidence needed: inspect the exact upstream legal files for the pinned source archives, determine which files/components are installed by each package, then deliberately bundle applicable notices and rerun the final-image audit. The five Nginx packages remain a separate unresolved source-revision and license-expression task.
+- The container-image commercial distribution gate remains open. This is a technical evidence record, not legal advice or release approval.
