@@ -8,9 +8,14 @@ use std::time::Duration;
 use tokio::time::{MissedTickBehavior, interval, sleep};
 
 /// Publishes one event to its configured destination.
+///
+/// The outbox worker provides at-least-once delivery. A publisher may receive
+/// the same event more than once when delivery succeeds but acknowledgement is
+/// lost, the lease expires, or the delivery timeout is reached. Publishers
+/// should use the event ID for destination-side deduplication when supported.
 #[async_trait]
 pub trait EventPublisher: Send + Sync {
-    /// Publishes an event. Implementations must be idempotent by event ID.
+    /// Publishes an event. The same event ID may be published more than once.
     async fn publish(&self, event: &OutboxMessage) -> Result<(), PublishError>;
 }
 
@@ -46,6 +51,9 @@ pub struct BatchReport {
 }
 
 /// Processes durable outbox events using bounded leases and retry scheduling.
+///
+/// Delivery is at-least-once, not exactly-once. A timeout or lost acknowledgement
+/// can cause a destination to receive an event again on a later attempt.
 pub struct OutboxWorker<P> {
     repository: PostgresServerRepository,
     publisher: P,

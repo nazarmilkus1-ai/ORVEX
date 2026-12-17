@@ -81,7 +81,7 @@ Do not expose tokens in logs or analytics. SMTP credentials belong only in deplo
 ### Profile, team and invitations
 
 - `GET /api/v1/account/profile`: returns the authenticated user's ID, email, display name, email verification timestamp and account creation timestamp. Requires `account.read`.
-- `PUT /api/v1/account/profile`: updates the authenticated user's display name. Email changes are intentionally handled by a separate confirmation flow, not this endpoint.
+- `PUT /api/v1/account/profile`: updates only the authenticated user's own display name and optional preferences. It is self-service and does not require `account.read`; it cannot update another user's profile. Email changes are handled by a separate confirmation flow.
 - `POST /api/v1/account/email-change/request`: requires the current password and a new email address. It sends a one-time confirmation link to the new address and a security notice to the current address. The existing email remains primary until confirmation.
 - `GET /api/v1/account/members`: lists members of the active account, their status, join date and assigned role names. Requires `users.read`.
 - `PUT /api/v1/account/members/{user_id}/status`: suspends or reactivates a member with a required reason. Requires `users.manage`. Suspension revokes refresh sessions for that account immediately. The protected Owner membership cannot be changed.
@@ -126,7 +126,7 @@ The authorization middleware verifies JWT signature, expiry, issuer and audience
 
 Implemented: local email/password registration, email verification and resend requests, password reset request and confirmation, authenticated password change, login, access-token issuance, refresh rotation and revocation, account creation, profile read/update, member directory, member suspension/reactivation/removal with a paginated audit-history endpoint, email invitations and acceptance, Owner role, custom roles, permission catalog, role assignment, role-creation, role-permission and member role-assignment audit events, and live database-backed authorization.
 
-Still required before calling Identity production-complete: configure and deploy the SMTP worker, account invitations and member management endpoints, active-session listing and revocation, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for remaining security and invitation changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
+Still required before calling Identity production-complete: deploy and configure the SMTP worker; provide real OAuth credentials and callback URLs for each enabled provider; run end-to-end tests for email delivery, OAuth, 2FA, invitations, member management and session revocation; configure operational monitoring and incident response; and complete an independent security review. The listed identity and authorization endpoints are implemented. Access JWTs are bound to their issuing refresh-session row. The API checks that row on every protected request, so logout, password changes, password resets, session revocation, account suspension, refresh-token reuse detection and session expiry invalidate associated access tokens immediately.
 
 Do not expose the HS256 secret to dashboard clients. Supply it only as a deployment secret. Never commit real credentials.
 
@@ -183,7 +183,7 @@ Security-relevant identity actions are written to the account audit stream in th
 - The current browser session is identified by comparing the HttpOnly refresh-cookie hash on the server. It cannot be revoked through the remote-session endpoint; use logout instead.
 - Refresh sessions have a 30-day inactivity expiry and a 90-day absolute lifetime measured from the original login. Token rotation extends the inactivity expiry but preserves the original `created_at`, so continuous activity cannot extend a session beyond 90 days.
 - When the absolute lifetime is reached, the API revokes every active refresh token in that session family, writes `auth.session_absolute_expired` to the account audit stream, returns `401 Unauthorized`, and clears the refresh cookie. The user must sign in again.
-- Access tokens remain short-lived (15 minutes). A previously issued access token can remain valid until its own expiry after the refresh session reaches its absolute lifetime.
+- Access tokens remain short-lived (15 minutes) and are bound to their issuing refresh-session row. The API checks the session on every protected request. Once the 90-day absolute lifetime is reached, the associated access token is rejected immediately, even if its JWT expiry is later.
 - Session metadata includes creation time, expiry, last refresh time and a bounded User-Agent string. IP addresses and refresh-token values are not stored or exposed.
 - The migration grants the two session permissions to existing Owner roles and to future Owner roles through the permission catalog.
 

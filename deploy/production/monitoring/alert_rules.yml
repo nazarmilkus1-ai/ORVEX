@@ -1,0 +1,52 @@
+groups:
+  - name: orvex-platform
+    rules:
+      - alert: OrvexApiUnavailable
+        expr: up{job="orvex-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: ORVEX API metrics endpoint is unavailable
+      - alert: OrvexWorkerUnavailable
+        expr: up{job="orvex-email-worker"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: ORVEX email worker metrics endpoint is unavailable
+      - alert: OrvexApiHighServerErrorRate
+        expr: rate(orvex_http_responses_total{status_class="5xx"}[5m]) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: ORVEX API is returning sustained server errors
+      - alert: OrvexApiHighRequestLatency
+        expr: histogram_quantile(0.95, sum(rate(orvex_http_request_duration_seconds_bucket[5m])) by (le)) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: ORVEX API p95 request latency is above one second
+      - alert: OrvexWorkerBatchErrors
+        expr: increase(orvex_worker_batch_errors_total[10m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: ORVEX worker encountered outbox processing errors
+      - alert: OrvexWorkerRepeatedDeliveryRetries
+        expr: increase(orvex_worker_events_retried_total[10m]) >= 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: ORVEX worker is repeatedly retrying outbox delivery
+      - alert: OrvexWorkerNoRecentBatchCompletion
+        expr: time() - orvex_worker_last_batch_timestamp_seconds > 3600
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: ORVEX worker has not completed an outbox batch for one hour
