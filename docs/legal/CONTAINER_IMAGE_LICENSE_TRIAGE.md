@@ -790,3 +790,26 @@ The five Dashboard packages previously lacking a usable Alpine `c:` source commi
 - The NGINX package-level notice does not automatically cover separately packaged runtime dependencies such as GeoIP, GD, libxml2 or libxslt. Keep those dependencies in their own package/file review.
 - No SPDX expression, package metadata, image contents, or notice mapping was changed by this source review. No package was marked cleared. Next step is to add verified QuickJS and any required current njs notice to the generated Dashboard legal bundle, rerun the exact final-image audit, and confirm the package-to-source file scope.
 - Commercial distribution clearance remains open. This is a technical evidence record, not legal advice or release approval.
+
+
+## NJS and QuickJS runtime notice delivery implementation. 18 Dec 2026
+
+The exact upstream license files for the pinned NGINX njs module dependencies have now been added to the Dashboard runtime image build inputs.
+
+| Component | Exact source pin | Notice file | SHA-256 |
+|---|---|---|---|
+| njs | `nginx/njs`, tag `0.8.10`, commit `9d3e71ca656b920e3e63b0e647aca8e91669d29a` | `docs/legal/licenses/NJS-0.8.10-LICENSE` | `e6d076f2ea19d2621ebdef31c1d0940a0d0327b77f7fb41210f71639c54a21a5` |
+| QuickJS | `bellard/quickjs`, version `2024.07.24`, commit `6e2e68fd0896957f92eb6c242a2e048c1ef3cae0` | `docs/legal/licenses/QUICKJS-2024.07.24-LICENSE` | `598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d` |
+
+Both files are copied into `/usr/share/licenses/ORVEX/` in the final Dashboard image. The image also carries `external-runtime-notice-map.tsv`, which binds each notice to the exact APK package name/version, upstream repository/ref/commit, the exact `nginx/pkg-oss` packaging tag/commit, source path, runtime destination path and SHA-256.
+
+The audit parser now accepts this narrow external-source mapping only for `nginx-module-njs 1.27.5.0.8.10-r1`, the pinned pkg-oss recipe commit, and the two allowlisted upstream source commits. It checks the bytes present in the final image against the manifest hashes. Multiple verified source notices can now map to one runtime package. Unit tests cover valid dual-source mapping, wrong recipe commit, altered notice bytes and package-version mismatch.
+
+### Validation status
+
+- Source license files and their pinned repository commits were inspected.
+- Dashboard Dockerfile copies both texts and the external mapping manifest into the final runtime stage.
+- SPDX declarations and package metadata were not rewritten.
+- No package is marked commercially cleared.
+- The exact-head Container Build must complete, and the resulting Dashboard artifact must show both notice files extracted and both source mappings as verified before this delivery gap is considered closed.
+- Other NGINX dependencies and the wider container-image legal review remain open. Commercial distribution clearance remains blocked pending the complete source-to-binary and notice review.
