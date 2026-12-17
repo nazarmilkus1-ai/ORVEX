@@ -687,3 +687,48 @@ The Dashboard artifact retains 54 packages without direct/shared-source notice c
 The latest artifact confirms the current audit implementation and notice inventory on the rebased PR #7 head. It does not resolve the package-level legal questions or establish distribution clearance. Preserve original SPDX expressions. Do not convert candidate mappings into final license conclusions without file-level evidence and legal review.
 
 All five PR #7 workflows passed on this exact head: Container Build `50127890471`, Dashboard CI `50127889998`, Paper Plugin CI `50127890069`, Rust CI `50127890063`, and dependency-lock verification `50127889974`.
+
+
+## Повторний аудит runtime-образів на PR #15. 18.12.2026
+
+Перевірено audit bundles із Container Build run `50168561544` на head `2a9e47d6919138a277543a8051f0ff7f4476f02846f87c2125579c24c1b6b085`:
+
+- API Debian 12: artifact `17168083887`.
+- Worker Debian 12: artifact `17169243192`.
+- Dashboard Alpine 3.21.3: artifact `17167334255`.
+
+ZIP bundles завантажено та розпаковано. Підрахунки нижче взято з кожного `CONTAINER_IMAGE_LICENSE_AUDIT.md`, а не перенесено зі старих запусків.
+
+### Актуальні audit counts
+
+| Image | Runtime packages | Declared NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts | Direct notice matches | Shared-source candidates | No direct/shared match |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| API | 106 | 19 | 79 | 21 | 103 | 106 | 104 | 2 | 0 |
+| Worker | 91 | 14 | 68 | 15 | 89 | 91 | 89 | 2 | 0 |
+| Dashboard | 68 | 0 | 9 | 6 | 41 | 8 | 5 | 9 | 54 |
+
+Додатково:
+- API та Worker: 0 package mappings до license/copying texts, 0 до patent notices, усі runtime packages мають copyright notice mapping.
+- Dashboard: 7 mappings до license/copying texts, 3 до patent notices, 5 до copyright notices.
+- Відсутність прямого filename match не доводить відсутність потрібного notice. Для Alpine 54 пакети потребують кореляції з точними source package/file lists та їхніми notice-файлами.
+- Наявність notice-файлу не доводить, що він покриває кожен встановлений binary або bundled component.
+
+### Свіжі unresolved entries
+
+API та Worker зберігають unresolved сімейства з Debian core, GCC runtime, glibc, libcrypt, libgcrypt, GnuTLS, SELinux/libsemanage, libtasn1 і tzdata. API додатково має unresolved MIT Kerberos packages, librtmp та libssh2. Точні версії та повний перелік залишаються в `package-inventory.csv` кожного artifact.
+
+Dashboard:
+- `nginx 1.27.5-r1`
+- `nginx-module-geoip 1.27.5-r1`
+- `nginx-module-image-filter 1.27.5-r1`
+- `nginx-module-njs 1.27.5.0.8.10-r1`
+- `nginx-module-xslt 1.27.5-r1`
+- `tzdata 2025b-r0`
+
+П'ять Nginx COPYRIGHT файлів присутні. Їхні BSD-style умови залишаються candidate evidence, а не підтвердженим file-level mapping. Для Alpine tzdata потрібне точне source notice. Не переносити висновки між версіями пакетів без звірки.
+
+### Висновок та release gate
+
+Цей запуск покращив інвентаризацію, але не закрив ліцензійний review. Debian bundles містять пакетні copyright notices, проте SBOM все ще має численні unresolved LicenseRef terms і manual-review flags. Dashboard має значний обсяг пакетів без прямого або shared-source notice match. Зберігати оригінальний SPDX без guessed replacements.
+
+Усі три container images залишаються **не cleared для комерційного розповсюдження** до завершення source-to-binary/file-level mapping, перевірки обов'язкових notices та окремого review Paper API/server distribution. Цей аудит не є юридичним висновком чи дозволом на реліз.
