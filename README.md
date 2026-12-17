@@ -110,7 +110,7 @@ The latest completed full staging verification on PR #9 exercised a disposable e
 
 - PostgreSQL migrations and API readiness.
 - Identity and authorization.
-- Paper 1.21.4 startup and plugin pairing.
+- Paper 26.3 build 277 startup and plugin pairing on Java 25.
 - Authenticated WebSocket handshake and heartbeat.
 - Server status and TPS/MSPT history.
 - Log ingestion and permission-checked log history.
@@ -248,7 +248,7 @@ flowchart TB
 | Persistence | PostgreSQL 17, SQLx | Accounts, sessions, servers, events, metrics and audit data. |
 | Worker | Rust | Outbox processing and background delivery. |
 | Dashboard | React, TypeScript, Vite | Browser interface for owners and staff. |
-| Paper plugin | Java 21, Paper API, Gradle | Server-side agent and supported game operations. |
+| Paper plugin | Java 25, Paper API 26.3, Gradle 9.9.4 | Server-side agent and supported game operations. |
 | Agent transport | WebSocket over TLS | Authenticated server-to-platform communication. |
 | CI | GitHub Actions | Tests, builds, dependency verification and staging checks. |
 | Deployment | Docker Compose | Development, staging and planned production topology. |
@@ -306,7 +306,7 @@ These steps are intended for contributors and local testing. They are not a prod
 | Node.js | 22 |
 | Java | 21 |
 | Gradle | 8.10.2 |
-| Minecraft server | Paper 1.21.4 for current integration tests |
+| Minecraft server | Paper 26.3 build 277 for current integration tests |
 | Docker | Docker Engine and Compose plugin for staging |
 
 ### 1. Clone the repository

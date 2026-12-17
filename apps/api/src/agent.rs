@@ -3003,9 +3003,9 @@ mod tests {
                     "message_type": "hello",
                     "payload": {
                         "plugin_version": "0.1.0",
-                        "paper_version": "Paper-1.21.4",
-                        "minecraft_version": "1.21.4",
-                        "java_version": "21",
+                        "paper_version": "Paper-26.3",
+                        "minecraft_version": "26.3",
+                        "java_version": "25",
                         "capabilities": ["heartbeat", "server.status"]
                     }
                 })
@@ -3534,9 +3534,9 @@ mod tests {
                     "message_type": "hello",
                     "payload": {
                         "plugin_version": "0.1.1",
-                        "paper_version": "Paper-1.21.4",
-                        "minecraft_version": "1.21.4",
-                        "java_version": "21",
+                        "paper_version": "Paper-26.3",
+                        "minecraft_version": "26.3",
+                        "java_version": "25",
                         "capabilities": ["heartbeat", "server.status"]
                     }
                 })
@@ -3844,9 +3844,9 @@ mod tests {
             "message_type": "hello",
             "payload": {
                 "plugin_version": "0.1.0",
-                "paper_version": "Paper-1.21.4",
-                "minecraft_version": "1.21.4",
-                "java_version": "21",
+                "paper_version": "Paper-26.3",
+                "minecraft_version": "26.3",
+                "java_version": "25",
                 "capabilities": ["heartbeat", "server.status"]
             }
         });
@@ -3878,9 +3878,9 @@ mod tests {
     fn hello_validation_enforces_required_metadata_and_capability_limits() {
         let valid = AgentHello {
             plugin_version: "0.1.0".to_owned(),
-            paper_version: "Paper-1.21.4".to_owned(),
-            minecraft_version: "1.21.4".to_owned(),
-            java_version: "21".to_owned(),
+            paper_version: "Paper-26.3".to_owned(),
+            minecraft_version: "26.3".to_owned(),
+            java_version: "25".to_owned(),
             capabilities: vec!["heartbeat".to_owned(), "server.status".to_owned()],
         };
         assert!(valid_hello(&valid));
