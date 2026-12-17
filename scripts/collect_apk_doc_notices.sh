@@ -96,10 +96,17 @@ safe_file_path() {
 
     [ -d "$base_dir" ] || return 1
     resolved_base="$(readlink -f "$base_dir")" || return 1
-    case "$resolved_base" in
-        "$resolved_root"/*) ;;
-        *) return 1 ;;
-    esac
+    if [ "$resolved_root" = "/" ]; then
+        case "$resolved_base" in
+            /*) ;;
+            *) return 1 ;;
+        esac
+    else
+        case "$resolved_base" in
+            "$resolved_root"/*) ;;
+            *) return 1 ;;
+        esac
+    fi
 
     resolved_file="$(readlink -f "$candidate")" || return 1
     case "$resolved_file" in
