@@ -83,5 +83,36 @@ jobs:
           fi
 
           git switch --force-create rebase-target "refs/remotes/origin/${head_ref}"
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" rebase "refs/remotes/origin/${base_ref}"
+          git switch --force-create rebase-target "refs/remotes/origin/${head_ref}"
+
+          # A historical README commit can conflict even when the final PR README
+          # is byte-for-byte identical to the selected base. In that one case,
+          # keep the base README. Never auto-resolve conflicts in other files.
+          base_readme_blob="$(git rev-parse "refs/remotes/origin/${base_ref}:README.md")"
+          head_readme_blob="$(git rev-parse "refs/remotes/origin/${head_ref}:README.md")"
+          base_readme="refs/remotes/origin/${base_ref}:README.md"
+          if [[ "$base_readme_blob" == "$head_readme_blob" ]] &&
+             git show "$base_readme" | grep -Fq 'docs/legal/THIRD_PARTY_NOTICES.md' &&
+             git show "$base_readme" | grep -Fq 'docs/legal/CONTAINER_IMAGE_LICENSE_TRIAGE.md'; then
+            echo "Final README is identical on base and PR head; historical README-only conflicts may keep base."
+            if ! git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" rebase "refs/remotes/origin/${base_ref}"; then
+              while [[ -d .git/rebase-merge || -d .git/rebase-apply ]]; do
+                conflicts="$(git diff --name-only --diff-filter=U)"
+                if [[ "$conflicts" != "README.md" ]]; then
+                  echo "::error::Rebase conflict is not limited to README.md; refusing automatic resolution."
+                  git rebase --abort
+                  exit 1
+                fi
+                git checkout --ours -- README.md
+                git add README.md
+                GIT_EDITOR=true git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" rebase --continue || true
+              done
+              if [[ -n "$(git status --porcelain)" ]]; then
+                echo "::error::Rebase did not finish with a clean worktree."
+                exit 1
+              fi
+            fi
+          else
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" rebase "refs/remotes/origin/${base_ref}"
+          fi
           git push --force-with-lease="refs/heads/${head_ref}:${remote_sha}" origin "HEAD:refs/heads/${head_ref}"
