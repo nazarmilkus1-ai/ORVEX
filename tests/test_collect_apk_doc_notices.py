@@ -95,6 +95,61 @@ R:LICENSE
                 "non-candidate documentation is indexed without hashing its contents",
             )
 
+    def test_skips_external_and_in_tree_symlinks_but_collects_regular_files(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            database = root / "installed"
+            doc_root = root / "rootfs"
+            package_dir = doc_root / "usr/share/doc/demo"
+            package_dir.mkdir(parents=True)
+            (package_dir / "NOTICE").write_text("trusted package notice\n", encoding="utf-8")
+            (package_dir / "COPYING-target").write_text("in-tree symlink target\n", encoding="utf-8")
+
+            outside = root / "outside.txt"
+            outside.write_text("external secret must not be collected\n", encoding="utf-8")
+            (package_dir / "LICENSE-external").symlink_to(outside)
+            (package_dir / "LICENSE-internal").symlink_to(package_dir / "COPYING-target")
+
+            database.write_text(
+                """P:demo-doc
+V:1.0-r0
+o:demo
+F:usr/share/doc/demo
+R:NOTICE
+R:COPYING-target
+R:LICENSE-external
+R:LICENSE-internal
+""",
+                encoding="utf-8",
+            )
+            bundle = root / "NOTICE.txt"
+            manifest = root / "notice-map.tsv"
+            inventory = root / "doc-files.tsv"
+            env = os.environ.copy()
+            env.update({
+                "APK_INSTALLED_DB": str(database),
+                "APK_DOC_ROOT": str(doc_root),
+            })
+
+            subprocess.run(
+                [str(SCRIPT), str(bundle), str(manifest), "usr/share/licenses/ORVEX/NOTICE.txt", str(inventory)],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+
+            bundle_text = bundle.read_text(encoding="utf-8")
+            self.assertIn("trusted package notice", bundle_text)
+            self.assertNotIn("external secret must not be collected", bundle_text)
+            self.assertNotIn("in-tree symlink target", bundle_text)
+            with manifest.open(newline="", encoding="utf-8") as handle:
+                notice_rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual({row["source_path"] for row in notice_rows}, {"usr/share/doc/demo/NOTICE"})
+            with inventory.open(newline="", encoding="utf-8") as handle:
+                inventory_rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual({row["doc_path"] for row in inventory_rows}, {"usr/share/doc/demo/NOTICE"})
+
     def test_fails_when_apk_database_is_missing(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
