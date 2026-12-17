@@ -377,5 +377,83 @@ R:UTC
             "SHARED_SOURCE_PACKAGE_CANDIDATE", "PATENT_NOTICE"
         )])
 
+
+class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
+    def setUp(self):
+        self.njs_path = "usr/share/licenses/ORVEX/nginx-njs-0.8.10/LICENSE"
+        self.quickjs_path = "usr/share/licenses/ORVEX/quickjs-2024.07.24/LICENSE"
+        self.njs_hash = "bd55cc776217170404ba3aad1ac8c06ab6c2d56d48f8974ef539dfb33700b088"
+        self.quickjs_hash = "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d"
+        self.header = (
+            "package\\tversion\\tecosystem\\tsource_repository\\tsource_ref\\tsource_commit"
+            "\\tpackage_recipe_repository\\tpackage_recipe_ref\\tpackage_recipe_commit"
+            "\\tsource_path\\tbundled_path\\tsha256\\tnotice_kind\\n"
+        )
+        self.rows = (
+            "nginx-module-njs\\t1.27.5.0.8.10-r1\\tapk\\tnginx/njs\\t0.8.10"
+            "\\t9d3e71ca656b920e3e63b0e647aca8e91669d29a\\tnginx/pkg-oss\\t1.27.5-1"
+            "\\t45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa\\tLICENSE\\t"
+            + self.njs_path + "\\t" + self.njs_hash + "\\tLICENSE_TEXT\\n"
+            + "nginx-module-njs\\t1.27.5.0.8.10-r1\\tapk\\tbellard/quickjs"
+            "\\t2024.07.24\\t6e2e68fd0896957f92eb6c242a2e048c1ef3cae0"
+            "\\tnginx/pkg-oss\\t1.27.5-1\\t45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa"
+            "\\tLICENSE\\t" + self.quickjs_path + "\\t" + self.quickjs_hash
+            + "\\tLICENSE_TEXT\\n"
+        )
+
+    def test_accepts_exact_njs_and_quickjs_notices_for_pinned_package_recipe(self):
+        verified = AUDIT.parse_external_runtime_notice_map(
+            self.header + self.rows,
+            {self.njs_path: self.njs_hash, self.quickjs_path: self.quickjs_hash},
+        )
+        key = ("nginx-module-njs", "1.27.5.0.8.10-r1", "apk")
+        self.assertEqual(len(verified[key]), 2)
+        self.assertEqual({item[0] for item in verified[key]}, {"nginx/njs", "bellard/quickjs"})
+        packages = [{
+            "name": key[0], "versionInfo": key[1],
+            "externalRefs": [{"referenceLocator": "pkg:apk/alpine/nginx-module-njs@1.27.5.0.8.10-r1"}],
+        }]
+        rows = AUDIT.build_package_notice_map(
+            packages,
+            [("nginx-module-njs", key[1], "apk", "usr/lib/nginx/modules/ngx_http_js_module.so", "apk-installed-db")],
+            {self.njs_path, self.quickjs_path},
+            verified_package_notices=verified,
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({row[3] for row in rows}, {"nginx/njs", "bellard/quickjs"})
+        self.assertTrue(all(row[5] == "VERIFIED_SOURCE_NOTICE_CANDIDATE" for row in rows))
+
+    def test_rejects_unapproved_recipe_or_changed_notice_bytes(self):
+        altered = self.rows.replace("45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "0" * 40, 1)
+        self.assertEqual(
+            AUDIT.parse_external_runtime_notice_map(
+                self.header + altered,
+                {self.njs_path: self.njs_hash, self.quickjs_path: self.quickjs_hash},
+            ),
+            {("nginx-module-njs", "1.27.5.0.8.10-r1", "apk"): [
+                ("bellard/quickjs", self.quickjs_path, "LICENSE_TEXT",
+                 "6e2e68fd0896957f92eb6c242a2e048c1ef3cae0", "LICENSE")
+            ]},
+        )
+        self.assertEqual(
+            AUDIT.parse_external_runtime_notice_map(
+                self.header + self.rows,
+                {self.njs_path: "0" * 64, self.quickjs_path: self.quickjs_hash},
+            )[("nginx-module-njs", "1.27.5.0.8.10-r1", "apk")],
+            [("bellard/quickjs", self.quickjs_path, "LICENSE_TEXT",
+              "6e2e68fd0896957f92eb6c242a2e048c1ef3cae0", "LICENSE")],
+        )
+
+    def test_rejects_other_package_versions(self):
+        changed = self.rows.replace("1.27.5.0.8.10-r1", "1.27.5.0.8.11-r1")
+        self.assertEqual(
+            AUDIT.parse_external_runtime_notice_map(
+                self.header + changed,
+                {self.njs_path: self.njs_hash, self.quickjs_path: self.quickjs_hash},
+            ),
+            {},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
