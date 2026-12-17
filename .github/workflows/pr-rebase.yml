@@ -83,7 +83,6 @@ jobs:
           fi
 
           git switch --force-create rebase-target "refs/remotes/origin/${head_ref}"
-          git switch --force-create rebase-target "refs/remotes/origin/${head_ref}"
 
           # A historical README commit can conflict even when the final PR README
           # is byte-for-byte identical to the selected base. In that one case,
