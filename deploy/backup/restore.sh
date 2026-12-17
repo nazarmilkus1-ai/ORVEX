@@ -20,7 +20,7 @@ snapshot_id="$1"
 [[ -n "${PGSERVICEFILE:-}" && -f "$PGSERVICEFILE" && ! -L "$PGSERVICEFILE" ]] || fail "PGSERVICEFILE must point to a regular, non-symlink service file."
 [[ -n "${PGPASSFILE:-}" && -s "$PGPASSFILE" && -f "$PGPASSFILE" && ! -L "$PGPASSFILE" ]] || fail "PGPASSFILE must point to a non-empty, regular, non-symlink password file."
 
-for command_name in restic pg_restore psql; do
+for command_name in restic pg_restore psql stat id; do
   command -v "$command_name" >/dev/null 2>&1 || fail "Required command is missing: $command_name."
 done
 
