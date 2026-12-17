@@ -20,9 +20,21 @@ jobs:
       github.actor == github.repository_owner
     runs-on: ubuntu-latest
     steps:
+      - name: Require a token that can trigger follow-up CI
+        env:
+          REBASE_TOKEN: ${{ secrets.ORVEX_REBASE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${REBASE_TOKEN}" ]]; then
+            echo "::error::Add the ORVEX_REBASE_TOKEN Actions secret. It needs Contents: Read and write and Pull requests: Read."
+            exit 1
+          fi
+
       - name: Check out trusted default branch
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          token: ${{ secrets.ORVEX_REBASE_TOKEN }}
           persist-credentials: true
           fetch-depth: 0
 
@@ -57,7 +69,8 @@ jobs:
               ;;
           esac
 
-          git fetch origin "refs/heads/${base_ref}:refs/remotes/origin/${base_ref}"                            "refs/heads/${head_ref}:refs/remotes/origin/${head_ref}"
+          git fetch origin "refs/heads/${base_ref}:refs/remotes/origin/${base_ref}" \
+                           "refs/heads/${head_ref}:refs/remotes/origin/${head_ref}"
           remote_sha="$(git rev-parse "refs/remotes/origin/${head_ref}")"
           if [[ "$remote_sha" != "$head_sha" ]]; then
             echo "::error::PR head changed during validation. Retry with a fresh comment."
