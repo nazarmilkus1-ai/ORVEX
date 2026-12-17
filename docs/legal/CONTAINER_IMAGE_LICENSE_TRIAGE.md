@@ -668,3 +668,22 @@ All five workflows on exact PR #7 head `fc30efc13c62323a63dfc330c0dc88ea7e3c158e
 - Dashboard CI `49999968555`
 
 This closes the current CI run, not the license review. The container images remain uncleared for proprietary commercial distribution until package/file scope, required notice delivery, and license compatibility are reviewed. This document is a technical evidence record, not legal advice or release approval. PR #7 remains Draft/open/unmerged.
+
+
+## Exact-head audit refresh after PR stack rebase. 17 Dec 2026
+
+Container Build run `50127890471` completed successfully on the current PR #7 head `97de672d18b4d98fcf1b45ed2888a8d11652a4b450e74ce45f71cb374982544c`. The three audit bundles were downloaded and inspected.
+
+| Image | Artifact ID | Runtime packages | Declared NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Direct notice matches | Shared-source candidates | No direct/shared candidate |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17151380377` | 106 | 19 | 79 | 21 | 103 | 104 | 2 | 0 |
+| Worker / Debian 12 | `17151625986` | 91 | 14 | 68 | 15 | 89 | 89 | 2 | 0 |
+| Dashboard / Alpine 3.21.3 | `17151660708` | 68 | 0 | 9 | 6 | 41 | 5 | 9 | 54 |
+
+The API and Worker artifacts still report 0 packages without a direct/shared-source notice candidate, but this is not equivalent to complete license mapping. Both images retain substantial unresolved SPDX expressions and manual-review flags. In particular, GCC runtime, glibc, libxcrypt, GnuTLS, Kerberos and other mixed-license package families still require source-file-to-installed-file scope confirmation.
+
+The Dashboard artifact retains 54 packages without direct/shared-source notice candidates. Its five Nginx packages and `tzdata` still have no usable license expression. The notice bundle contains eight legal-text files, including the Alpine OS notice bundle, Brotli MIT license and five Nginx COPYRIGHT files. The audit still records 9 unresolved LicenseRef terms, 6 packages without a usable expression and 41 manual-review flags. Existing AOM, libjpeg-turbo, libmd, libpng and TIFF source/file-scope limitations remain open.
+
+The latest artifact confirms the current audit implementation and notice inventory on the rebased PR #7 head. It does not resolve the package-level legal questions or establish distribution clearance. Preserve original SPDX expressions. Do not convert candidate mappings into final license conclusions without file-level evidence and legal review.
+
+All five PR #7 workflows passed on this exact head: Container Build `50127890471`, Dashboard CI `50127889998`, Paper Plugin CI `50127890069`, Rust CI `50127890063`, and dependency-lock verification `50127889974`.
