@@ -210,6 +210,13 @@ struct OAuthStateRow {
     link_session_id: Option<Uuid>,
 }
 
+
+fn oauth_link_state_is_consistent(
+    link_user_id: Option<Uuid>,
+    link_session_id: Option<Uuid>,
+) -> bool {
+    link_user_id.is_some() == link_session_id.is_some()
+}
 #[derive(Deserialize)]
 struct OAuthTokenResponse {
     access_token: String,
@@ -2658,6 +2665,11 @@ async fn social_callback(
 
     if social_user.subject.is_empty() || social_user.subject.len() > 255 {
         return social_redirect(&state, "/auth/login?oauth_error=invalid_profile", true);
+    }
+
+    if !oauth_link_state_is_consistent(oauth_state.link_user_id, oauth_state.link_session_id) {
+        tracing::warn!(provider, "OAuth state has an incomplete social-link binding");
+        return social_redirect(&state, "/dashboard?social_link_error=1", true);
     }
 
     if let (Some(link_user_id), Some(link_session_id)) =
@@ -6957,5 +6969,23 @@ mod two_factor_crypto_tests {
         assert_eq!(codes.len(), 10);
         assert_eq!(unique.len(), 10);
         assert!(codes.iter().all(|code| code.len() == 64));
+    }
+}
+
+
+#[cfg(test)]
+mod oauth_link_state_tests {
+    use super::oauth_link_state_is_consistent;
+    use uuid::Uuid;
+
+    #[test]
+    fn social_link_state_requires_both_user_and_session_ids() {
+        let user_id = Uuid::new_v4();
+        let session_id = Uuid::new_v4();
+
+        assert!(oauth_link_state_is_consistent(None, None));
+        assert!(oauth_link_state_is_consistent(Some(user_id), Some(session_id)));
+        assert!(!oauth_link_state_is_consistent(Some(user_id), None));
+        assert!(!oauth_link_state_is_consistent(None, Some(session_id)));
     }
 }
