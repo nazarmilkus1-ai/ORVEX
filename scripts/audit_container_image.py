@@ -139,6 +139,11 @@ def build_package_notice_map(packages, installed_rows, notice_paths, package_sou
                 (name, version, ecosystem, source_package, path, "DIRECT_PACKAGE_PATH_MATCH", kind)
                 for path, kind in direct
             )
+            if verified:
+                verified_items = verified if isinstance(verified, list) else [verified]
+                for verified_item in verified_items:
+                    verified_source, path, kind, _commit, _source_path = verified_item
+                    result.append((name, version, ecosystem, verified_source, path, "VERIFIED_SOURCE_NOTICE_CANDIDATE", kind))
         elif verified:
             verified_items = verified if isinstance(verified, list) else [verified]
             for verified_item in verified_items:
