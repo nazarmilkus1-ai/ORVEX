@@ -679,6 +679,22 @@ type ServerPlayerData = {
   last_seen_at: string;
   online: boolean;
 };
+type ModerationActionData = {
+  id: string;
+  player_uuid: string;
+  action: "kick" | "ban" | "unban";
+  reason: string | null;
+  expires_at: string | null;
+  status: "queued" | "sent" | "running" | "succeeded" | "failed" | "expired" | "unknown";
+  result_code: string | null;
+  result_message: string | null;
+  delivery_attempts: number;
+  created_at: string;
+  delivery_expires_at: string;
+  dispatched_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+};
 type CreatedServerData = {
   id: string;
   name: string;
@@ -851,6 +867,175 @@ function ServerCommandPanel({ serverId, session, online }: { serverId: string; s
   );
 }
 
+function ServerModerationPanel({ server, session, online, canModerate, canReadHistory }: {
+  server: ServerData;
+  session: SessionData;
+  online: boolean;
+  canModerate: boolean;
+  canReadHistory: boolean;
+}) {
+  const [action, setAction] = useState<"kick" | "ban" | "unban">("kick");
+  const [playerUuid, setPlayerUuid] = useState("");
+  const [reason, setReason] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
+  const [history, setHistory] = useState<ModerationActionData[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+
+  useEffect(() => {
+    if (!canReadHistory) return;
+    return startPolling<ModerationActionData[]>({
+      intervalMs: 2_000,
+      fetchSnapshot: () => protectedRequest<ModerationActionData[]>(
+        `/api/v1/servers/${server.id}/moderation-actions?limit=50`,
+        session,
+      ),
+      onSnapshot: setHistory,
+      onError: (error) => setNotice({
+        kind: "error",
+        message: error instanceof Error ? error.message : "Не вдалося завантажити історію модерації.",
+      }),
+    });
+  }, [server.id, session.access_token, canReadHistory]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const uuid = playerUuid.trim();
+    const normalizedReason = reason.trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid)) {
+      setNotice({ kind: "error", message: "Введи коректний UUID гравця." });
+      return;
+    }
+    if (action !== "unban" && !normalizedReason) {
+      setNotice({ kind: "error", message: "Для kick і ban потрібна причина." });
+      return;
+    }
+    if (normalizedReason.length > 256 || /[\u0000-\u001f\u007f]/.test(normalizedReason)) {
+      setNotice({ kind: "error", message: "Причина має містити до 256 символів без керувальних символів." });
+      return;
+    }
+    if (expiresAt && action !== "ban") {
+      setNotice({ kind: "error", message: "Строк дії задається лише для ban." });
+      return;
+    }
+    const expiry = expiresAt ? new Date(expiresAt) : null;
+    if (expiry && (!Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now()
+        || expiry.getTime() > Date.now() + 3650 * 24 * 60 * 60 * 1000)) {
+      setNotice({ kind: "error", message: "Дата завершення має бути в майбутньому, не далі ніж через 10 років." });
+      return;
+    }
+
+    const actionLabel = action === "kick" ? "відключити гравця" : action === "ban" ? "заблокувати гравця" : "зняти блокування";
+    const confirmation = [
+      `Сервер: ${server.name}`,
+      `Дія: ${actionLabel}`,
+      `UUID: ${uuid}`,
+      normalizedReason ? `Причина: ${normalizedReason}` : null,
+      expiry ? `До: ${expiry.toLocaleString()}` : action === "ban" ? "Строк: назавжди" : null,
+    ].filter(Boolean).join("\n");
+    if (!window.confirm(`Підтверди дію модерації.\n\n${confirmation}`)) return;
+
+    setBusy(true);
+    setNotice(null);
+    try {
+      const created = await protectedRequest<ModerationActionData>(
+        `/api/v1/servers/${server.id}/moderation-actions`,
+        session,
+        "POST",
+        {
+          action,
+          player_uuid: uuid,
+          ...(normalizedReason ? { reason: normalizedReason } : {}),
+          ...(expiry ? { expires_at: expiry.toISOString() } : {}),
+        },
+      );
+      setHistory((current) => [created, ...current.filter((item) => item.id !== created.id)].slice(0, 50));
+      setPlayerUuid("");
+      setReason("");
+      setExpiresAt("");
+      setNotice({ kind: "success", message: "Дію модерації додано до черги." });
+    } catch (error) {
+      setNotice({ kind: "error", message: error instanceof Error ? error.message : "Не вдалося створити дію модерації." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const statusLabels: Record<ModerationActionData["status"], string> = {
+    queued: "У черзі",
+    sent: "Відправлено",
+    running: "Виконується",
+    succeeded: "Виконано",
+    failed: "Помилка",
+    expired: "Прострочено",
+    unknown: "Результат невідомий",
+  };
+  const actionLabels: Record<ModerationActionData["action"], string> = {
+    kick: "Kick",
+    ban: "Ban",
+    unban: "Unban",
+  };
+
+  return (
+    <section className="server-moderation-panel">
+      <div className="section-heading">
+        <h4>Модерація гравців</h4>
+        <span>{canReadHistory ? "Історія останніх 50 дій" : "Керування доступне за дозволом"}</span>
+      </div>
+      {canModerate && (
+        <form className="server-moderation-form" onSubmit={submit}>
+          <label>Дія
+            <select
+              value={action}
+              onChange={(event) => {
+                const nextAction = event.target.value as "kick" | "ban" | "unban";
+                setAction(nextAction);
+                if (nextAction !== "ban") setExpiresAt("");
+              }}
+              disabled={!online || busy}
+            >
+              <option value="kick">Kick, відключити онлайн-гравця</option>
+              <option value="ban">Ban, заблокувати за UUID</option>
+              <option value="unban">Unban, зняти блокування</option>
+            </select>
+          </label>
+          <label>UUID гравця
+            <input value={playerUuid} onChange={(event) => setPlayerUuid(event.target.value)} maxLength={36} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" disabled={!online || busy} required />
+          </label>
+          <label>Причина {action === "unban" ? "(необов'язково)" : ""}
+            <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={256} placeholder="Причина дії модерації" disabled={!online || busy} required={action !== "unban"} />
+          </label>
+          {action === "ban" && (
+            <label>Завершення блокування (необов'язково)
+              <input type="datetime-local" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} disabled={!online || busy} />
+            </label>
+          )}
+          <button className="primary-button" type="submit" disabled={!online || busy || !playerUuid.trim()}>
+            {busy ? "Надсилаємо…" : "Підтвердити дію"}
+          </button>
+        </form>
+      )}
+      {!online && <div className="field-hint">Модерація доступна, коли Paper-плагін підключений.</div>}
+      <NoticeView notice={notice} />
+      {canReadHistory && (history.length > 0 ? (
+        <div className="server-moderation-list">
+          {history.slice(0, 12).map((item) => (
+            <div className="server-moderation-row" key={item.id}>
+              <div>
+                <strong>{actionLabels[item.action]} · {item.player_uuid}</strong>
+                {item.reason && <small>Причина: {item.reason}</small>}
+                {item.result_message && <small>{item.result_message}</small>}
+                <time>{new Date(item.created_at).toLocaleString()}</time>
+              </div>
+              <span className={`command-state command-${item.status}`}>{statusLabels[item.status]}</span>
+            </div>
+          ))}
+        </div>
+      ) : <div className="field-hint">Історія модерації поки порожня.</div>)}
+    </section>
+  );
+}
+
 function ServerLogsPanel({ serverId, session }: { serverId: string; session: SessionData }) {
   const [logs, setLogs] = useState<ServerLogData[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -943,7 +1128,7 @@ function ServerPlayersPanel({ server, session }: { server: ServerData; session: 
   );
 }
 
-function MonitoringView({ servers, locale, refreshError, session, canExecuteCommands, canReadLogs, canReadPlayers }: { servers: ServerData[]; locale: "uk" | "en" | "ru"; refreshError: string | null; session: SessionData; canExecuteCommands: boolean; canReadLogs: boolean; canReadPlayers: boolean }) {
+function MonitoringView({ servers, locale, refreshError, session, canExecuteCommands, canReadLogs, canReadPlayers, canModeratePlayers, canReadModeration }: { servers: ServerData[]; locale: "uk" | "en" | "ru"; refreshError: string | null; session: SessionData; canExecuteCommands: boolean; canReadLogs: boolean; canReadPlayers: boolean; canModeratePlayers: boolean; canReadModeration: boolean }) {
   const onlineCount = servers.filter((server) => server.connection_state === "online").length;
   const offlineCount = servers.length - onlineCount;
 
@@ -996,6 +1181,15 @@ function MonitoringView({ servers, locale, refreshError, session, canExecuteComm
                 </div>
                 <ServerHistoryPanel serverId={server.id} session={session} locale={locale} />
                 {canReadPlayers && <ServerPlayersPanel server={server} session={session} />}
+                {(canModeratePlayers || canReadModeration) && (
+                  <ServerModerationPanel
+                    server={server}
+                    session={session}
+                    online={server.connection_state === "online"}
+                    canModerate={canModeratePlayers}
+                    canReadHistory={canReadModeration}
+                  />
+                )}
                 {canReadLogs && <ServerLogsPanel serverId={server.id} session={session} />}
                 {canExecuteCommands && <ServerCommandPanel serverId={server.id} session={session} online={server.connection_state === "online"} />}
                 <div className="monitor-server-footer">
@@ -1467,7 +1661,17 @@ function DashboardHome({ session, onLogout, onSessionUpdate }: { session: Sessio
   if (window.location.pathname.replace(/\/$/, "") === "/dashboard/monitoring") {
     return (
       <AuthCard title="Моніторинг серверів" subtitle="Поточні показники підключених Paper-серверів.">
-        <MonitoringView servers={servers} locale={locale} refreshError={serversRefreshError} session={session} canExecuteCommands={session.permissions.includes("commands.execute")} canReadLogs={session.permissions.includes("logs.read")} canReadPlayers={session.permissions.includes("players.read")} />
+        <MonitoringView
+          servers={servers}
+          locale={locale}
+          refreshError={serversRefreshError}
+          session={session}
+          canExecuteCommands={session.permissions.includes("commands.execute")}
+          canReadLogs={session.permissions.includes("logs.read")}
+          canReadPlayers={session.permissions.includes("players.read")}
+          canModeratePlayers={session.permissions.includes("players.moderate")}
+          canReadModeration={session.permissions.includes("moderation.read")}
+        />
         <a className="secondary-link monitor-back-link" href="/dashboard">Назад до Dashboard</a>
       </AuthCard>
     );

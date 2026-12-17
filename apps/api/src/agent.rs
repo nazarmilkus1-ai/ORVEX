@@ -56,6 +56,14 @@ pub fn protected_routes() -> Router<AgentState> {
             get(list_server_players),
         )
         .route(
+            "/api/v1/servers/{server_id}/moderation-actions",
+            get(list_moderation_actions).post(create_moderation_action),
+        )
+        .route(
+            "/api/v1/servers/{server_id}/moderation-actions/{action_id}",
+            get(get_moderation_action),
+        )
+        .route(
             "/api/v1/servers/{server_id}/commands",
             get(list_server_commands).post(create_server_command),
         )
@@ -220,6 +228,48 @@ struct ServerCommand {
 struct PendingCommand {
     id: Uuid,
     command: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateModerationActionRequest {
+    action: String,
+    player_uuid: Uuid,
+    reason: Option<String>,
+    expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Deserialize)]
+struct ModerationActionsQuery {
+    limit: Option<i64>,
+}
+
+#[derive(Serialize, FromRow)]
+struct ModerationAction {
+    id: Uuid,
+    player_uuid: Uuid,
+    action: String,
+    reason: Option<String>,
+    expires_at: Option<DateTime<Utc>>,
+    status: String,
+    result_code: Option<String>,
+    result_message: Option<String>,
+    delivery_attempts: i32,
+    created_at: DateTime<Utc>,
+    delivery_expires_at: DateTime<Utc>,
+    dispatched_at: Option<DateTime<Utc>>,
+    started_at: Option<DateTime<Utc>>,
+    completed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(FromRow)]
+struct PendingModerationAction {
+    id: Uuid,
+    player_uuid: Uuid,
+    action: String,
+    reason: Option<String>,
+    expires_at: Option<DateTime<Utc>>,
+    delivery_expires_at: DateTime<Utc>,
 }
 
 async fn list_server_players(
@@ -764,6 +814,218 @@ async fn get_server_command(
         Ok(None) => ApiError::not_found().into_response(),
         Err(error) => {
             tracing::error!(error = %error, command_id = %command_id, "server command could not be loaded");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+fn valid_moderation_request(
+    request: &CreateModerationActionRequest,
+) -> Option<(String, Option<String>, Option<DateTime<Utc>>)> {
+    if !matches!(request.action.as_str(), "kick" | "ban" | "unban") {
+        return None;
+    }
+
+    let reason = request.reason.as_deref().map(str::trim);
+    if let Some(reason) = reason {
+        if reason.chars().count() > 256 || reason.chars().any(char::is_control) {
+            return None;
+        }
+        if reason.is_empty() && request.action != "unban" {
+            return None;
+        }
+    } else if request.action != "unban" {
+        return None;
+    }
+
+    if request.action != "ban" && request.expires_at.is_some() {
+        return None;
+    }
+    if let Some(expires_at) = request.expires_at.as_ref() {
+        let now = Utc::now();
+        if expires_at <= &now || expires_at > &(now + chrono::Duration::days(3650)) {
+            return None;
+        }
+    }
+
+    Some((
+        request.action.clone(),
+        reason.filter(|value| !value.is_empty()).map(str::to_owned),
+        request.expires_at,
+    ))
+}
+
+async fn create_moderation_action(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Path(server_id): Path<Uuid>,
+    Json(request): Json<CreateModerationActionRequest>,
+) -> Response {
+    if !has_permission(&claims, "players.moderate") {
+        return auth::forbidden();
+    }
+    let Ok(user_id) = actor_id(&claims) else {
+        return auth::unauthorized();
+    };
+    let Some((action, reason, expires_at)) = valid_moderation_request(&request) else {
+        return ApiError::invalid_input().into_response();
+    };
+
+    let mut transaction = match state.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(error) => {
+            tracing::error!(error = %error, "moderation action transaction could not start");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    let online = sqlx::query_scalar::<_, bool>(
+        "SELECT connection_state = 'online'
+                AND last_seen_at >= NOW() - INTERVAL '45 seconds'
+         FROM servers
+         WHERE id = $1 AND account_id = $2
+         FOR UPDATE",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+
+    match online {
+        Ok(Some(true)) => {}
+        Ok(Some(false) | None) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "moderation server availability could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let action_id = Uuid::new_v4();
+    let created = sqlx::query_as::<_, ModerationAction>(
+        "INSERT INTO moderation_actions
+         (id, account_id, server_id, actor_user_id, player_uuid, action, reason, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, player_uuid, action, reason, expires_at, status,
+                   result_code, result_message, delivery_attempts, created_at,
+                   delivery_expires_at, dispatched_at, started_at, completed_at",
+    )
+    .bind(action_id)
+    .bind(claims.account_id)
+    .bind(server_id)
+    .bind(user_id)
+    .bind(request.player_uuid)
+    .bind(&action)
+    .bind(&reason)
+    .bind(expires_at)
+    .fetch_one(&mut *transaction)
+    .await;
+
+    let action_record = match created {
+        Ok(action_record) => action_record,
+        Err(error) => {
+            tracing::error!(error = %error, action_id = %action_id, "moderation action could not be inserted");
+            return ApiError::service_unavailable().into_response();
+        }
+    };
+
+    if let Err(error) = sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, $3, 'player.moderation.requested', 'moderation_action', $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(claims.account_id)
+    .bind(user_id)
+    .bind(action_id.to_string())
+    .bind(json!({
+        "server_id": server_id,
+        "player_uuid": request.player_uuid,
+        "action": action,
+        "reason": reason,
+        "expires_at": expires_at
+    }))
+    .execute(&mut *transaction)
+    .await
+    {
+        tracing::error!(error = %error, action_id = %action_id, "moderation request audit event could not be written");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    if let Err(error) = transaction.commit().await {
+        tracing::error!(error = %error, action_id = %action_id, "moderation action transaction could not commit");
+        return ApiError::service_unavailable().into_response();
+    }
+
+    (StatusCode::ACCEPTED, Json(action_record)).into_response()
+}
+
+async fn list_moderation_actions(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Path(server_id): Path<Uuid>,
+    Query(query): Query<ModerationActionsQuery>,
+) -> Response {
+    if !has_permission(&claims, "moderation.read") {
+        return auth::forbidden();
+    }
+    let limit = query.limit.unwrap_or(50);
+    if !(1..=100).contains(&limit) {
+        return ApiError::invalid_input().into_response();
+    }
+
+    let actions = sqlx::query_as::<_, ModerationAction>(
+        "SELECT a.id, a.player_uuid, a.action, a.reason, a.expires_at, a.status,
+                a.result_code, a.result_message, a.delivery_attempts, a.created_at,
+                a.delivery_expires_at, a.dispatched_at, a.started_at, a.completed_at
+         FROM moderation_actions a
+         JOIN servers s ON s.id = a.server_id AND s.account_id = a.account_id
+         WHERE a.server_id = $1 AND a.account_id = $2
+         ORDER BY a.created_at DESC, a.id DESC
+         LIMIT $3",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .bind(limit)
+    .fetch_all(&state.pool)
+    .await;
+
+    match actions {
+        Ok(actions) => Json(actions).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "moderation history could not be loaded");
+            ApiError::service_unavailable().into_response()
+        }
+    }
+}
+
+async fn get_moderation_action(
+    State(state): State<AgentState>,
+    axum::Extension(claims): axum::Extension<AuthClaims>,
+    Path((server_id, action_id)): Path<(Uuid, Uuid)>,
+) -> Response {
+    if !has_permission(&claims, "moderation.read") {
+        return auth::forbidden();
+    }
+
+    let action = sqlx::query_as::<_, ModerationAction>(
+        "SELECT a.id, a.player_uuid, a.action, a.reason, a.expires_at, a.status,
+                a.result_code, a.result_message, a.delivery_attempts, a.created_at,
+                a.delivery_expires_at, a.dispatched_at, a.started_at, a.completed_at
+         FROM moderation_actions a
+         JOIN servers s ON s.id = a.server_id AND s.account_id = a.account_id
+         WHERE a.id = $1 AND a.server_id = $2 AND a.account_id = $3",
+    )
+    .bind(action_id)
+    .bind(server_id)
+    .bind(claims.account_id)
+    .fetch_optional(&state.pool)
+    .await;
+
+    match action {
+        Ok(Some(action)) => Json(action).into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, action_id = %action_id, "moderation action could not be loaded");
             ApiError::service_unavailable().into_response()
         }
     }
@@ -1635,6 +1897,265 @@ async fn dispatch_pending_commands(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
+async fn dispatch_pending_moderation_actions(
+    state: &AgentState,
+    socket: &mut WebSocket,
+    server_id: Uuid,
+    connection_id: Uuid,
+) -> Result<(), String> {
+    let mut transaction = state
+        .pool
+        .begin()
+        .await
+        .map_err(|error| error.to_string())?;
+
+    let expired = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, String)>(
+        "UPDATE moderation_actions
+         SET status = 'expired', result_code = 'delivery_expired',
+             result_message = 'Moderation action expired before delivery.',
+             completed_at = NOW()
+         WHERE server_id = $1 AND status = 'queued' AND delivery_expires_at <= NOW()
+         RETURNING id, account_id, actor_user_id, player_uuid, action",
+    )
+    .bind(server_id)
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(|error| error.to_string())?;
+    for (id, account_id, actor_user_id, player_uuid, action) in expired {
+        sqlx::query(
+            "INSERT INTO account_audit_events
+             (id, account_id, actor_user_id, action, target_type, target_id, details)
+             VALUES ($1, $2, $3, 'player.moderation.expired', 'moderation_action', $4, $5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(account_id)
+        .bind(actor_user_id)
+        .bind(id.to_string())
+        .bind(json!({"server_id": server_id, "player_uuid": player_uuid, "action": action}))
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+
+    let unknown = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, String)>(
+        "UPDATE moderation_actions
+         SET status = 'unknown', result_code = 'delivery_timeout',
+             result_message = 'Execution outcome was not received before the delivery deadline.',
+             completed_at = NOW()
+         WHERE server_id = $1 AND status IN ('sent', 'running')
+           AND delivery_expires_at <= NOW()
+         RETURNING id, account_id, actor_user_id, player_uuid, action",
+    )
+    .bind(server_id)
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(|error| error.to_string())?;
+    for (id, account_id, actor_user_id, player_uuid, action) in unknown {
+        sqlx::query(
+            "INSERT INTO account_audit_events
+             (id, account_id, actor_user_id, action, target_type, target_id, details)
+             VALUES ($1, $2, $3, 'player.moderation.unknown', 'moderation_action', $4, $5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(account_id)
+        .bind(actor_user_id)
+        .bind(id.to_string())
+        .bind(json!({"server_id": server_id, "player_uuid": player_uuid, "action": action}))
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+
+    let actions = sqlx::query_as::<_, PendingModerationAction>(
+        "SELECT id, player_uuid, action, reason, expires_at, delivery_expires_at
+         FROM moderation_actions
+         WHERE server_id = $1 AND status IN ('queued', 'sent', 'running')
+           AND delivery_expires_at > NOW()
+           AND (last_delivery_at IS NULL OR last_delivery_at < NOW() - INTERVAL '10 seconds')
+           AND EXISTS (
+               SELECT 1 FROM servers
+               WHERE id = $1 AND agent_connection_id = $2 AND connection_state = 'online'
+           )
+         ORDER BY created_at, id
+         LIMIT 10 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(|error| error.to_string())?;
+
+    for action in &actions {
+        sqlx::query(
+            "UPDATE moderation_actions
+             SET status = CASE WHEN status = 'queued' THEN 'sent' ELSE status END,
+                 dispatched_at = COALESCE(dispatched_at, NOW()),
+                 last_delivery_at = NOW(),
+                 delivery_attempts = delivery_attempts + 1
+             WHERE id = $1 AND status IN ('queued', 'sent', 'running')",
+        )
+        .bind(action.id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+
+    transaction
+        .commit()
+        .await
+        .map_err(|error| error.to_string())?;
+    for action in actions {
+        send_agent_message(
+            socket,
+            "player.moderation.execute",
+            Some(action.id),
+            json!({
+                "action_id": action.id,
+                "action": action.action,
+                "player_uuid": action.player_uuid,
+                "reason": action.reason,
+                "issued_at": Utc::now(),
+                "expires_at": action.expires_at,
+                "delivery_expires_at": action.delivery_expires_at
+            }),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn save_agent_moderation_ack(
+    state: &AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+    action_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let mut transaction = state.pool.begin().await?;
+    let active = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM servers
+         WHERE id = $1 AND agent_connection_id = $2
+         FOR UPDATE",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active.is_none() {
+        return Ok(false);
+    }
+
+    sqlx::query(
+        "UPDATE moderation_actions
+         SET status = CASE WHEN status = 'sent' THEN 'running' ELSE status END,
+             started_at = COALESCE(started_at, NOW())
+         WHERE id = $1 AND server_id = $2 AND status IN ('sent', 'running')",
+    )
+    .bind(action_id)
+    .bind(server_id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(true)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn save_agent_moderation_result(
+    state: &AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+    action_id: Uuid,
+    success: bool,
+    outcome_unknown: bool,
+    result_code: &str,
+    message: &str,
+) -> Result<bool, sqlx::Error> {
+    let mut transaction = state.pool.begin().await?;
+    let active = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM servers
+         WHERE id = $1 AND agent_connection_id = $2
+         FOR UPDATE",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if active.is_none() {
+        return Ok(false);
+    }
+
+    let action = sqlx::query_as::<_, (Uuid, Uuid, String, Uuid, String)>(
+        "SELECT account_id, actor_user_id, status, player_uuid, action
+         FROM moderation_actions
+         WHERE id = $1 AND server_id = $2
+         FOR UPDATE",
+    )
+    .bind(action_id)
+    .bind(server_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some((account_id, actor_user_id, status, player_uuid, action_type)) = action else {
+        return Ok(false);
+    };
+    if matches!(
+        status.as_str(),
+        "succeeded" | "failed" | "expired" | "unknown"
+    ) {
+        transaction.commit().await?;
+        return Ok(true);
+    }
+
+    let final_status = if outcome_unknown {
+        "unknown"
+    } else if success {
+        "succeeded"
+    } else {
+        "failed"
+    };
+    sqlx::query(
+        "UPDATE moderation_actions
+         SET status = $3, result_code = $4, result_message = NULLIF($5, ''),
+             started_at = COALESCE(started_at, NOW()), completed_at = NOW()
+         WHERE id = $1 AND server_id = $2",
+    )
+    .bind(action_id)
+    .bind(server_id)
+    .bind(final_status)
+    .bind(result_code)
+    .bind(message)
+    .execute(&mut *transaction)
+    .await?;
+
+    let audit_action = match final_status {
+        "succeeded" => "player.moderation.completed",
+        "failed" => "player.moderation.failed",
+        _ => "player.moderation.unknown",
+    };
+    sqlx::query(
+        "INSERT INTO account_audit_events
+         (id, account_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, $3, $4, 'moderation_action', $5, $6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account_id)
+    .bind(actor_user_id)
+    .bind(audit_action)
+    .bind(action_id.to_string())
+    .bind(json!({
+        "server_id": server_id,
+        "player_uuid": player_uuid,
+        "action": action_type,
+        "status": final_status,
+        "result_code": result_code,
+        "message": message
+    }))
+    .execute(&mut *transaction)
+    .await?;
+
+    transaction.commit().await?;
+    Ok(true)
+}
+
 async fn send_agent_message(
     socket: &mut WebSocket,
     message_type: &str,
@@ -1771,6 +2292,17 @@ async fn agent_socket(
                             tracing::error!(error = %error, server_id = %server_id, "queued server commands could not be dispatched");
                             break;
                         }
+                        if let Err(error) = dispatch_pending_moderation_actions(
+                            &state,
+                            &mut socket,
+                            server_id,
+                            connection_id,
+                        )
+                        .await
+                        {
+                            tracing::error!(error = %error, server_id = %server_id, "queued moderation actions could not be dispatched");
+                            break;
+                        }
                     }
                     "server.status" => {
                         let status = match serde_json::from_value::<ServerStatus>(envelope.payload)
@@ -1802,6 +2334,21 @@ async fn agent_socket(
                                 .await
                         {
                             tracing::error!(error = %error, server_id = %server_id, "queued server commands could not be dispatched");
+                            break;
+                        }
+                        if let Err(error) = dispatch_pending_moderation_actions(
+                            &state,
+                            &mut socket,
+                            server_id,
+                            connection_id,
+                        )
+                        .await
+                        {
+                            tracing::error!(
+                                error = %error,
+                                server_id = %server_id,
+                                "queued moderation actions could not be dispatched"
+                            );
                             break;
                         }
                     }
@@ -1856,6 +2403,86 @@ async fn agent_socket(
                         .is_err()
                         {
                             break;
+                        }
+                    }
+                    "player.moderation.ack" => {
+                        let Some(action_id) = envelope
+                            .payload
+                            .get("action_id")
+                            .and_then(Value::as_str)
+                            .and_then(|value| Uuid::parse_str(value).ok())
+                        else {
+                            break;
+                        };
+                        match save_agent_moderation_ack(&state, server_id, connection_id, action_id)
+                            .await
+                        {
+                            Ok(true) => {}
+                            Ok(false) => break,
+                            Err(error) => {
+                                tracing::error!(error = %error, action_id = %action_id, "moderation receipt acknowledgement could not be saved");
+                                break;
+                            }
+                        }
+                    }
+                    "player.moderation.result" => {
+                        let Some(action_id) = envelope
+                            .payload
+                            .get("action_id")
+                            .and_then(Value::as_str)
+                            .and_then(|value| Uuid::parse_str(value).ok())
+                        else {
+                            break;
+                        };
+                        let Some(success) =
+                            envelope.payload.get("success").and_then(Value::as_bool)
+                        else {
+                            break;
+                        };
+                        let outcome_unknown = envelope
+                            .payload
+                            .get("outcome_unknown")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let result_code = envelope
+                            .payload
+                            .get("result_code")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let message = envelope
+                            .payload
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        if result_code.is_empty()
+                            || result_code.len() > 64
+                            || !result_code.bytes().all(|byte| {
+                                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
+                            })
+                            || message.len() > 512
+                            || message.chars().any(char::is_control)
+                            || (outcome_unknown && success)
+                        {
+                            break;
+                        }
+                        match save_agent_moderation_result(
+                            &state,
+                            server_id,
+                            connection_id,
+                            action_id,
+                            success,
+                            outcome_unknown,
+                            result_code,
+                            message,
+                        )
+                        .await
+                        {
+                            Ok(true) => {}
+                            Ok(false) => break,
+                            Err(error) => {
+                                tracing::error!(error = %error, action_id = %action_id, "moderation execution result could not be saved");
+                                break;
+                            }
                         }
                     }
                     "command.ack" => {
@@ -2005,6 +2632,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn moderation_requests_enforce_action_reason_and_expiry_rules() {
+        let kick = CreateModerationActionRequest {
+            action: "kick".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Rule violation".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&kick).is_some());
+
+        let missing_reason = CreateModerationActionRequest {
+            reason: None,
+            ..kick
+        };
+        assert!(valid_moderation_request(&missing_reason).is_none());
+
+        let unban = CreateModerationActionRequest {
+            action: "unban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: None,
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&unban).is_some());
+
+        let invalid_expiry = CreateModerationActionRequest {
+            action: "ban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Appeal reviewed".to_owned()),
+            expires_at: Some(Utc::now() - chrono::Duration::seconds(1)),
+        };
+        assert!(valid_moderation_request(&invalid_expiry).is_none());
+
+        let invalid_action = CreateModerationActionRequest {
+            action: "console".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("not allowed".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&invalid_action).is_none());
+    }
+
+    #[test]
     fn player_snapshots_are_bounded_and_validated() {
         let valid = PlayerSnapshot {
             snapshot_id: Uuid::new_v4(),
@@ -2126,6 +2794,101 @@ mod tests {
             }],
         };
         assert!(!valid_server_log_batch(&control_character));
+    }
+
+    #[test]
+    fn moderation_requests_validate_action_reason_and_expiry() {
+        let kick = CreateModerationActionRequest {
+            action: "kick".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Rule violation".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&kick).is_some());
+
+        let permanent_ban = CreateModerationActionRequest {
+            action: "ban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Repeated abuse".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&permanent_ban).is_some());
+
+        let temporary_ban = CreateModerationActionRequest {
+            expires_at: Some(Utc::now() + chrono::Duration::days(7)),
+            ..permanent_ban
+        };
+        assert!(valid_moderation_request(&temporary_ban).is_some());
+
+        let unban = CreateModerationActionRequest {
+            action: "unban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: None,
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&unban).is_some());
+
+        let missing_reason = CreateModerationActionRequest {
+            reason: None,
+            ..kick
+        };
+        assert!(valid_moderation_request(&missing_reason).is_none());
+
+        let empty_reason = CreateModerationActionRequest {
+            action: "ban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("  ".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&empty_reason).is_none());
+
+        let control_reason = CreateModerationActionRequest {
+            action: "kick".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("bad\nreason".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&control_reason).is_none());
+
+        let long_reason = CreateModerationActionRequest {
+            action: "kick".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("x".repeat(257)),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&long_reason).is_none());
+
+        let invalid_expiry_action = CreateModerationActionRequest {
+            action: "kick".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Rule violation".to_owned()),
+            expires_at: Some(Utc::now() + chrono::Duration::days(1)),
+        };
+        assert!(valid_moderation_request(&invalid_expiry_action).is_none());
+
+        let expired_ban = CreateModerationActionRequest {
+            action: "ban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Rule violation".to_owned()),
+            expires_at: Some(Utc::now() - chrono::Duration::seconds(1)),
+        };
+        assert!(valid_moderation_request(&expired_ban).is_none());
+
+        let excessive_ban = CreateModerationActionRequest {
+            action: "ban".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Rule violation".to_owned()),
+            expires_at: Some(Utc::now() + chrono::Duration::days(3651)),
+        };
+        assert!(valid_moderation_request(&excessive_ban).is_none());
+
+        let unsupported_action = CreateModerationActionRequest {
+            action: "mute".to_owned(),
+            player_uuid: Uuid::new_v4(),
+            reason: Some("Rule violation".to_owned()),
+            expires_at: None,
+        };
+        assert!(valid_moderation_request(&unsupported_action).is_none());
     }
 
     #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
@@ -2265,6 +3028,102 @@ mod tests {
             Some(hello_id.to_string().as_str())
         );
 
+        let moderation_claims = AuthClaims {
+            sub: user_id.to_string(),
+            account_id,
+            session_id: Uuid::new_v4(),
+            exp: usize::MAX,
+            iss: "orvex-test".to_owned(),
+            aud: "orvex-test".to_owned(),
+            permissions: vec!["players.moderate".to_owned()],
+        };
+        let moderation_response = create_moderation_action(
+            State(state.clone()),
+            axum::Extension(moderation_claims),
+            Path(server_id),
+            Json(CreateModerationActionRequest {
+                action: "ban".to_owned(),
+                player_uuid: Uuid::new_v4(),
+                reason: Some("Integration test moderation".to_owned()),
+                expires_at: None,
+            }),
+        )
+        .await;
+        assert_eq!(moderation_response.status(), StatusCode::ACCEPTED);
+        let moderation_body = axum::body::to_bytes(moderation_response.into_body(), 16 * 1024)
+            .await
+            .expect("moderation response body should be readable");
+        let moderation_json: Value =
+            serde_json::from_slice(&moderation_body).expect("moderation response should be JSON");
+        let moderation_action_id = moderation_json["id"]
+            .as_str()
+            .and_then(|value| Uuid::parse_str(value).ok())
+            .expect("moderation response should include an action ID");
+        assert_eq!(moderation_json["status"], "queued");
+
+        let forbidden_history = list_moderation_actions(
+            State(state.clone()),
+            axum::Extension(AuthClaims {
+                sub: user_id.to_string(),
+                account_id,
+                session_id: Uuid::new_v4(),
+                exp: usize::MAX,
+                iss: "orvex-test".to_owned(),
+                aud: "orvex-test".to_owned(),
+                permissions: vec!["players.moderate".to_owned()],
+            }),
+            Path(server_id),
+            Query(ModerationActionsQuery { limit: Some(10) }),
+        )
+        .await;
+        assert_eq!(forbidden_history.status(), StatusCode::FORBIDDEN);
+
+        let history_response = list_moderation_actions(
+            State(state.clone()),
+            axum::Extension(AuthClaims {
+                sub: user_id.to_string(),
+                account_id,
+                session_id: Uuid::new_v4(),
+                exp: usize::MAX,
+                iss: "orvex-test".to_owned(),
+                aud: "orvex-test".to_owned(),
+                permissions: vec!["moderation.read".to_owned()],
+            }),
+            Path(server_id),
+            Query(ModerationActionsQuery { limit: Some(10) }),
+        )
+        .await;
+        assert_eq!(history_response.status(), StatusCode::OK);
+        let history_body = axum::body::to_bytes(history_response.into_body(), 16 * 1024)
+            .await
+            .expect("moderation history body should be readable");
+        let history_json: Value =
+            serde_json::from_slice(&history_body).expect("moderation history should be JSON");
+        assert_eq!(history_json.as_array().map(Vec::len), Some(1));
+        assert_eq!(history_json[0]["id"], moderation_action_id.to_string());
+
+        let cross_account_response = create_moderation_action(
+            State(state.clone()),
+            axum::Extension(AuthClaims {
+                sub: user_id.to_string(),
+                account_id: Uuid::new_v4(),
+                session_id: Uuid::new_v4(),
+                exp: usize::MAX,
+                iss: "orvex-test".to_owned(),
+                aud: "orvex-test".to_owned(),
+                permissions: vec!["players.moderate".to_owned()],
+            }),
+            Path(server_id),
+            Json(CreateModerationActionRequest {
+                action: "kick".to_owned(),
+                player_uuid: Uuid::new_v4(),
+                reason: Some("Cross-account isolation test".to_owned()),
+                expires_at: None,
+            }),
+        )
+        .await;
+        assert_eq!(cross_account_response.status(), StatusCode::NOT_FOUND);
+
         let heartbeat_id = Uuid::new_v4();
         socket
             .send(tokio_tungstenite::tungstenite::Message::Text(
@@ -2293,6 +3152,126 @@ mod tests {
             heartbeat_json["correlation_id"].as_str(),
             Some(heartbeat_id.to_string().as_str())
         );
+
+        let moderation_execute = socket
+            .next()
+            .await
+            .expect("moderation action should be dispatched")
+            .expect("moderation dispatch frame should be valid")
+            .into_text()
+            .expect("moderation dispatch should be text");
+        let moderation_execute_json: Value =
+            serde_json::from_str(&moderation_execute).expect("moderation dispatch should be JSON");
+        assert_eq!(
+            moderation_execute_json["message_type"],
+            "player.moderation.execute"
+        );
+        assert_eq!(
+            moderation_execute_json["payload"]["action_id"],
+            moderation_action_id.to_string()
+        );
+        assert_eq!(moderation_execute_json["payload"]["action"], "ban");
+        assert!(moderation_execute_json["payload"]["delivery_expires_at"].is_string());
+
+        let moderation_ack_id = Uuid::new_v4();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": moderation_ack_id,
+                    "message_type": "player.moderation.ack",
+                    "payload": {"action_id": moderation_action_id}
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("moderation receipt acknowledgement should be sent");
+
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let status = sqlx::query_scalar::<_, String>(
+                    "SELECT status FROM moderation_actions WHERE id = $1",
+                )
+                .bind(moderation_action_id)
+                .fetch_one(&pool)
+                .await
+                .expect("moderation receipt state should be readable");
+                if status == "running" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("moderation receipt should be persisted before final result");
+
+        let moderation_result_id = Uuid::new_v4();
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({
+                    "protocol_version": PROTOCOL_VERSION,
+                    "message_id": moderation_result_id,
+                    "message_type": "player.moderation.result",
+                    "payload": {
+                        "action_id": moderation_action_id,
+                        "success": true,
+                        "outcome_unknown": false,
+                        "result_code": "ban_applied",
+                        "message": "Player ban was applied."
+                    }
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .expect("moderation final result should be sent");
+
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let status = sqlx::query_scalar::<_, String>(
+                    "SELECT status FROM moderation_actions WHERE id = $1",
+                )
+                .bind(moderation_action_id)
+                .fetch_one(&pool)
+                .await
+                .expect("moderation final state should be readable");
+                if status == "succeeded" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("moderation final result should be persisted");
+
+        let stored_moderation = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
+            "SELECT status, result_code, result_message
+             FROM moderation_actions WHERE id = $1",
+        )
+        .bind(moderation_action_id)
+        .fetch_one(&pool)
+        .await
+        .expect("moderation result should be persisted");
+        assert_eq!(
+            stored_moderation,
+            (
+                "succeeded".to_owned(),
+                Some("ban_applied".to_owned()),
+                Some("Player ban was applied.".to_owned())
+            )
+        );
+        let moderation_audit_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM account_audit_events
+             WHERE account_id = $1 AND target_id = $2
+               AND action IN ('player.moderation.requested', 'player.moderation.completed')",
+        )
+        .bind(account_id)
+        .bind(moderation_action_id.to_string())
+        .fetch_one(&pool)
+        .await
+        .expect("moderation audit events should be persisted");
+        assert_eq!(moderation_audit_count, 2);
 
         let status_id = Uuid::new_v4();
         socket
