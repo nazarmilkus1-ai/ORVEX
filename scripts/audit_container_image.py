@@ -455,6 +455,8 @@ def main():
             if path in (
                 "usr/share/doc/ORVEX/apk-doc-notice-map.tsv",
                 "usr/share/doc/ORVEX/apk-doc-file-inventory.tsv",
+                "usr/share/doc/ORVEX/curated-runtime-notice-map.tsv",
+                "usr/share/doc/ORVEX/external-runtime-notice-map.tsv",
             ):
                 continue
             if not member.isfile():
