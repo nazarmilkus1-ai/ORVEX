@@ -81,7 +81,7 @@ if [ ! -d "$resolved_root" ]; then
 fi
 
 # Resolve candidates and permit symlinks only when their final target remains
-# inside the image's documentation or license trees.
+# inside the image's usr/share/doc or usr/share/licenses tree.
 path_is_within_root() {
     candidate_path=$1
     if [ "$resolved_root" = "/" ]; then
@@ -89,6 +89,16 @@ path_is_within_root() {
     else
         case "$candidate_path" in "$resolved_root"/*) return 0 ;; esac
     fi
+    return 1
+}
+
+path_is_in_doc_tree() {
+    candidate_path=$1
+    doc_prefix="${resolved_root%/}/usr/share/doc"
+    licenses_prefix="${resolved_root%/}/usr/share/licenses"
+    case "$candidate_path" in
+        "$doc_prefix"/*|"$licenses_prefix"/*) return 0 ;;
+    esac
     return 1
 }
 
@@ -106,20 +116,12 @@ safe_file_path() {
     [ -d "$base_dir" ] || return 1
     resolved_base="$(readlink -f "$base_dir")" || return 1
     path_is_within_root "$resolved_base" || return 1
+    path_is_in_doc_tree "$resolved_base" || return 1
 
     resolved_file="$(readlink -f "$candidate")" || return 1
-    for allowed_base in "$resolved_root/usr/share/doc" "$resolved_root/usr/share/licenses"; do
-        [ -d "$allowed_base" ] || continue
-        resolved_allowed_base="$(readlink -f "$allowed_base")" || continue
-        path_is_within_root "$resolved_allowed_base" || continue
-        case "$resolved_file" in
-            "$resolved_allowed_base"/*)
-                printf '%s\n' "$resolved_file"
-                return 0
-                ;;
-        esac
-    done
-    return 1
+    path_is_within_root "$resolved_file" || return 1
+    path_is_in_doc_tree "$resolved_file" || return 1
+    printf '%s\n' "$resolved_file"
 }
 
 tab="$(printf '\t')"
