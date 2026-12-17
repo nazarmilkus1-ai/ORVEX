@@ -152,8 +152,9 @@ R:LICENSE-internal
             with inventory.open(newline="", encoding="utf-8") as handle:
                 inventory_rows = list(csv.DictReader(handle, delimiter="\t"))
             by_path = {row["doc_path"]: row for row in inventory_rows}
-            self.assertEqual(set(by_path), {"usr/share/doc/demo/NOTICE", "usr/share/doc/demo/README.md"})
-            self.assertEqual(by_path["usr/share/doc/demo/README.md"]["file_class"], "OTHER_DOC_FILE")
+            self.assertEqual(set(by_path), {"usr/share/doc/demo/NOTICE", "usr/share/doc/demo/COPYING-target", "usr/share/doc/demo/LICENSE-internal"})
+            self.assertEqual(by_path["usr/share/doc/demo/COPYING-target"]["file_class"], "LEGAL_NAME_CANDIDATE")
+            self.assertEqual(by_path["usr/share/doc/demo/LICENSE-internal"]["file_class"], "LEGAL_NAME_CANDIDATE")
 
     def test_fails_when_apk_database_is_missing(self):
         with tempfile.TemporaryDirectory() as temp_dir:
