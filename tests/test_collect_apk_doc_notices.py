@@ -38,7 +38,7 @@ F:usr/share/doc/demo
 R:LICENSES
 R:README.license
 R:copyrights.txt
-R:COPYING-target
+R:README.md
 F:usr/share/licenses/demo
 R:COPYRIGHT
 
