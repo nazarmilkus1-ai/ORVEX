@@ -10,6 +10,7 @@ The backup contains the ORVEX database schema and data. It does not back up the 
 - Restic.
 - flock and standard Linux utilities.
 - A dedicated PostgreSQL backup account with the privileges required to read all application tables and sequences.
+- A protected libpq service file and a mode-0600 password file.
 - A Restic repository and a password file.
 - S3 credentials with access limited to the selected backup bucket/prefix. Restic repository encryption is enabled by default.
 
@@ -26,14 +27,25 @@ The backup contains the ORVEX database schema and data. It does not back up the 
    sudo install -d -o root -g orvex-backup -m 0750 /etc/orvex
    ```
 
-2. Copy backup.env.example to /etc/orvex/backup.env. Set the database URL, Restic repository, S3 credentials and retention values. Protect it:
+2. Install and edit the PostgreSQL connection files. The service file contains host/database/user settings only. Passwords live in the separate PGPASSFILE:
+
+   ```bash
+   sudo install -o root -g orvex-backup -m 0640 deploy/backup/pg_service.conf.example /etc/orvex/pg_service.conf
+   sudo install -o orvex-backup -g orvex-backup -m 0600 /dev/null /etc/orvex/pgpass
+   sudoedit /etc/orvex/pg_service.conf
+   sudoedit /etc/orvex/pgpass
+   ```
+
+   Add one password-file entry per database using `host:port:database:user:password`. Escape colons and backslashes in passwords with a backslash. Keep the password file owned by the backup service account with mode 0600. Configure both `orvex-backup` and `orvex-restore` services. Neither file belongs in source control.
+
+3. Copy backup.env.example to /etc/orvex/backup.env. Set the service names, file paths, Restic repository, S3 credentials and retention values. Protect it:
 
    ```bash
    sudo chown root:orvex-backup /etc/orvex/backup.env
    sudo chmod 0640 /etc/orvex/backup.env
    ```
 
-3. Create a strong Restic repository password file. Keep a separate recovery copy in an approved password vault or offline secure store. Losing this password makes the encrypted backups unrecoverable.
+4. Create a strong Restic repository password file. Keep a separate recovery copy in an approved password vault or offline secure store. Losing this password makes the encrypted backups unrecoverable.
 
    ```bash
    openssl rand -base64 48 | sudo tee /etc/orvex/restic-password >/dev/null
@@ -41,7 +53,7 @@ The backup contains the ORVEX database schema and data. It does not back up the 
    sudo chmod 0600 /etc/orvex/restic-password
    ```
 
-4. Initialize the repository exactly once. Run as the backup service account with the protected environment:
+5. Initialize the repository exactly once. Run as the backup service account with the protected environment:
 
    ```bash
    sudo -u orvex-backup bash -c 'set -a; . /etc/orvex/backup.env; set +a; restic init'
@@ -87,16 +99,16 @@ Monitor the systemd service result and alert on missed or failed backups. A succ
 ## Restore drill
 
 1. Provision a new, empty PostgreSQL database. Do not point the restore script at the active production database.
-2. List snapshots and choose a specific snapshot ID:
+2. Configure the `orvex-restore` service entry and its matching PGPASSFILE line for the new empty database. List snapshots and choose a specific snapshot ID:
 
    ```bash
    sudo -u orvex-backup bash -c 'set -a; . /etc/orvex/backup.env; set +a; restic snapshots'
    ```
 
-3. Set ORVEX_RESTORE_DATABASE_URL for the empty target database, then run:
+3. Run restore with the protected environment file. The script selects the target using `ORVEX_RESTORE_DATABASE_SERVICE`; no password appears in command arguments:
 
    ```bash
-   sudo -u orvex-backup env ORVEX_RESTORE_DATABASE_URL='postgres://orvex:REDACTED@restore-db.internal:5432/orvex_restore?sslmode=require' bash deploy/backup/restore.sh SNAPSHOT_ID
+   sudo -u orvex-backup bash -c 'set -a; . /etc/orvex/backup.env; set +a; bash deploy/backup/restore.sh SNAPSHOT_ID'
    ```
 
 4. Verify migrations, expected table counts, account login, server records and application behavior before switching traffic.
