@@ -625,3 +625,46 @@ Reviewed the Dashboard runtime package `brotli-libs 1.1.0-r2`, which still has n
 - This is strong source-origin evidence for the MIT declaration, but it is not yet a delivered runtime notice. Keep `brotli-libs` in `NO_DIRECT_MATCH` until the audit build deliberately includes the verified license text in the final Dashboard notice bundle and the generated package-notice map records the source-origin mapping. Do not mark it legally cleared solely from this source review.
 
 No SPDX expression was changed. No package mapping or runtime image contents were changed in this documentation-only update.
+
+
+## Exact-head container audit refresh — 17 Dec 2026
+
+The latest Container Build run for PR #7 head `fc30efc13c62323a63dfc330c0dc88ea7e3c158e05b011eca100ebdd5201b6ed` completed successfully (run `49999968591`). The three audit bundles were downloaded and inspected directly:
+
+| Image | Artifact ID | Artifact SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Direct notice matches | Shared-source candidates | No direct/shared candidate |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17090917639` | `a3d3617c5e148b2087d6882cf779f4e47fa2705f6738241a2951677b1463c7f6` | 106 | 19 | 79 | 21 | 103 | 104 | 2 | 0 |
+| Worker / Debian 12 | `17091805064` | `c7f1d79ea2d05ea21b47f4174377b489c2c7ed23ec1f5840c820e356179e290b` | 91 | 14 | 68 | 15 | 89 | 89 | 2 | 0 |
+| Dashboard / Alpine 3.21.3 | `17090073234` | `c8b2646f4cf73858e31c58aad77cb3f4601c141c8e924c1c84a39d3904b842c2` | 68 | 0 | 9 | 6 | 41 | 5 | 9 | 54 |
+
+Artifact IDs and digests are from the GitHub Actions artifact metadata. The audit summaries and CSV inventories are inside the corresponding ZIP files. The counts are inventory results, not legal compatibility conclusions.
+
+### Debian GCC runtime package findings
+
+The current API and Worker `package-notice-map.csv` files now explicitly map both `libgcc-s1` and `libstdc++6` to the same GCC source package notice:
+
+- `gcc-12-base` has a direct package-owned notice at `usr/share/doc/gcc-12-base/copyright`.
+- `libgcc-s1` maps to that notice as `SHARED_SOURCE_PACKAGE_CANDIDATE`.
+- `libstdc++6` maps to that notice as `SHARED_SOURCE_PACKAGE_CANDIDATE`.
+- Both runtime packages are version `12.2.0-14+deb12u1`, and the package metadata identifies source origin `gcc-12`.
+- The GCC copyright file identifies the `libgcc` runtime library and `libstdc++-v3` among the runtime libraries covered by GPL-3.0-or-later with GCC Runtime Library Exception 3.1. The exception text expressly permits covered runtime-library portions to be combined with non-GPL, including proprietary, programs under its stated conditions.
+
+Important scope limitation: the exception applies only to files bearing the relevant license notice. The package file inventory also lists auxiliary files such as libstdc++ pretty-printer scripts; do not automatically apply the runtime-library exception to every file in the binary package. The `libgcc-s1` package file list in this artifact records only the `lib` directory and its documentation directory, not a concrete shared-library path. Resolve the installed image's actual file/symlink inventory before recording a final file-level mapping. Keep both package mappings as candidates and retain their original SPDX `NOASSERTION` / `LicenseRef` scanner output.
+
+### Alpine Dashboard delta and remaining work
+
+Compared with the previous audit, the current Dashboard artifact includes the verified upstream Brotli v1.1.0 MIT license text at `usr/share/licenses/ORVEX/brotli-1.1.0/LICENSE` (SHA-256 `3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94`). The package notice map now records `brotli-libs` as `VERIFIED_SOURCE_NOTICE_CANDIDATE`, with source origin `brotli`. This is an improvement in delivered notice evidence, not a legal clearance statement.
+
+The latest Dashboard audit has 54 packages without a direct/shared-source notice candidate, down from the previous 55. It reports 9 unresolved `LicenseRef` terms, 6 packages without a usable expression, and 41 manual-review flags. Five Nginx packages and `tzdata` still lack usable license expressions. `libpng` and `tiff` still have no direct/shared notice mapping. Several source-origin mappings are candidates only: for example, the AOM bundle includes a separate patent notice, and patent evidence does not replace a license text. The exact source/file scope for mixed-license packages such as AOM, libjpeg-turbo, libmd, libpng, and TIFF remains open.
+
+### Exact-head workflow result
+
+All five workflows on exact PR #7 head `fc30efc13c62323a63dfc330c0dc88ea7e3c158e05b011eca100ebdd5201b6ed` completed successfully:
+
+- Container Build `49999968591`
+- Rust CI `49999968653`
+- Paper Plugin CI `49999968530`
+- Generate and verify dependency locks `49999968550`
+- Dashboard CI `49999968555`
+
+This closes the current CI run, not the license review. The container images remain uncleared for proprietary commercial distribution until package/file scope, required notice delivery, and license compatibility are reviewed. This document is a technical evidence record, not legal advice or release approval. PR #7 remains Draft/open/unmerged.
