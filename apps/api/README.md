@@ -247,7 +247,7 @@ The API test suite includes a PostgreSQL-backed integration test that applies th
 
 Run it with `cargo test -p orvex-api pairing_websocket_handshake_heartbeat_status_and_revocation`. The CI workflow runs the complete workspace test suite against PostgreSQL 17.
 
-This is an automated PostgreSQL-backed API integration test. The Container Build workflow also starts a real Paper 1.21.4 process with the plugin against a disposable staging stack. External hosting, public TLS ingress and long-running production behavior remain separate verification steps.
+This is an automated PostgreSQL-backed API integration test. The Container Build workflow also starts a real Paper 26.3 build 277 process with the plugin against a disposable staging stack. External hosting, public TLS ingress and long-running production behavior remain separate verification steps.
 
 
 ## Live server logs

@@ -73,7 +73,7 @@ The worker uses STARTTLS. A relay that does not support STARTTLS is not compatib
 - Confirm `GET /health/ready` returns `200` through the Dashboard proxy.
 - Register a staging account and confirm email delivery before relying on email verification, password recovery, invitations or alerts.
 - If OAuth is enabled, test each configured provider callback and verify that state and PKCE validation complete.
-- Create a Paper server in the Dashboard and pair a disposable Paper 1.21.4 / Java 21 instance.
+- Create a Paper server in the Dashboard and pair a disposable Paper 26.3 build 277 / Java 25 instance.
 - Verify the server becomes online, sends heartbeat and status snapshots, and returns offline after credential revocation.
 - Confirm a revoked credential cannot reconnect.
 - Review API, Dashboard, worker and PostgreSQL logs. Do not publish `/metrics` publicly.

@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+STEP="initialization"
+report_error() {
+  local exit_code=$?
+  printf "Smoke test failed: step=%s line=%s exit=%s command=%s\\n" "$STEP" "$LINENO" "$exit_code" "$BASH_COMMAND" >&2
+  if [[ -f "${TMP_DIR:-}/paper.log" ]]; then
+    tail -n 80 "$TMP_DIR/paper.log" >&2 || true
+  fi
+  exit "$exit_code"
+}
+trap report_error ERR
+
 BASE_URL="${ORVEX_SMOKE_BASE_URL:-http://127.0.0.1:8088}"
 ORIGIN="${ORVEX_SMOKE_ORIGIN:-$(sed -n 's/^ORVEX_PUBLIC_BASE_URL=//p' .env | tail -n 1)}"
 PAPER_JAR="${ORVEX_PAPER_JAR:-}"
@@ -9,7 +20,7 @@ if [[ -z "$ORIGIN" || ! -f "$PAPER_JAR" || ! -f "$PLUGIN_JAR" ]]; then
   echo "Origin, Paper server JAR or ORVEX plugin JAR is missing." >&2
   exit 1
 fi
-COMPOSE=(docker compose --env-file .env -f compose.yml)
+COMPOSE=(docker compose --profile ci --env-file .env -f compose.yml)
 TMP_DIR="$(mktemp -d)"
 PAPER_PID=""
 cleanup() {
@@ -48,6 +59,8 @@ expect_status() {
   fi
 }
 
+STEP="identity registration"
+
 register_payload="$(jq -n \
   --arg email "$EMAIL" \
   --arg password "$PASSWORD" \
@@ -61,6 +74,7 @@ status="$(request_status "$TMP_DIR/response.json" \
   --data "$register_payload")"
 expect_status "$status" 202 "account registration"
 
+STEP="email verification"
 verification_token="$("${COMPOSE[@]}" exec -T postgres \
   psql -U orvex -d orvex -At \
   -c "SELECT payload->>'verification_token' FROM outbox_events WHERE event_type = 'identity.email_verification_requested' AND payload->>'email' = '$EMAIL' ORDER BY created_at DESC LIMIT 1;")"
@@ -81,6 +95,7 @@ status="$(request_status "$TMP_DIR/response.json" \
   --data "$register_payload")"
 expect_status "$status" 409 "duplicate registration"
 
+STEP="password login and authorization"
 status="$(request_status "$TMP_DIR/response.json" \
   --request POST "$BASE_URL/api/v1/auth/login" \
   --header 'Content-Type: application/json' \
@@ -98,6 +113,7 @@ expect_status "$status" 200 "authenticated identity"
 jq -e --arg account_id "$account_id" '.account_id == $account_id and (.permissions | index("servers.manage") != null)' \
   "$TMP_DIR/response.json" >/dev/null
 
+STEP="server creation and pairing token"
 status="$(request_status "$TMP_DIR/response.json" \
   --request POST "$BASE_URL/api/v1/servers" \
   --header 'Content-Type: application/json' \
@@ -108,6 +124,7 @@ expect_status "$status" 201 "server creation"
 server_id="$(jq -er '.id' "$TMP_DIR/response.json")"
 pairing_token="$(jq -er '.pairing_token | select(type == "string" and length == 64)' "$TMP_DIR/response.json")"
 
+STEP="Paper startup and plugin pairing"
 PAPER_DIR="$TMP_DIR/paper"
 mkdir -p "$PAPER_DIR/plugins/ORVEX"
 cp "$PLUGIN_JAR" "$PAPER_DIR/plugins/ORVEX.jar"
@@ -151,6 +168,7 @@ if [[ "$handshake" != true ]]; then
   exit 1
 fi
 
+STEP="heartbeat and TPS/MSPT persistence"
 status_persisted=false
 for attempt in $(seq 1 60); do
   connection_state="$("${COMPOSE[@]}" exec -T postgres psql -U orvex -d orvex -At \
@@ -171,6 +189,7 @@ if [[ "$status_persisted" != true ]]; then
   exit 1
 fi
 
+STEP="Paper log ingestion and logs.read"
 logs_persisted=false
 for attempt in $(seq 1 30); do
   status="$(request_status "$TMP_DIR/response.json" \
@@ -188,6 +207,7 @@ if [[ "$logs_persisted" != true ]]; then
   exit 1
 fi
 
+STEP="single-use pairing token validation"
 status="$(request_status "$TMP_DIR/response.json" \
   --request POST "$BASE_URL/api/v1/agent/pair" \
   --header 'Content-Type: application/json' \
@@ -221,6 +241,7 @@ jq -e 'type == "array" and length > 0 and
   (.[0].avg_mspt | type == "number") and
   (.[0].sample_count | type == "number")' "$TMP_DIR/response.json" >/dev/null
 
+STEP="command queue and execution"
 status="$(request_status "$TMP_DIR/response.json" \
   --request POST "$BASE_URL/api/v1/servers/$server_id/commands" \
   --header 'Content-Type: application/json' \
@@ -250,6 +271,7 @@ if [[ "$command_completed" != true ]]; then
   exit 1
 fi
 
+STEP="command redelivery and idempotency"
 # Simulate a lost command.result frame after successful execution. The API must
 # redeliver the same command ID; the plugin journal must return the stored result
 # without dispatching the Minecraft command a second time.
@@ -288,8 +310,9 @@ status="$(request_status "$TMP_DIR/response.json" \
 expect_status "$status" 200 "server command result"
 jq -e '.status == "succeeded" and .result_message != null' "$TMP_DIR/response.json" >/dev/null
 
-# The Bukkit /plugins command sends its result through CommandSender feedback.
-# Verify that the plugin captures and persists this text, not just the status.
+STEP="command output capture"
+# Paper commands can emit output through CommandSender feedback or synchronous server logging.
+# Verify that the plugin captures and persists dispatch-scoped output, not just the status.
 status="$(request_status "$TMP_DIR/response.json" \
   --request POST "$BASE_URL/api/v1/servers/$server_id/commands" \
   --header 'Content-Type: application/json' \
@@ -421,10 +444,12 @@ jq -e --arg ban_id "$ban_action_id" --arg unban_id "$unban_action_id" \
   'any(.[]; .id == $ban_id and .status == "succeeded") and
    any(.[]; .id == $unban_id and .status == "succeeded")' "$TMP_DIR/response.json" >/dev/null
 
+STEP="dashboard monitoring route"
 status="$(request_status "$TMP_DIR/monitoring.html" "$BASE_URL/dashboard/monitoring")"
 expect_status "$status" 200 "monitoring dashboard route"
 grep -q '<div id="root"></div>' "$TMP_DIR/monitoring.html"
 
+STEP="agent credential revocation"
 status="$(request_status "$TMP_DIR/response.json" \
   --request DELETE "$BASE_URL/api/v1/servers/$server_id/agent-credential" \
   --header "Authorization: Bearer $access_token")"

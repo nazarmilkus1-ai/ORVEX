@@ -6,11 +6,6 @@ This notice file applies to third-party libraries bundled into the shaded ORVEX 
 
 - Gson 2.11.0, `com.google.code.gson:gson`, Apache-2.0. Copyright 2008 Google Inc.
 - Error Prone Annotations 2.27.0, `com.google.errorprone:error_prone_annotations`, Apache-2.0. Copyright 2015 The Error Prone Authors.
-- Adventure API 4.17.0, `net.kyori:adventure-api`, MIT. Copyright (c) 2017-2025 KyoriPowered.
-- Adventure Key 4.17.0, `net.kyori:adventure-key`, MIT. Copyright (c) 2017-2025 KyoriPowered.
-- Adventure Text Serializer Plain 4.17.0, `net.kyori:adventure-text-serializer-plain`, MIT. Copyright (c) 2017-2025 KyoriPowered.
-- Examination API 1.3.0, `net.kyori:examination-api`, MIT. Copyright (c) 2018-2019 KyoriPowered.
-- Examination String 1.3.0, `net.kyori:examination-string`, MIT. Copyright (c) 2018-2019 KyoriPowered.
 
 The exact bundled class inventory is generated and checked by the Paper Plugin CI. Components that are compile-only server APIs are not listed here as bundled libraries.
 
@@ -219,55 +214,3 @@ Apache License
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
-
-## MIT License. Adventure
-
-Applies to Adventure API 4.17.0, Adventure Key 4.17.0, and Adventure Text Serializer Plain 4.17.0.
-
-MIT License
-
-Copyright (c) 2017-2025 KyoriPowered
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-## MIT License. Examination
-
-Applies to Examination API 1.3.0 and Examination String 1.3.0.
-
-MIT License
-
-Copyright (c) 2018-2019 KyoriPowered
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
