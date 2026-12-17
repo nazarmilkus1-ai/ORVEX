@@ -97,7 +97,7 @@ path_is_in_doc_tree() {
     doc_prefix="${resolved_root%/}/usr/share/doc"
     licenses_prefix="${resolved_root%/}/usr/share/licenses"
     case "$candidate_path" in
-        "$doc_prefix"/*|"$licenses_prefix"/*) return 0 ;;
+        "$doc_prefix"|"$doc_prefix"/*|"$licenses_prefix"|"$licenses_prefix"/*) return 0 ;;
     esac
     return 1
 }
