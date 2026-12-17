@@ -1,0 +1,82 @@
+name: PR Rebase
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: pr-rebase-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  rebase:
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.body == '/rebase' &&
+      github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a token that can trigger follow-up CI
+        env:
+          REBASE_TOKEN: ${{ secrets.ORVEX_REBASE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${REBASE_TOKEN}" ]]; then
+            echo "::error::Add the ORVEX_REBASE_TOKEN Actions secret. It needs Contents: Read and write and Pull requests: Read."
+            exit 1
+          fi
+
+      - name: Check out trusted default branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          token: ${{ secrets.ORVEX_REBASE_TOKEN }}
+          persist-credentials: true
+          fetch-depth: 0
+
+      - name: Validate PR and rebase its branch onto its selected base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pr="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}")"
+          head_repo="$(jq -r '.head.repo.full_name // ""' <<< "$pr")"
+          head_ref="$(jq -r '.head.ref' <<< "$pr")"
+          head_sha="$(jq -r '.head.sha' <<< "$pr")"
+          base_ref="$(jq -r '.base.ref' <<< "$pr")"
+          state="$(jq -r '.state' <<< "$pr")"
+
+          if [[ "$state" != "open" || "$head_repo" != "$REPOSITORY" ]]; then
+            echo "::error::PR must be open and originate from this repository."
+            exit 1
+          fi
+
+          case "${head_ref}:${base_ref}" in
+            "chore/reproducible-dependency-locks:main") ;;
+            "feature/postgres-backup-restore:main"|"feature/postgres-backup-restore:chore/reproducible-dependency-locks") ;;
+            "feature/production-deployment-hardening:main"|"feature/production-deployment-hardening:feature/postgres-backup-restore") ;;
+            "fix/paper-26-3-java-25:main"|"fix/paper-26-3-java-25:feature/production-deployment-hardening") ;;
+            *)
+              echo "::error::Branch/base pair is not in the approved ORVEX PR stack."
+              exit 1
+              ;;
+          esac
+
+          git fetch origin "refs/heads/${base_ref}:refs/remotes/origin/${base_ref}" \
+                           "refs/heads/${head_ref}:refs/remotes/origin/${head_ref}"
+          remote_sha="$(git rev-parse "refs/remotes/origin/${head_ref}")"
+          if [[ "$remote_sha" != "$head_sha" ]]; then
+            echo "::error::PR head changed during validation. Retry with a fresh comment."
+            exit 1
+          fi
+
+          git switch --force-create rebase-target "refs/remotes/origin/${head_ref}"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" rebase "refs/remotes/origin/${base_ref}"
+          git push --force-with-lease="refs/heads/${head_ref}:${remote_sha}" origin "HEAD:refs/heads/${head_ref}"
