@@ -55,14 +55,15 @@ R:LICENSE
                 "APK_INSTALLED_DB": str(database),
                 "APK_DOC_ROOT": str(doc_root),
             })
-            subprocess.run(
+            result = subprocess.run(
                 [str(SCRIPT), str(bundle), str(manifest),
                  "usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt", str(inventory)],
-                check=True,
+                check=False,
                 capture_output=True,
                 text=True,
                 env=env,
             )
+            self.assertEqual(result.returncode, 0, result.stderr)
             bundle_text = bundle.read_text(encoding="utf-8")
             self.assertIn("License collection text", bundle_text)
             self.assertIn("Embedded license text", bundle_text)
@@ -131,13 +132,14 @@ R:LICENSE-internal
                 "APK_DOC_ROOT": str(doc_root),
             })
 
-            subprocess.run(
+            result = subprocess.run(
                 [str(SCRIPT), str(bundle), str(manifest), "usr/share/licenses/ORVEX/NOTICE.txt", str(inventory)],
-                check=True,
+                check=False,
                 capture_output=True,
                 text=True,
                 env=env,
             )
+            self.assertEqual(result.returncode, 0, result.stderr)
 
             bundle_text = bundle.read_text(encoding="utf-8")
             self.assertIn("trusted package notice", bundle_text)
