@@ -38,14 +38,29 @@ The backup contains the ORVEX database schema and data. It does not back up the 
 
    Add one password-file entry per database using `host:port:database:user:password`. Escape colons and backslashes in passwords with a backslash. Keep the password file owned by the backup service account with mode 0600. Configure both `orvex-backup` and `orvex-restore` services. Neither file belongs in source control. Do not set `PGPASSWORD` or put database passwords in process arguments.
 
-3. Create an AWS shared credentials file when the host does not use an instance role. Use the standard INI format. Keep it owned by the backup service account with mode 0600. Do not put static AWS credentials in environment variables or backup.env:\n\n   ```ini\n   [default]\n   aws_access_key_id = REPLACE_WITH_ACCESS_KEY\n   aws_secret_access_key = REPLACE_WITH_SECRET_KEY\n   ```\n\n   ```bash\n   sudo install -o orvex-backup -g orvex-backup -m 0600 /dev/null /etc/orvex/aws-credentials\n   sudoedit /etc/orvex/aws-credentials\n   ```\n\n   Restrict the credentials to the required bucket/prefix. Set `AWS_SHARED_CREDENTIALS_FILE` in backup.env, or omit it when using an instance role. The scripts reject AWS secret environment variables and credentials files without mode 0600.\n\n4. Copy backup.env.example to /etc/orvex/backup.env. Set the service names, file paths, Restic repository and retention values. Protect it:
+3. Create an AWS shared credentials file when the host does not use an instance role. Use the standard INI format. Keep it owned by the backup service account with mode 0600. Do not put static AWS credentials in environment variables or backup.env:
+
+   ```ini
+   [default]
+   aws_access_key_id = REPLACE_WITH_ACCESS_KEY
+   aws_secret_access_key = REPLACE_WITH_SECRET_KEY
+   ```
+
+   ```bash
+   sudo install -o orvex-backup -g orvex-backup -m 0600 /dev/null /etc/orvex/aws-credentials
+   sudoedit /etc/orvex/aws-credentials
+   ```
+
+   Restrict the credentials to the required bucket/prefix. Set `AWS_SHARED_CREDENTIALS_FILE` in backup.env, or omit it when using an instance role. The scripts reject AWS secret environment variables and credentials files without mode 0600.
+
+4. Copy backup.env.example to /etc/orvex/backup.env. Set the service names, file paths, Restic repository and retention values. Protect it:
 
    ```bash
    sudo chown root:orvex-backup /etc/orvex/backup.env
    sudo chmod 0640 /etc/orvex/backup.env
    ```
 
-4. Create a strong Restic repository password file. Keep a separate recovery copy in an approved password vault or offline secure store. Losing this password makes the encrypted backups unrecoverable.
+5. Create a strong Restic repository password file. Keep a separate recovery copy in an approved password vault or offline secure store. Losing this password makes the encrypted backups unrecoverable.
 
    ```bash
    openssl rand -base64 48 | sudo tee /etc/orvex/restic-password >/dev/null
@@ -53,7 +68,7 @@ The backup contains the ORVEX database schema and data. It does not back up the 
    sudo chmod 0600 /etc/orvex/restic-password
    ```
 
-5. Initialize the repository exactly once. Run as the backup service account with the protected environment:
+6. Initialize the repository exactly once. Run as the backup service account with the protected environment:
 
    ```bash
    sudo -u orvex-backup bash -c 'set -a; . /etc/orvex/backup.env; set +a; restic init'
