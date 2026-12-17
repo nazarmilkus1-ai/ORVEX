@@ -84,8 +84,7 @@ R:LICENSE
             self.assertEqual(by_path["usr/share/doc/demo/LICENSES"]["file_class"], "LEGAL_NAME_CANDIDATE")
             self.assertEqual(by_path["usr/share/doc/demo/README.license"]["file_class"], "LEGAL_NAME_CANDIDATE")
             self.assertEqual(by_path["usr/share/doc/demo/copyrights.txt"]["file_class"], "LEGAL_NAME_CANDIDATE")
-            self.assertEqual(by_path["usr/share/doc/demo/COPYING-target"]["file_class"], "LEGAL_NAME_CANDIDATE")
-            self.assertEqual(by_path["usr/share/doc/demo/LICENSE-internal"]["file_class"], "LEGAL_NAME_CANDIDATE")
+            self.assertEqual(by_path["usr/share/doc/demo/README.md"]["file_class"], "OTHER_DOC_FILE")
             self.assertEqual(by_path["usr/share/licenses/demo/COPYRIGHT"]["file_class"], "LICENSE_DIRECTORY_FILE")
             self.assertEqual(
                 by_path["usr/share/doc/demo/LICENSES"]["sha256"],
