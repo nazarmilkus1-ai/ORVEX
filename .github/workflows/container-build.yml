@@ -308,7 +308,10 @@ jobs:
           dbname=orvex_restore
           user=postgres
           SERVICE
-          printf '127.0.0.1:5432:orvex_test:postgres:postgres\\n127.0.0.1:5432:orvex_restore:postgres:postgres\\n' > "${PGPASSFILE}"
+          cat > "${PGPASSFILE}" <<'PASS'
+          127.0.0.1:5432:orvex_test:postgres:postgres
+          127.0.0.1:5432:orvex_restore:postgres:postgres
+          PASS
           chmod 600 "${PGPASSFILE}"
           restic init
 
@@ -325,7 +328,7 @@ jobs:
           snapshot_count="$(restic snapshots --json | jq -er 'length')"
           test "${snapshot_count}" -eq 1
 
-          createdb orvex_restore
+          psql "service=${ORVEX_DATABASE_SERVICE}" --set ON_ERROR_STOP=1 -c "CREATE DATABASE orvex_restore"
           bash deploy/backup/restore.sh "${snapshot_id}"
           # The second restore must be refused because the target is no longer empty.
           if bash deploy/backup/restore.sh "${snapshot_id}"; then
