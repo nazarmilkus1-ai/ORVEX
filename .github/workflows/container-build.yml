@@ -33,7 +33,6 @@ on:
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
-      - "deploy/backup/**"
       - "deploy/production/**"
       - "deploy/backup/**"
       - "scripts/audit_container_image.py"
