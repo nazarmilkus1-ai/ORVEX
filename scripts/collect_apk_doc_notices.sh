@@ -81,7 +81,7 @@ if [ ! -d "$resolved_root" ]; then
 fi
 
 # Accept only regular, non-symlink files whose resolved path remains inside
-# the matching package directory under usr/share/doc or usr/share/licenses.
+# the matching documentation subtree of the image root.
 safe_file_path() {
     candidate=$1
     package_path=$2
@@ -89,23 +89,10 @@ safe_file_path() {
     [ ! -L "$candidate" ] || return 1
 
     case "$package_path" in
-        usr/share/doc/*)
-            relative_path=${package_path#usr/share/doc/}
-            base_dir="$resolved_root/usr/share/doc"
-            ;;
-        usr/share/licenses/*)
-            relative_path=${package_path#usr/share/licenses/}
-            base_dir="$resolved_root/usr/share/licenses"
-            ;;
-        *)
-            return 1
-            ;;
+        usr/share/doc/*) base_dir="$resolved_root/usr/share/doc" ;;
+        usr/share/licenses/*) base_dir="$resolved_root/usr/share/licenses" ;;
+        *) return 1 ;;
     esac
-
-    package_component=${relative_path%%/*}
-    [ -n "$package_component" ] || return 1
-    [ "$package_component" != "." ] || return 1
-    [ "$package_component" != ".." ] || return 1
 
     [ -d "$base_dir" ] || return 1
     resolved_base="$(readlink -f "$base_dir")" || return 1
@@ -114,18 +101,9 @@ safe_file_path() {
         *) return 1 ;;
     esac
 
-    package_dir="$base_dir/$package_component"
-    [ -d "$package_dir" ] || return 1
-    [ ! -L "$package_dir" ] || return 1
-    resolved_package_dir="$(readlink -f "$package_dir")" || return 1
-    case "$resolved_package_dir" in
-        "$resolved_base"/*) ;;
-        *) return 1 ;;
-    esac
-
     resolved_file="$(readlink -f "$candidate")" || return 1
     case "$resolved_file" in
-        "$resolved_package_dir"/*) printf '%s\n' "$resolved_file" ;;
+        "$resolved_base"/*) printf '%s\n' "$resolved_file" ;;
         *) return 1 ;;
     esac
 }
