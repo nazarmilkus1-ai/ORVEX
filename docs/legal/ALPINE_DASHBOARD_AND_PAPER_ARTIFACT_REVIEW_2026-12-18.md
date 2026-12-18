@@ -1,0 +1,111 @@
+# Alpine Dashboard runtime and Paper plugin artifact review · 2026-12-18
+
+## Evidence scope
+
+Reviewed artifacts produced by successful CI for PR #15 exact head `c6a99de6fa56fea74b449ee665fffba561533cea1b640ebead790316750ea45a`.
+
+- Dashboard runtime audit: Container Build run [50260132313](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50260132313), artifact `orvex-container-audit-dashboard` (ID `17209572873`).
+- Paper plugin artifact: Paper Plugin CI run [50260132428](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50260132428), artifact ID `17210441199`.
+- Dashboard runtime is Alpine Linux 3.21.3, x86_64.
+- Paper plugin artifact is `orvex-paper-plugin-0.1.0.jar`.
+
+This is a technical artifact and notice review, not legal advice, license clearance, or release approval.
+
+## Dashboard Alpine runtime inventory
+
+The exact CI artifact reports:
+
+| Metric | Result |
+|---|---:|
+| Runtime APK packages | 68 |
+| SPDX package records | 69, including 1 image subject |
+| Packages flagged for manual review | 41 |
+| Packages without usable license expression | 6 |
+| Runtime legal-text files extracted | 9 |
+| Direct installed-path notice matches | 5 |
+| Shared-source notice candidates | 10 |
+| Packages without direct/shared notice match | 54 |
+| APK packages with exact aports recipe commits | 63 of 68 |
+| Distinct aports recipe commits | 47 |
+| Files indexed from exact-version `-doc` packages | 454 |
+
+The 6 packages without a usable license expression are five Nginx-related packages and tzdata. This is a scanner/evidence gap, not a finding that these packages are unlicensed.
+
+### Nginx and modules
+
+Packages:
+
+- `nginx 1.27.5-r1`
+- `nginx-module-geoip 1.27.5-r1`
+- `nginx-module-image-filter 1.27.5-r1`
+- `nginx-module-njs 1.27.5.0.8.10-r1`
+- `nginx-module-xslt 1.27.5-r1`
+
+All five have direct package-path matches to installed `COPYRIGHT` files. The four non-njs files are byte-identical, 1,377 bytes, SHA-256:
+
+`4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a`
+
+The njs module COPYRIGHT file is 1,485 bytes, SHA-256:
+
+`bf0746e75035cc2b9c3346feb08fd7aa414c088719c00e76734c6d7fe9c0647d`
+
+The Nginx COPYRIGHT text contains a 2-condition BSD-style redistribution grant and disclaimer. The exact source recipe commit is absent from the APK installed metadata for these five packages, and the SBOM parser emits custom LicenseRef terms. Thus the notice is present, but source/build mapping and normalized license conclusions remain open.
+
+The njs module also has separately bundled source-notice candidates:
+- NGINX njs 0.8.10 license, SHA-256 `26192c1e96c52677ae18b31c6c4b8a86c88ae9f1845da31684f769585f71822b`.
+- QuickJS 2024.07.24 MIT license, SHA-256 `598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d`.
+
+The njs and QuickJS notices are mapped to the njs module as verified source-notice candidates by the audit. Confirm exact vendored/source composition and preserve both notices. Do not infer that the Nginx core license alone covers the njs or QuickJS components.
+
+### Other Alpine notice candidates
+
+The runtime contains an aggregated notice file at `/usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt`, 80,734 bytes, SHA-256:
+
+`af5804e6e91a0f9d7b5d3800f8f5e5c369f91c9a116ba42b289affb09a8e19e1`
+
+It includes exact-version -doc package material and records original paths and hashes. Important distinctions:
+
+- `aom-libs 3.11.0-r0`: AOM LICENSE is a BSD-2-Clause-style notice, plus a separate Alliance for Open Media Patent License 1.0 file. The patent file is not a copyright license substitute. Preserve both. Hashes: LICENSE `4764a286d8b2faeaf42f4418e7d7a28d58fc8fd4d00a3d0a7f44b0a4099de7f2`; PATENTS `661fb8e504744e95587b556b94a58343448300606a41bea8c7a9b97125696e61`.
+- `libgd 2.3.3-r9`: COPYING includes multiple contributors and permission for commercial use subject to notice retention. It also references separately attributed JPEG/GIF/WBMP components. Hash `005f4b6b0141d1bd11d371bbf7d4f67947f85a4906b7f5465f942204cf918ba3`. Do not reduce the entire package to one simple SPDX identifier without component mapping.
+- `libjpeg-turbo 3.0.4-r0`: exact-version LICENSE.md was extracted from its -doc package. Hash `e548c96c0c09397c94b5c5531836c02ff2c403f1f2b130cad8e3ec9439b5a7cc`. Its declared expression is BSD-3-Clause AND IJG AND Zlib; retain the full notice and verify source file coverage.
+- `libmd 1.1.0-r0`: COPYING notice was extracted. Hash `4365ef6255ad553fce69dd4bc0e093472c5d0e41b8ea493a545cc926ce171aa6`. The source notice contains multiple license and public-domain components; retain file-level distinctions.
+- `libwebp 1.4.0-r0` and `libsharpyuv 1.4.0-r0`: the mapped item is a PATENTS file only, hash `cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c`. This does not satisfy copyright-license notice coverage. Find and include the applicable libwebp copyright/license text in a future change.
+- `libx11 1.8.10-r0`: COPYING notice hash `2e7012a140f000735a7172674a2d314398d79622444fba65d108b029b29ab283`.
+- `libxau 1.0.11-r4`: COPYING notice hash `56abe29bb1d9806a9e04fa9f80fed2c0f18027594df3f098148d814aef6bddfa`.
+- `brotli-libs 1.1.0-r2`: a direct verified source-notice candidate exists at `/usr/share/licenses/ORVEX/brotli-1.1.0/LICENSE`, SHA-256 `3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94`. The notice is MIT-style.
+
+### tzdata
+
+`tzdata 2025b-r0` has no usable expression in the audit output and no mapped direct notice. Its aports source recipe commit is recorded, but that alone does not establish the license of the installed timezone database. Locate the exact source package's license/public-domain notice and map it to the runtime data before concluding.
+
+### Source-origin mapping caveat
+
+63 of 68 APK package records include exact aports recipe commit IDs. These pin source recipe snapshots, not source tarballs or the license of every installed file. Five Nginx-related package rows have no source commit in the installed metadata. The -doc notice harvesting covers seven source origins and 454 indexed legal-named files, but a candidate match is not a full binary-to-source file proof.
+
+## Paper plugin artifact inspection
+
+The Paper Plugin CI produced `orvex-paper-plugin-0.1.0.jar`.
+
+- SHA-256: `ab55270a03908b49b048f5b6bcc7f714018a330ed84651224587e15bfda5f3a8`.
+- CI built the plugin twice and verified byte-for-byte reproducibility.
+- Paper API checksums were verified.
+- Required `plugin.yml`, plugin entry class, Gson class, Adventure plain-text serializer class, and `META-INF/ORVEX-THIRD-PARTY-NOTICES.md` are present.
+- No `org/bukkit` or `io/papermc/paper` server API classes are bundled into the plugin JAR.
+- Dependency signature metadata check passed.
+- The shaded JAR contains Gson 2.11.0 and Error Prone Annotations 2.27.0 under Apache-2.0, plus Adventure API/Key/Plain serializer 4.17.0 and Examination API/String 1.3.0 under MIT. The bundled notice includes the Apache-2.0 and MIT texts.
+
+The artifact inspection report marks all required entries and packaging checks OK. This validates packaging and included third-party notice presence for the inspected dependency set; it is not a legal audit of all upstream files.
+
+## Follow-up actions
+
+1. Resolve exact source origin and license mapping for the five Nginx-related packages.
+2. Add the libwebp copyright/license text. The existing PATENTS file is supplemental only.
+3. Locate and map the exact tzdata 2025b license/public-domain notice.
+4. Verify whether AOM's patent notice distribution requirements are satisfied for the shipped image and product documentation.
+5. Reconcile the custom SPDX LicenseRef expressions against exact Alpine APKBUILD metadata and source archives before changing conclusions.
+6. Keep the Paper plugin's generated third-party notice synchronized with the actual shaded dependency inventory.
+7. Do not mark any package legally cleared based only on notice presence or scanner output.
+
+## Conclusion
+
+The current Dashboard image includes a broad Alpine notice bundle and exact source-origin metadata for most packages. Remaining evidence gaps are concentrated in Nginx source mapping, libwebp copyright-license coverage, and tzdata notice mapping. The Paper plugin JAR passed reproducibility, packaging, server-API exclusion and third-party notice checks. No SPDX conclusions were changed by this report.
