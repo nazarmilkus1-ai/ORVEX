@@ -4246,9 +4246,7 @@ mod tests {
         assert_eq!(audit_count, i64::from(SERVER_COMMAND_MAX_PER_MINUTE));
     }
     #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
-    async fn moderation_action_admission_enforces_concurrent_rate_and_pending_limits(
-        pool: PgPool,
-    ) {
+    async fn moderation_action_admission_enforces_concurrent_rate_and_pending_limits(pool: PgPool) {
         let user_id = Uuid::new_v4();
         let second_user_id = Uuid::new_v4();
         let account_id = Uuid::new_v4();
@@ -4256,7 +4254,11 @@ mod tests {
 
         for (id, email, name) in [
             (user_id, "moderation-owner@example.com", "Moderation Owner"),
-            (second_user_id, "moderation-staff@example.com", "Moderation Staff"),
+            (
+                second_user_id,
+                "moderation-staff@example.com",
+                "Moderation Staff",
+            ),
         ] {
             sqlx::query(
                 "INSERT INTO users (id, email, email_normalized, display_name, password_hash)
@@ -4378,6 +4380,4 @@ mod tests {
         .expect("pending moderation action count should be readable");
         assert_eq!(pending_count, MODERATION_ACTION_MAX_PENDING);
     }
-
-
 }
