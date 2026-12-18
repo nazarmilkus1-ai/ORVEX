@@ -826,3 +826,32 @@ The Dashboard image build on commit `9b003a06df9279678f644215a6d2fc57572646bd15a
 - The audit also treated the curated and external TSV mapping manifests as legal documents because their filenames contain the token `notice`. Updated the scanner to exclude those metadata manifests from the legal-text inventory.
 - The first artifact therefore showed one verified QuickJS mapping, not two. The corrected parser and manifest require a new exact-head Dashboard image audit before njs mapping can be considered verified.
 - No package metadata or SPDX expression was changed. No commercial clearance is claimed.
+
+
+## Exact NGINX core and built-in module notice mapping. 18 Dec 2026
+
+The exact upstream NGINX release source was pinned for the four packages built from the NGINX source tree:
+
+- Upstream source: [nginx/nginx release-1.27.5](https://github.com/nginx/nginx/tree/release-1.27.5), commit `6ac8b69f06bc10d5503f636da888fa70095b151c`.
+- Packaging recipe: [nginx/pkg-oss tag 1.27.5-1](https://nginx.googlesource.com/nginx-pkgoss/+/45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa/alpine/), commit `45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa`.
+- Source notice: upstream `LICENSE`, SHA-256 `77c01620abf36ed747b7eca4bd271e49023fe3a8e2b3525bcf4b09c8e3aa28e4`.
+- The pinned source license contains the two-condition BSD-style redistribution terms. The official NGINX project describes NGINX Open Source as distributed under a simplified 2-clause BSD-like license.
+
+The following exact package versions are now mapped to that source notice through the allowlisted external runtime notice manifest:
+
+| Runtime package | Version | Source | Packaging recipe |
+|---|---|---|---|
+| `nginx` | `1.27.5-r1` | `nginx/nginx@release-1.27.5` | `nginx/pkg-oss@1.27.5-1` |
+| `nginx-module-geoip` | `1.27.5-r1` | `nginx/nginx@release-1.27.5` | `nginx/pkg-oss@1.27.5-1` |
+| `nginx-module-image-filter` | `1.27.5-r1` | `nginx/nginx@release-1.27.5` | `nginx/pkg-oss@1.27.5-1` |
+| `nginx-module-xslt` | `1.27.5-r1` | `nginx/nginx@release-1.27.5` | `nginx/pkg-oss@1.27.5-1` |
+
+The full upstream text is copied into the final Dashboard image at `/usr/share/licenses/ORVEX/nginx-1.27.5/LICENSE`. The audit parser accepts these records only when package name, exact package version, upstream commit, packaging recipe commit, source path, notice kind and final-image SHA-256 all match. Unit coverage also rejects an altered upstream source commit.
+
+### Scope and remaining limitations
+
+- `nginx-module-njs` remains mapped separately to njs 0.8.10 and QuickJS 2024.07.24 notices. Its separate source origins are not replaced by the NGINX core notice.
+- The NGINX package COPYRIGHT files remain in the image as well. The added LICENSE text is additional exact-source evidence, not a replacement for those package notices.
+- This mapping records delivery of the pinned NGINX source notice. It does not resolve or rewrite the scanner's original `LicenseRef` expressions, prove every binary file's license scope, or cover external runtime dependencies such as GeoIP, GD, libxml2 and libxslt.
+- The next exact-head Dashboard artifact must show the new LICENSE file extracted and four `VERIFIED_SOURCE_NOTICE_CANDIDATE` mappings. Until then, this implementation is pending CI verification.
+- Container-image commercial distribution clearance remains open. This is a technical evidence record, not legal advice or release approval.
