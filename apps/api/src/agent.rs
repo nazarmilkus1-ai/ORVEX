@@ -3213,7 +3213,10 @@ mod tests {
         .await
         .expect("test server should be created");
 
-        let mut dispatch_transaction = pool.begin().await.expect("dispatch transaction should begin");
+        let mut dispatch_transaction = pool
+            .begin()
+            .await
+            .expect("dispatch transaction should begin");
         assert!(
             lock_active_agent_connection(
                 &mut dispatch_transaction,
