@@ -55,3 +55,37 @@ Reference: [docker-library/repo-info Debian Bookworm slim inventory](https://git
 - No SBOM or SPDX fields were changed. No legal clearance or release approval is claimed.
 
 Status: `gcc-12-base` has a verified direct notice file in both runtime images. `libgcc-s1` and `libstdc++6` have shared-source notice candidates. All three package rows remain under review pending source archive verification and package-specific mapping.
+
+
+## Exact-head refresh · PR #15 head 8d55f80 · 2026-12-18
+
+The latest Container Build run `50302559836` produced fresh API and Worker audit bundles for head `8d55f80c89b07b53e1c527c403a1abebed1bd2efba6f05c4fe1a0c4db95c1b49`.
+
+The current `package-inventory.csv` in both bundles confirms the same three package rows and exact versions:
+
+| Package | Version | Declared license | Concluded license |
+|---|---|---|---|
+| `gcc-12-base` | `12.2.0-14+deb12u1` | `NOASSERTION` | `LicenseRef-da8191658b3452ce9caf31638ba61dab31a38c619fa39df119812e050f592fd3` |
+| `libgcc-s1` | `12.2.0-14+deb12u1` | `NOASSERTION` | same unresolved LicenseRef |
+| `libstdc++6` | `12.2.0-14+deb12u1` | `NOASSERTION` | same unresolved LicenseRef |
+
+Both current artifacts still contain the 68,194-byte `/usr/share/doc/gcc-12-base/copyright` file. The package inventory does not show a license conclusion improvement. Existing source-to-binary mapping limits therefore remain active.
+
+### Current source identity corroboration
+
+Debian's current Bookworm package page identifies `gcc-12 12.2.0-14+deb12u1` and exposes the matching source-package set: the `.dsc`, upstream source archive and Debian packaging archive. Debian Sources independently indexes the exact source version in Bookworm. The public Debian Bookworm slim inventory records these published checksums:
+
+- `.dsc`: `3aed0b189189c744dc9f4b74798a51d3e512ea85e492568db788a927c88e20ba`
+- upstream archive: `b8298be16aeeb96a889c6afed0a8e2241b47452e89cc81fe65ea849d5c740fcb`
+- Debian packaging archive: `59f7f7763a0c355e3f27ff9e7ac80d06382b29939361a87e7b139226bfe7402e`
+
+References:
+- Debian package identity and source archive list: https://packages.debian.org/bookworm/gcc-12
+- Exact Debian Sources version directory: https://sources.debian.org/src/gcc-12/12.2.0-14%2Bdeb12u1
+- Published archive checksums: https://github.com/docker-library/repo-info/blob/master/repos/debian/local/bookworm-slim.md
+
+This is corroboration of source identity and published archive metadata only. The source archives were not downloaded and locally hash-verified during this refresh. The installed copyright file's notice scope and each runtime package's binary-to-source-file mapping remain unresolved. Keep the three SPDX rows unchanged.
+
+### Current decision
+
+The GCC runtime evidence is stronger on source-package identity, but the audit status remains unresolved. No SPDX normalization, notice-map promotion, legal clearance or release approval is justified by this evidence alone.
