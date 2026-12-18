@@ -2729,7 +2729,9 @@ async fn agent_socket(
                         else {
                             break;
                         };
-                        match save_agent_command_ack(&state, server_id, connection_id, command_id).await {
+                        match save_agent_command_ack(&state, server_id, connection_id, command_id)
+                            .await
+                        {
                             Ok(true) => {}
                             Ok(false) => break,
                             Err(error) => {
@@ -3859,7 +3861,10 @@ mod tests {
         .expect("fenced command result should be readable");
         assert_eq!(
             fenced_result,
-            ("succeeded".to_owned(), Some("active session result".to_owned()))
+            (
+                "succeeded".to_owned(),
+                Some("active session result".to_owned())
+            )
         );
         let snapshot_cursor = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
             "SELECT last_player_snapshot_at FROM servers WHERE id = $1",
