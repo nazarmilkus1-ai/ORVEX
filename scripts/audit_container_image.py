@@ -344,14 +344,20 @@ def parse_external_runtime_notice_map(content, notice_hashes):
     }
     if not reader.fieldnames or not required.issubset(reader.fieldnames):
         return result
-    approved_sources = {
-        ("nginx/njs", "0.8.10", "9d3e71ca656b920e3e63b0e647aca8e91669d29a"),
-        ("bellard/quickjs", "2024.07.24", "6e2e68fd0896957f92eb6c242a2e048c1ef3cae0"),
+    approved_records = {
+        ("nginx-module-njs", "1.27.5.0.8.10-r1", "nginx/njs", "0.8.10",
+         "9d3e71ca656b920e3e63b0e647aca8e91669d29a", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
+        ("nginx-module-njs", "1.27.5.0.8.10-r1", "bellard/quickjs", "2024.07.24",
+         "6e2e68fd0896957f92eb6c242a2e048c1ef3cae0", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
+        ("libwebp", "1.4.0-r0", "webmproject/libwebp", "v1.4.0",
+         "845d5476a866141ba35ac133f856fa62f0b7445f", "alpinelinux/aports", "main/libwebp/APKBUILD",
+         "9e9632efda29b66bba6f82b0010a94660831760e", "COPYING"),
+        ("libsharpyuv", "1.4.0-r0", "webmproject/libwebp", "v1.4.0",
+         "845d5476a866141ba35ac133f856fa62f0b7445f", "alpinelinux/aports", "main/libwebp/APKBUILD",
+         "9e9632efda29b66bba6f82b0010a94660831760e", "COPYING"),
     }
-    approved_recipe = (
-        "nginx/pkg-oss", "1.27.5-1",
-        "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa",
-    )
     for row in reader:
         package = (row.get("package") or "").strip()
         version = (row.get("version") or "").strip()
@@ -366,14 +372,13 @@ def parse_external_runtime_notice_map(content, notice_hashes):
         bundled_path = (row.get("bundled_path") or "").strip().lstrip("/")
         digest = (row.get("sha256") or "").strip().lower()
         kind = (row.get("notice_kind") or "").strip()
-        if (package != "nginx-module-njs" or version != "1.27.5.0.8.10-r1"
-                or ecosystem != "apk"):
+        if ecosystem != "apk":
             continue
-        if (source_repository, source_ref, source_commit) not in approved_sources:
-            continue
-        if (recipe_repository, recipe_ref, recipe_commit) != approved_recipe:
-            continue
-        if source_path != "LICENSE":
+        approved_record = (
+            package, version, source_repository, source_ref, source_commit,
+            recipe_repository, recipe_ref, recipe_commit, source_path,
+        )
+        if approved_record not in approved_records:
             continue
         if not bundled_path.startswith(LEGAL_ROOTS) or not LEGAL_BASENAME.search(bundled_path.rsplit("/", 1)[-1]):
             continue
