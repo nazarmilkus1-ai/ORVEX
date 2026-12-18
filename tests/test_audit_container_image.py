@@ -512,5 +512,59 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
         self.assertEqual(AUDIT.parse_external_runtime_notice_map(manifest, {path: "0" * 64}), {})
 
 
+    def test_maps_tzdata_public_domain_and_bsd_strftime_notices(self):
+        public_domain_path = "usr/share/licenses/ORVEX/tzdata-2025b/LICENSE"
+        bsd_path = "usr/share/licenses/ORVEX/tzdata-2025b/STRFTIME-BSD-3-CLAUSE-NOTICE.txt"
+        public_domain_hash = "0613408568889f5739e5ae252b722a2659c02002839ad970a63dc5e9174b27cf"
+        bsd_hash = "ecf727189404c85c3a63d9c0e8d826f14e9c489cb1c6d7653573115a04849afd"
+        rows = []
+        for source_path, bundled_path, digest in (
+            ("LICENSE", public_domain_path, public_domain_hash),
+            ("strftime.c", bsd_path, bsd_hash),
+        ):
+            rows.append(
+                "tzdata\\t2025b-r0\\tapk\\teggert/tz\\t2025b"
+                "\\t7e1145bfdb9630c127841dc8ce808a937a300938"
+                "\\talpinelinux/aports\\tmain/tzdata/APKBUILD"
+                "\\tc4a545b4457088daf2edfe933fecbaa8eeb774a4"
+                "\\t" + source_path + "\\t" + bundled_path + "\\t" + digest
+                + "\\tLICENSE_TEXT\\n"
+            )
+        manifest = self.header + "".join(rows)
+        verified = AUDIT.parse_external_runtime_notice_map(
+            manifest, {public_domain_path: public_domain_hash, bsd_path: bsd_hash}
+        )
+        key = ("tzdata", "2025b-r0", "apk")
+        self.assertEqual(len(verified[key]), 2)
+        self.assertEqual({item[4] for item in verified[key]}, {"LICENSE", "strftime.c"})
+        package = {
+            "name": "tzdata", "versionInfo": "2025b-r0",
+            "externalRefs": [{"referenceLocator": "pkg:apk/alpine/tzdata@2025b-r0"}],
+        }
+        notice_rows = AUDIT.build_package_notice_map(
+            [package],
+            [("tzdata", "2025b-r0", "apk", "usr/share/zoneinfo/Europe/Kyiv", "apk-installed-db")],
+            {public_domain_path, bsd_path},
+            verified_package_notices=verified,
+        )
+        self.assertEqual(len(notice_rows), 2)
+        self.assertEqual({row[4] for row in notice_rows}, {public_domain_path, bsd_path})
+        self.assertTrue(all(row[5] == "VERIFIED_SOURCE_NOTICE_CANDIDATE" for row in notice_rows))
+
+    def test_rejects_tzdata_notice_when_source_recipe_or_notice_hash_changes(self):
+        path = "usr/share/licenses/ORVEX/tzdata-2025b/LICENSE"
+        digest = "0613408568889f5739e5ae252b722a2659c02002839ad970a63dc5e9174b27cf"
+        manifest = self.header + (
+            "tzdata\\t2025b-r0\\tapk\\teggert/tz\\t2025b"
+            "\\t7e1145bfdb9630c127841dc8ce808a937a300938"
+            "\\talpinelinux/aports\\tmain/tzdata/APKBUILD"
+            "\\tc4a545b4457088daf2edfe933fecbaa8eeb774a4"
+            "\\tLICENSE\\t" + path + "\\t" + digest + "\\tLICENSE_TEXT\\n"
+        )
+        wrong_recipe = manifest.replace("c4a545b4457088daf2edfe933fecbaa8eeb774a4", "0" * 40)
+        self.assertEqual(AUDIT.parse_external_runtime_notice_map(wrong_recipe, {path: digest}), {})
+        self.assertEqual(AUDIT.parse_external_runtime_notice_map(manifest, {path: "0" * 64}), {})
+
+
 if __name__ == "__main__":
     unittest.main()
