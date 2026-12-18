@@ -687,3 +687,67 @@ The Dashboard artifact retains 54 packages without direct/shared-source notice c
 The latest artifact confirms the current audit implementation and notice inventory on the rebased PR #7 head. It does not resolve the package-level legal questions or establish distribution clearance. Preserve original SPDX expressions. Do not convert candidate mappings into final license conclusions without file-level evidence and legal review.
 
 All five PR #7 workflows passed on this exact head: Container Build `50127890471`, Dashboard CI `50127889998`, Paper Plugin CI `50127890069`, Rust CI `50127890063`, and dependency-lock verification `50127889974`.
+
+
+## Exact-head audit refresh — PR #7 HEAD d481c780, 19 Dec 2026
+
+Container Build run [50166690862](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50166690862) completed successfully on exact PR #7 head `d481c78025e8a5f43bafbf9ec6db6e5a1da770f02bc5e720add8b6e2b6d81138`. All five PR workflows passed on this head:
+
+- Container Build `50166690862`
+- Dashboard CI `50166690860`
+- Generate and verify dependency locks `50166690865`
+- Rust CI `50166690888`
+- Paper Plugin CI `50166690971`
+
+The Container Build jobs passed Compose/preflight validation, all three runtime image builds and SPDX audits, parser tests, and the disposable Paper staging stack. Staging completed plugin build, Paper server download, secret creation, Compose startup, API readiness through Dashboard, migrations, identity/server lifecycle checks, and cleanup.
+
+Fresh audit artifacts from this exact head:
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Legal files extracted |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17169545249` | `ba2b7bc5f1a688934760e8b5f6f92ae518befee42bcecbac34b1e07dcd20accf` | 106 | 19 | 79 | 21 | 103 | 106 |
+| Worker / Debian 12 | `17169455324` | `0227a7f46af60127eda24da16fdbba5d22bd66a639292deeac68512a15043aa4` | 91 | 14 | 68 | 15 | 89 | 91 |
+| Dashboard / Alpine 3.21.3 | `17169145265` | `e06c5aeca7c0abde858fe7009a45a73206e14e27838c6e0f709c66ae4ec11d30` | 68 | 0 | 9 | 6 | 41 | 8 |
+
+Artifact digests are the GitHub Actions artifact metadata SHA-256 values. These counts are scanner/inventory findings, not counts of incompatible packages.
+
+### Debian source metadata and notice coverage
+
+The new audit artifacts contain `debian-source-map.csv` rows for all 106 API and 91 Worker packages. Source package names and source versions are recorded from the installed dpkg status database. Version evidence is explicit: API has 92 `BINARY_VERSION_EQUALS_SOURCE_VERSION` rows and 14 `SOURCE_FIELD_VERSION` rows; Worker has 78 and 13 respectively. No source version is blank.
+
+The package notice maps still classify every Debian mapping as `COPYRIGHT_NOTICE`:
+- API: 104 direct package-path matches and 2 shared-source candidates.
+- Worker: 89 direct matches and 2 shared-source candidates.
+- Both images map 0 packages to `LICENSE_TEXT` and 0 to `PATENT_NOTICE`.
+
+Therefore, 0 packages without a direct/shared notice match does **not** mean complete license-text coverage. The current maps establish copyright-file presence, not that the required license texts and file-level terms have been delivered for each binary.
+
+Priority source families now have exact source package/version rows for GCC 12, glibc, GnuTLS, Kerberos, libxcrypt, and Debian archive keyring. The installed-file inventory still needs source-stanza correlation:
+- `libstdc++6` lists the shared library plus Python/GDB helper files. Those files need separate source-file license mapping.
+- `libgcc-s1` currently has only the `lib` entry and its documentation directory in `package-files.csv`; no individual runtime library path is represented. Verify the final image path/ownership before applying the GCC Runtime Library Exception to any file.
+- glibc, GnuTLS, Kerberos and libxcrypt notices contain multiple file/component terms. Do not assign a package-wide license from the opening paragraph alone.
+
+The source-version map is evidence of source package identity/version. It does not itself prove a source archive hash, source-file ownership, or the license applicable to each installed binary.
+
+### Alpine source and notice evidence
+
+The Dashboard artifact records:
+- 68 binary packages, 63 exact Alpine aports recipe commits, 47 distinct commits.
+- Five Nginx-related package rows still lack an exact source commit. No revision was guessed.
+- 454 files indexed from exact-version Alpine `-doc` packages across 7 source origins.
+- Notice map: 5 direct copyright matches, 9 shared-source candidates, and 54 packages without a direct/shared notice candidate.
+- Notice kinds: 7 package mappings to license/copying texts, 3 to patent notices, and 5 to copyright notices. These categories overlap and are not unique cleared-package counts.
+- Two packages have patent-only candidates; patent evidence does not replace a license text.
+
+The exact-version document inventory improves source-origin evidence. It does not finish installed-file-to-source-stanza mapping. In particular, `libpng`, `tiff`, `tzdata`, `xz-libs`, `libuuid`, and the five Nginx package expressions remain open. AOM, libjpeg-turbo and libmd still require file-level review of mixed license terms.
+
+### Disposition and next steps
+
+- All five workflows and the full disposable staging run passed on exact head `d481c780`.
+- Runtime package inventory and Debian source-version evidence improved.
+- Debian notice maps still contain copyright notices only; license-text delivery is not established by those maps.
+- Alpine has exact source recipe commits for 63/68 packages and more exact-version documentation evidence, but 54 packages still lack direct/shared notice candidates.
+- Original SPDX `LicenseRef` and `NOASSERTION` values remain unchanged.
+- No container image is cleared for proprietary commercial distribution. Complete source-file mapping, notice obligations, license compatibility review and appropriate legal review remain required.
+
+This is a technical evidence update, not legal advice or release approval. PR #7 remains Draft/open/unmerged.
