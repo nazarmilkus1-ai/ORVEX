@@ -28,6 +28,8 @@ const HEARTBEAT_TIMEOUT_SECONDS: u64 = 45;
 const MAX_AGENT_MESSAGE_BYTES: usize = 64 * 1024;
 const SERVER_COMMAND_MAX_PER_MINUTE: i32 = 30;
 const SERVER_COMMAND_MAX_PENDING: i64 = 50;
+const MODERATION_ACTION_MAX_PER_MINUTE: i32 = 20;
+const MODERATION_ACTION_MAX_PENDING: i64 = 100;
 const SECRET_HEX: &[u8; 16] = b"0123456789abcdef";
 
 #[derive(Clone)]
@@ -936,6 +938,52 @@ fn valid_moderation_request(
     ))
 }
 
+async fn reserve_moderation_action_rate_limit(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    server_id: Uuid,
+    actor_user_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM moderation_action_rate_limits
+         WHERE updated_at < NOW() - INTERVAL '1 day'",
+    )
+    .execute(&mut **transaction)
+    .await?;
+
+    let reserved = sqlx::query_scalar::<_, bool>(
+        "INSERT INTO moderation_action_rate_limits
+             (account_id, server_id, actor_user_id, window_started_at, request_count, updated_at)
+         VALUES ($1, $2, $3, NOW(), 1, NOW())
+         ON CONFLICT (account_id, server_id, actor_user_id) DO UPDATE SET
+             window_started_at = CASE
+                 WHEN moderation_action_rate_limits.window_started_at
+                      <= NOW() - INTERVAL '1 minute'
+                 THEN NOW()
+                 ELSE moderation_action_rate_limits.window_started_at
+             END,
+             request_count = CASE
+                 WHEN moderation_action_rate_limits.window_started_at
+                      <= NOW() - INTERVAL '1 minute'
+                 THEN 1
+                 ELSE moderation_action_rate_limits.request_count + 1
+             END,
+             updated_at = NOW()
+         WHERE moderation_action_rate_limits.window_started_at
+                   <= NOW() - INTERVAL '1 minute'
+            OR moderation_action_rate_limits.request_count < $4
+         RETURNING TRUE",
+    )
+    .bind(account_id)
+    .bind(server_id)
+    .bind(actor_user_id)
+    .bind(MODERATION_ACTION_MAX_PER_MINUTE)
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    Ok(reserved.unwrap_or(false))
+}
+
 async fn create_moderation_action(
     State(state): State<AgentState>,
     axum::Extension(claims): axum::Extension<AuthClaims>,
@@ -977,6 +1025,43 @@ async fn create_moderation_action(
         Ok(Some(false) | None) => return ApiError::not_found().into_response(),
         Err(error) => {
             tracing::error!(error = %error, server_id = %server_id, "moderation server availability could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let pending_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*)
+         FROM moderation_actions
+         WHERE account_id = $1 AND server_id = $2
+           AND status IN ('queued', 'sent', 'running')
+           AND delivery_expires_at > NOW()",
+    )
+    .bind(claims.account_id)
+    .bind(server_id)
+    .fetch_one(&mut *transaction)
+    .await;
+
+    match pending_count {
+        Ok(count) if count < MODERATION_ACTION_MAX_PENDING => {}
+        Ok(_) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "moderation queue capacity could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    match reserve_moderation_action_rate_limit(
+        &mut transaction,
+        claims.account_id,
+        server_id,
+        user_id,
+    )
+    .await
+    {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "moderation rate limit reservation failed");
             return ApiError::service_unavailable().into_response();
         }
     }
@@ -4160,4 +4245,139 @@ mod tests {
         .expect("command audit count should be readable");
         assert_eq!(audit_count, i64::from(SERVER_COMMAND_MAX_PER_MINUTE));
     }
+    #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+    async fn moderation_action_admission_enforces_concurrent_rate_and_pending_limits(
+        pool: PgPool,
+    ) {
+        let user_id = Uuid::new_v4();
+        let second_user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let server_id = Uuid::new_v4();
+
+        for (id, email, name) in [
+            (user_id, "moderation-owner@example.com", "Moderation Owner"),
+            (second_user_id, "moderation-staff@example.com", "Moderation Staff"),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, email, email_normalized, display_name, password_hash)
+                 VALUES ($1, $2, $2, $3, 'test-hash')",
+            )
+            .bind(id)
+            .bind(email)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .expect("test user should be created");
+        }
+
+        sqlx::query(
+            "INSERT INTO accounts (id, name, created_by)
+             VALUES ($1, 'Moderation Admission Account', $2)",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account should be created");
+
+        sqlx::query(
+            "INSERT INTO servers (id, account_id, name, connection_state, last_seen_at)
+             VALUES ($1, $2, 'Moderation Admission Paper', 'online', NOW())",
+        )
+        .bind(server_id)
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("online test server should be created");
+
+        let state = AgentState::new(pool.clone());
+        let mut requests = tokio::task::JoinSet::new();
+        for index in 0..(MODERATION_ACTION_MAX_PER_MINUTE + 10) {
+            let state = state.clone();
+            requests.spawn(async move {
+                let claims = AuthClaims {
+                    sub: user_id.to_string(),
+                    account_id,
+                    session_id: Uuid::new_v4(),
+                    exp: usize::MAX,
+                    iss: "orvex-test".to_owned(),
+                    aud: "orvex-test".to_owned(),
+                    permissions: vec!["players.moderate".to_owned()],
+                };
+                create_moderation_action(
+                    State(state),
+                    axum::Extension(claims),
+                    Path(server_id),
+                    Json(CreateModerationActionRequest {
+                        action: "kick".to_owned(),
+                        player_uuid: Uuid::new_v4(),
+                        reason: Some(format!("Concurrent moderation request {index}")),
+                        expires_at: None,
+                    }),
+                )
+                .await
+                .status()
+            });
+        }
+
+        let mut accepted = 0;
+        let mut rate_limited = 0;
+        while let Some(result) = requests.join_next().await {
+            match result.expect("moderation admission request should complete") {
+                StatusCode::ACCEPTED => accepted += 1,
+                StatusCode::TOO_MANY_REQUESTS => rate_limited += 1,
+                status => panic!("unexpected moderation admission status: {status}"),
+            }
+        }
+        assert_eq!(accepted, MODERATION_ACTION_MAX_PER_MINUTE);
+        assert_eq!(rate_limited, 10);
+
+        sqlx::query(
+            "INSERT INTO moderation_actions
+             (id, account_id, server_id, actor_user_id, player_uuid, action, reason)
+             SELECT gen_random_uuid(), $1, $2, $3, gen_random_uuid(), 'kick', 'pending cap fill'
+             FROM generate_series(1, 80)",
+        )
+        .bind(account_id)
+        .bind(server_id)
+        .bind(second_user_id)
+        .execute(&pool)
+        .await
+        .expect("pending moderation queue should be filled to its cap");
+
+        let queue_limited = create_moderation_action(
+            State(state),
+            axum::Extension(AuthClaims {
+                sub: second_user_id.to_string(),
+                account_id,
+                session_id: Uuid::new_v4(),
+                exp: usize::MAX,
+                iss: "orvex-test".to_owned(),
+                aud: "orvex-test".to_owned(),
+                permissions: vec!["players.moderate".to_owned()],
+            }),
+            Path(server_id),
+            Json(CreateModerationActionRequest {
+                action: "kick".to_owned(),
+                player_uuid: Uuid::new_v4(),
+                reason: Some("queue is full".to_owned()),
+                expires_at: None,
+            }),
+        )
+        .await;
+        assert_eq!(queue_limited.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        let pending_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM moderation_actions
+             WHERE server_id = $1 AND status IN ('queued', 'sent', 'running')
+               AND delivery_expires_at > NOW()",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("pending moderation action count should be readable");
+        assert_eq!(pending_count, MODERATION_ACTION_MAX_PENDING);
+    }
+
+
 }
