@@ -4075,39 +4075,43 @@ mod tests {
         .expect("online test server should be created");
 
         let state = AgentState::new(pool.clone());
-        let claims_for = |actor_id: Uuid| AuthClaims {
-            sub: actor_id.to_string(),
-            account_id,
-            session_id: Uuid::new_v4(),
-            exp: usize::MAX,
-            iss: "orvex-test".to_owned(),
-            aud: "orvex-test".to_owned(),
-            permissions: vec!["commands.execute".to_owned()],
-        };
-
-        for index in 0..SERVER_COMMAND_MAX_PER_MINUTE {
-            let response = create_server_command(
-                State(state.clone()),
-                axum::Extension(claims_for(user_id)),
-                Path(server_id),
-                Json(CreateServerCommandRequest {
-                    command: format!("say admitted-{index}"),
-                }),
-            )
-            .await;
-            assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let mut requests = tokio::task::JoinSet::new();
+        for index in 0..(SERVER_COMMAND_MAX_PER_MINUTE + 10) {
+            let state = state.clone();
+            requests.spawn(async move {
+                let claims = AuthClaims {
+                    sub: user_id.to_string(),
+                    account_id,
+                    session_id: Uuid::new_v4(),
+                    exp: usize::MAX,
+                    iss: "orvex-test".to_owned(),
+                    aud: "orvex-test".to_owned(),
+                    permissions: vec!["commands.execute".to_owned()],
+                };
+                create_server_command(
+                    State(state),
+                    axum::Extension(claims),
+                    Path(server_id),
+                    Json(CreateServerCommandRequest {
+                        command: format!("say admitted-{index}"),
+                    }),
+                )
+                .await
+                .status()
+            });
         }
 
-        let rate_limited = create_server_command(
-            State(state.clone()),
-            axum::Extension(claims_for(user_id)),
-            Path(server_id),
-            Json(CreateServerCommandRequest {
-                command: "say over-limit".to_owned(),
-            }),
-        )
-        .await;
-        assert_eq!(rate_limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        let mut accepted = 0;
+        let mut rate_limited = 0;
+        while let Some(result) = requests.join_next().await {
+            match result.expect("command admission request should complete") {
+                StatusCode::ACCEPTED => accepted += 1,
+                StatusCode::TOO_MANY_REQUESTS => rate_limited += 1,
+                status => panic!("unexpected command admission status: {status}"),
+            }
+        }
+        assert_eq!(accepted, SERVER_COMMAND_MAX_PER_MINUTE);
+        assert_eq!(rate_limited, 10);
 
         sqlx::query(
             "INSERT INTO server_commands (id, account_id, server_id, created_by, command)
@@ -4123,7 +4127,15 @@ mod tests {
 
         let queue_limited = create_server_command(
             State(state.clone()),
-            axum::Extension(claims_for(second_user_id)),
+            axum::Extension(AuthClaims {
+                sub: second_user_id.to_string(),
+                account_id,
+                session_id: Uuid::new_v4(),
+                exp: usize::MAX,
+                iss: "orvex-test".to_owned(),
+                aud: "orvex-test".to_owned(),
+                permissions: vec!["commands.execute".to_owned()],
+            }),
             Path(server_id),
             Json(CreateServerCommandRequest {
                 command: "say queue-is-full".to_owned(),
