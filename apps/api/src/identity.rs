@@ -7003,7 +7003,6 @@ mod oauth_link_state_tests {
     }
 }
 
-
 #[cfg(test)]
 mod rbac_policy_tests {
     use super::{can_assign_or_remove_role, can_create_invitation};
