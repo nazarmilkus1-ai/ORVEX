@@ -401,6 +401,35 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
             + "\tLICENSE_TEXT\n"
         )
 
+    def test_maps_nginx_core_and_builtin_modules_to_exact_release_license(self):
+        path = "usr/share/licenses/ORVEX/nginx-1.27.5/LICENSE"
+        digest = "77c01620abf36ed747b7eca4bd271e49023fe3a8e2b3525bcf4b09c8e3aa28e4"
+        source_commit = "6ac8b69f06bc10d5503f636da888fa70095b151c"
+        recipe_commit = "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa"
+        packages = (
+            ("nginx", "1.27.5-r1"),
+            ("nginx-module-geoip", "1.27.5-r1"),
+            ("nginx-module-image-filter", "1.27.5-r1"),
+            ("nginx-module-xslt", "1.27.5-r1"),
+        )
+        rows = []
+        for package, version in packages:
+            rows.append(
+                f"{package}\\t{version}\\tapk\\tnginx/nginx\\trelease-1.27.5"
+                f"\\t{source_commit}\\tnginx/pkg-oss\\t1.27.5-1"
+                f"\\t{recipe_commit}\\tLICENSE\\t{path}\\t{digest}\\tLICENSE_TEXT\\n"
+            )
+        manifest = self.header + "".join(rows)
+        verified = AUDIT.parse_external_runtime_notice_map(manifest, {path: digest})
+        expected = {(name, version, "apk") for name, version in packages}
+        self.assertEqual(set(verified), expected)
+        self.assertTrue(all(item[0] == "nginx/nginx" for values in verified.values() for item in values))
+        wrong_source = manifest.replace(source_commit, "0" * 40, 1)
+        self.assertNotEqual(
+            set(AUDIT.parse_external_runtime_notice_map(wrong_source, {path: digest})),
+            expected,
+        )
+
     def test_accepts_exact_njs_and_quickjs_notices_for_pinned_package_recipe(self):
         verified = AUDIT.parse_external_runtime_notice_map(
             self.header + self.rows,
