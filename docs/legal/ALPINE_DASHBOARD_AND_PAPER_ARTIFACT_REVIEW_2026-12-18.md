@@ -152,3 +152,51 @@ The Alpine package installs `zic`, `zdump`, and timezone data. The upstream Make
 PR #15 copies both texts into the final image and the public Dashboard license path. The external notice manifest maps both notices to the exact `tzdata 2025b-r0` binary package, pinned upstream tag commit, and Alpine recipe commit. Parser tests verify both notices, package version, source and recipe commits, and exact file hashes.
 
 This closes the previously identified tzdata notice-mapping gap for the inspected Alpine package build. It does not establish general legal clearance for the full container image.
+
+
+
+## Addendum · NGINX 1.27.5 source and module notice provenance
+
+This addendum records a source-level review of the five NGINX-related packages in the Dashboard Alpine runtime. It supplements the package-path evidence above. It does not normalize the scanner's custom SPDX expressions or constitute legal clearance.
+
+### Pinned upstream references
+
+- NGINX source release tag: `nginx/nginx`, `release-1.27.5`, resolves to commit `6ac8b69f06bc10d5503f636da888fa70095b151c`.
+- NGINX packaging/module build repository: `nginx/pkg-oss`, tag `1.27.5-1`, resolves to commit `45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa`.
+- njs source: `nginx/njs`, tag `0.8.10`, resolves to commit `9d3e71ca656b920e3e63b0e647aca8e91669d29a`.
+- QuickJS source: `bellard/quickjs`, tag `2024.07.24`, resolves to commit `6e2e68fd0896957f92eb6c242a2e048c1ef3cae0`.
+
+The exact pkg-oss tag contains the Alpine module build definitions and copyright notice source files. The `nginx.copyright`, `nginx-module-geoip.copyright`, `nginx-module-image-filter.copyright`, and `nginx-module-xslt.copyright` files contain the same NGINX 2-condition BSD-style grant and disclaimer. The NGINX source release's `LICENSE` contains the corresponding source-level grant. These are custom-formatted BSD-style terms. Keep the original notice text; do not silently rewrite the SBOM's custom `LicenseRef` values as a standard SPDX identifier based only on textual similarity.
+
+### Module composition
+
+The pinned pkg-oss Alpine definitions establish the following build inputs:
+
+| Runtime package | NGINX module | Build dependency / source |
+|---|---|---|
+| `nginx-module-geoip` | HTTP and stream GeoIP modules | `geoip-dev` |
+| `nginx-module-image-filter` | HTTP image filter module | `gd-dev` |
+| `nginx-module-xslt` | HTTP XSLT filter module | `libxslt-dev` |
+| `nginx-module-njs` | HTTP and stream JavaScript modules | njs 0.8.10 and QuickJS 2024.07.24 |
+
+The GeoIP, GD, and libxslt development packages are build dependencies in the pinned definitions. Their corresponding runtime libraries are separately packaged dependencies, with their own package metadata and notices. Do not attribute those libraries' licenses to the NGINX module source or use the module COPYRIGHT file as a substitute for dependency notices.
+
+The njs package is different: its build definition explicitly fetches and builds njs and QuickJS source archives. The runtime image already contains separately pinned njs and QuickJS license texts, mapped to the njs binary package. Preserve both notices.
+
+### Runtime notice evidence and remaining work
+
+The five installed NGINX packages already have direct package-path matches to COPYRIGHT files in the final Dashboard image. The core and GeoIP/image-filter/XSlt package notice texts match the NGINX notice described above; njs has its own corresponding COPYRIGHT text plus the separately bundled njs and QuickJS LICENSE texts.
+
+The source review narrows the earlier uncertainty: the package/module notice source is now identified and pinned to the upstream release and packaging tag. It does not resolve the scanner's six-package "no usable license expression" result. The five NGINX packages still carry custom unresolved `LicenseRef` expressions in the SBOM. The installed APK metadata does not expose an Alpine aports recipe commit for these official NGINX packages, so the pkg-oss tag is packaging/build provenance, not proof of the exact binary build inputs or a complete reproducible-build chain.
+
+Before changing SPDX metadata, the next review must:
+1. Capture the exact package metadata and dependency closure from the built image, including the linked runtime libraries for each dynamic module.
+2. Compare the installed COPYRIGHT files byte-for-byte with the pinned pkg-oss notice sources and record their hashes in the audit artifact.
+3. Trace the official NGINX package source archive and build recipe used for the actual Alpine architecture, rather than assuming the GitHub release tag alone proves binary provenance.
+4. Decide whether the scanner should model the NGINX notice as an extracted custom license text, while retaining the original SBOM declarations and an explicit evidence trail.
+
+No license expression was rewritten in this addendum.
+
+### Current PR validation snapshot
+
+This addendum was prepared against PR #15 head `680df4da6d7638c8cd5b08fb5dd61b8289392740af151ea35f080eb73d635f93`. The four workflows associated with that exact commit completed successfully: Paper Plugin CI, Dashboard CI, Rust CI, and Container Build. The Container Build staging job also completed on that commit. These results apply only to that SHA; any subsequent commit requires a fresh validation run.
