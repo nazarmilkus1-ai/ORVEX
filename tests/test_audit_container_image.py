@@ -421,10 +421,10 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
         hashes = {}
         for source_path, bundled_path, digest in notices:
             rows.append(
-                f"{package[0]}\\t{package[1]}\\tapk\\ttukaani-project/xz\\tv5.6.3"
-                f"\\t{source_commit}\\talpinelinux/aports\\tv3.21.4"
-                f"\\t{recipe_commit}\\t{source_path}\\t{bundled_path}"
-                f"\\t{digest}\\tLICENSE_TEXT\\n"
+                f"{package[0]}\t{package[1]}\tapk\ttukaani-project/xz\tv5.6.3"
+                f"\t{source_commit}\talpinelinux/aports\tv3.21.4"
+                f"\t{recipe_commit}\t{source_path}\t{bundled_path}"
+                f"\t{digest}\tLICENSE_TEXT\n"
             )
             hashes[bundled_path] = digest
         manifest = self.header + "".join(rows)
