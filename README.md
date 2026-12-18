@@ -114,12 +114,13 @@ The latest completed full staging verification on PR #16 exercised a disposable 
 - Authenticated WebSocket handshake and heartbeat.
 - Server status and TPS/MSPT history.
 - Log ingestion and permission-checked log history.
-- Command queue, execution and result handling.
+- Command queue, execution, result handling, output capture and idempotent redelivery.
+- UUID ban/unban and moderation history.
 - Single-use pairing and credential revocation.
 
 This proves the tested CI scenario on its recorded commit. It does not prove production readiness.
 
-The latest README branch update is being validated by CI. Check the workflow badges above and the [Actions page](https://github.com/nazarmilkus1-ai/ORVEX/actions) for current results.
+The README update passed all 11 checks on exact PR #16 HEAD 42855edb90169eaca92e0c099a3140c05a2b80de3375ddf2279894c9cd851a64, including the full disposable Paper 26.3 / Java 25 staging smoke. This is CI validation of that commit, not production approval. See the [Container Build run](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50396264106).
 
 ## ✦ Capabilities
 
