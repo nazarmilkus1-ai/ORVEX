@@ -431,7 +431,7 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
         verified = AUDIT.parse_external_runtime_notice_map(manifest, hashes)
         self.assertEqual(set(verified), {(package[0], package[1], "apk")})
         self.assertEqual(len(verified[(package[0], package[1], "apk")]), 2)
-        wrong_recipe = manifest.replace(recipe_commit, "0" * 40, 1)
+        wrong_recipe = manifest.replace(recipe_commit, "0" * 40)
         self.assertNotIn(
             (package[0], package[1], "apk"),
             AUDIT.parse_external_runtime_notice_map(wrong_recipe, hashes),
