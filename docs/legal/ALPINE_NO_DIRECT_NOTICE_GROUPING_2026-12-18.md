@@ -59,6 +59,23 @@ The exact-head artifact reports **54 runtime package rows** with `NO_DIRECT_MATC
 | `zlib` | 1 | zlib |
 | `zstd` | 1 | zstd-libs |
 
+## Focus review: BusyBox family
+
+The exact installed APK database maps `busybox`, `busybox-binsh`, and `ssl_client` to source origin `busybox`, all using aports recipe commit `9c49608930ef6a9936750e9e39edec56b3db9cd5`.
+
+The pinned recipe at [main/busybox/APKBUILD](https://github.com/alpinelinux/aports/blob/9c49608930ef6a9936750e9e39edec56b3db9cd5/main/busybox/APKBUILD):
+- declares `license="GPL-2.0-only"`;
+- creates the `busybox-doc`, `ssl_client`, and `busybox-binsh` subpackages from the same source recipe;
+- installs `/bin/busybox` in the main package, `/usr/bin/ssl_client` in `ssl_client`, and `/bin/sh` as a symlink in `busybox-binsh`;
+- does not show an explicit `LICENSE` or `COPYING` install command in its package functions.
+
+The runtime artifact's package file inventory lists:
+- `busybox`: `bin/busybox` plus its configuration/script paths;
+- `busybox-binsh`: `bin/sh`;
+- `ssl_client`: `usr/bin/ssl_client`.
+
+The artifact contains no direct notice-path match for any of these three rows. The pinned APKBUILD is strong evidence for the source package's declared license and subpackage relationships, but it does **not** establish the exact upstream source archive contents or the license text's presence/absence in the produced APK. The source archive checksum is recorded in the APKBUILD; it has not been independently downloaded and verified in this review. Do not mark the three rows cleared yet.
+
 ## Existing evidence to preserve
 
 - The audit artifact includes exact installed-package file mappings and APK source-origin/recipe-commit mappings.
@@ -69,7 +86,7 @@ The exact-head artifact reports **54 runtime package rows** with `NO_DIRECT_MATC
 
 ## Recommended review sequence
 
-1. **BusyBox family:** review the source package once, then map the applicable license/notice to `busybox`, `busybox-binsh`, and `ssl_client` separately. Confirm which subpackages contain executable code and whether the shared notice is shipped.
+1. **BusyBox family:** obtain and hash the exact source archive, inspect its license/copyright material, and establish which text must accompany the three runtime APK rows. Then map the evidence to each package separately.
 2. **Core libc and crypto families:** review `musl`, `openssl`, and `libgcrypt` using exact source-package metadata and installed paths. Keep each binary package row traceable.
 3. **Certificate and network families:** inspect `ca-certificates`, `curl`/ `libcurl`, `nghttp2`, `c-ares`, and `libpsl`.
 4. **Graphics and XML families:** inspect `fontconfig`, `freetype`, `libpng`, `tiff`, `libavif`, `dav1d`, `libxml2`, and `libxslt`.
