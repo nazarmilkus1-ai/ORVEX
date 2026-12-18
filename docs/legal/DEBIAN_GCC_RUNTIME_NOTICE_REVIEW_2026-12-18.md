@@ -1,0 +1,57 @@
+# Debian GCC runtime notice review · 2026-12-18
+
+## Scope and evidence
+
+Reviewed the exact-head Container Build audit artifacts from PR #15 head `1f44a144553305af0d5cfc045b5dd2e8a576b554c94e53ed74e1695190a81010`, run [50248941409](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50248941409).
+
+The API image artifact is `17205386320`. The Worker image artifact is `17204514932`. Both are Debian 12 (bookworm) runtime images and contain the same GCC runtime package versions:
+
+- `gcc-12-base 12.2.0-14+deb12u1`
+- `libgcc-s1 12.2.0-14+deb12u1`
+- `libstdc++6 12.2.0-14+deb12u1`
+
+The audit reports these package rows with `NOASSERTION` declared license and the same unresolved `LicenseRef-da8191658b3452ce9caf31638ba61dab31a38c619fa39df119812e050f592fd3` conclusion. Do not treat that scanner output as a legal conclusion.
+
+## Runtime notice evidence
+
+Both image artifacts contain the extracted runtime file:
+
+`/usr/share/doc/gcc-12-base/copyright`
+
+SHA-256 of the exact extracted file from API artifact `17205386320`:
+
+`da8191658b3452ce9caf31638ba61dab31a38c619fa39df119812e050f592fd3`
+
+The file is 68,194 bytes. It is the direct installed-path notice match for `gcc-12-base`. The audit maps `libgcc-s1` and `libstdc++6` to the same notice as `SHARED_SOURCE_PACKAGE_CANDIDATE`, not as direct package-path matches.
+
+The notice identifies the Debian source package as `gcc-12` and describes the split between compiler, base, and runtime-library packages. Its runtime-library section explicitly lists `libgcc` and `libstdc++-v3` under GPL version 3 or later with GCC Runtime Library Exception 3.1. The same file also contains separate license texts and notices for other GCC source components. Do not collapse the complete file to one license expression.
+
+Runtime paths recorded by the image inventory include:
+
+- `libgcc-s1`: `lib` and `usr/share/doc/libgcc-s1`.
+- `libstdc++6`: `usr/lib/x86_64-linux-gnu/libstdc++.so.6`, `usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30`, `usr/share/doc/libstdc++6`, and GCC GDB helper files.
+
+## Upstream package identity
+
+Debian's Bookworm package records identify both `libgcc-s1` and `libstdc++6` as built from source package `gcc-12`, version `12.2.0-14+deb12u1`. The Debian package pages describe `libgcc-s1` as the GCC support library and `libstdc++6` as the GNU C++ runtime library:
+
+- [Debian libgcc-s1 package](https://packages.debian.org/bookworm/libgcc-s1)
+- [Debian libstdc++6 package](https://packages.debian.org/bookworm/libstdc%2B%2B6)
+
+A public Debian Bookworm image inventory independently lists the source-package download metadata:
+
+- `gcc-12_12.2.0-14+deb12u1.dsc`, SHA-256 `3aed0b189189c744dc9f4b74798a51d3e512ea85e492568db788a927c88e20ba`.
+- `gcc-12_12.2.0.orig.tar.gz`, size 87,090,343 bytes, SHA-256 `b8298be16aeeb96a889c6afed0a8e2241b47452e89cc81fe65ea849d5c740fcb`.
+- `gcc-12_12.2.0-14+deb12u1.debian.tar.xz`, SHA-256 `59f7f7763a0c355e3f27ff9e7ac80d06382b29939361a87e7b139226bfe7402e`.
+
+Reference: [docker-library/repo-info Debian Bookworm slim inventory](https://github.com/docker-library/repo-info/blob/master/repos/debian/local/bookworm-slim.md). These are published source-package metadata values, not an independent verification of downloaded archive bytes.
+
+## Limitations and decision
+
+- The exact source archive and Debian packaging archive were not downloaded and independently hashed in this environment. The attempted download of the `.dsc` failed.
+- The extracted runtime copyright file is verified by its SHA-256 and exact image path. This establishes notice presence in the image, not complete file-level license coverage for every binary and helper file.
+- The two shared-source mappings for `libgcc-s1` and `libstdc++6` remain candidates. The package-specific source-to-binary file mapping still needs confirmation from the exact Debian source packaging rules.
+- The GCC copyright file includes multiple license families and exceptions. Preserve the complete notice; do not simplify SPDX expressions from the copyright file alone.
+- No SBOM or SPDX fields were changed. No legal clearance or release approval is claimed.
+
+Status: `gcc-12-base` has a verified direct notice file in both runtime images. `libgcc-s1` and `libstdc++6` have shared-source notice candidates. All three package rows remain under review pending source archive verification and package-specific mapping.
