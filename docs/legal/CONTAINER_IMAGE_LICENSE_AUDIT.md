@@ -99,3 +99,26 @@ Container Build run [50158862346](https://github.com/nazarmilkus1-ai/ORVEX/actio
 5. Preserve original SPDX `LicenseRef` and `NOASSERTION` values until the source/file mapping is evidenced.
 
 The fresh audit remains a technical inventory only. No commercial distribution clearance is established.
+
+
+## Exact-head artifact refresh — PR #16 HEAD cac8a37, 18 Dec 2026
+
+Container Build run [50360960573](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50360960573) completed successfully on exact PR #16 HEAD `cac8a37a936010a5490803af4e7ce4766a075af045413e255e622748ab2b2027`. The three final-runtime audit artifacts were downloaded and inspected directly.
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts | Direct notice matches | Shared-source candidates | No direct/shared match |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| API / Debian 12.15 | `17255821406` | `69c35b6bb6725206a076af77ebedf6a7f22c788764ac26ccc9ae30b194538849` | 106 | 19 | 79 | 21 | 103 | 106 | 104 | 2 | 0 |
+| Worker / Debian 12.15 | `17255841238` | `7d204446aaf6030587ea3a27d7c76c921caaccdf3ba37701b18af147d626e945` | 91 | 14 | 68 | 15 | 89 | 90 | 89 | 2 | 0 |
+| Dashboard / Alpine 3.21.3 | `17254827618` | `6b6f4d843540569cad9efd12df06f91b9a3b3901259f9810efdc3923343cf394` | 68 | 0 | 9 | 6 | 41 | 8 | 5 | 9 | 54 |
+
+### Priority package evidence
+
+- **Dashboard AOM:** `aom-libs 3.11.0-r0` owns `usr/lib/libaom.so.3` and `usr/lib/libaom.so.3.11.0`. The exact-version `aom-doc 3.11.0-r0` bundle now includes `LICENSE` (SHA-256 `4764a286d8b2faeaf42f4418e7d7a28d58fc8fd4d00a3d0a7f44b0a4099de7f2`) and the separate Alliance for Open Media Patent License 1.0 `PATENTS` file (SHA-256 `661fb8e504744e95587b556b94a58343448300606a41bea8c7a9b97125696e61`). This closes the prior missing-notice evidence gap, but the patent notice is not a substitute for a copyright license and the installed shared object's exact source-file license scope remains unverified. Preserve the original `LicenseRef-AND AND BSD-2-Clause AND LicenseRef-custom` expression.
+- **Dashboard libmd:** `libmd 1.1.0-r0` owns `libmd.so.0` and `libmd.so.0.1.0`. Exact-version `libmd-doc 1.1.0-r0` now contributes `COPYING` (SHA-256 `4365ef6255ad553fce69dd4bc0e093472c5d0e41b8ea493a545cc926ce171aa6`). Its copyright text separates BSD-3-Clause default/sha2, BSD-2-Clause rmd160 and md2, public-domain md4/md5/sha1, Beerware helper, and ISC manual pages. The artifact contains no ELF symbol/object-to-source mapping for the installed shared object, so the applicable subset is not established.
+- **API and Worker libmd:** both contain Debian `libmd0 1.0.4-2`, with installed files `libmd.so.0` and `libmd.so.0.0.5`, plus a direct package-owned `usr/share/doc/libmd0/copyright`. The copyright file has the same multi-stanza source scope. The runtime shared object has not been mapped to the individual source stanzas. Keep its original SPDX LicenseRef values and manual-review status.
+- **API and Worker tzdata:** both contain Debian `tzdata 2026f-0+deb12u1`; the direct package-owned copyright notice says `Files: *` and `License: public-domain`. This is direct package evidence for the timezone database, but the SBOM's original `LicenseRef-public-domain` / `NOASSERTION` remains unchanged pending review of the mapping.
+- **Dashboard tzdata:** Alpine `tzdata 2025b-r0` maps to exact aports recipe commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`, but the runtime and exact-version -doc inventories contain no corresponding legal notice. Source recipe metadata declares Public Domain; this remains metadata-only evidence, not a delivered notice or final file-level clearance.
+
+### Disposition
+
+The AOM and libmd notice bundles are now present in the Dashboard audit artifact, and Debian tzdata has a direct copyright notice in API/Worker. The remaining blockers are file-level source mapping for AOM/libmd shared objects and missing Alpine tzdata notice evidence. The broader API/Worker mixed-license review also remains open. No SPDX values were rewritten. These artifacts are technical evidence only, not legal advice or commercial-distribution clearance.
