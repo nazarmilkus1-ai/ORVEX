@@ -27,9 +27,9 @@ if [[ -n "${AWS_ACCESS_KEY_ID:-}" || -n "${AWS_SECRET_ACCESS_KEY:-}" || -n "${AW
   fail "Do not pass static S3 credentials through environment variables. Use AWS_SHARED_CREDENTIALS_FILE or an instance role."
 fi
 if [[ -n "${AWS_SHARED_CREDENTIALS_FILE:-}" ]]; then
-  [[ -f "$AWS_SHARED_CREDENTIALS_FILE" && -r "$AWS_SHARED_CREDENTIALS_FILE" ]] || fail "AWS_SHARED_CREDENTIALS_FILE must point to a readable file."
-  aws_credentials_mode="$(stat -c '%a' -- "$AWS_SHARED_CREDENTIALS_FILE")"
-  [[ "$aws_credentials_mode" == "600" ]] || fail "AWS_SHARED_CREDENTIALS_FILE must have mode 600."
+  [[ -f "$AWS_SHARED_CREDENTIALS_FILE" && ! -L "$AWS_SHARED_CREDENTIALS_FILE" && -r "$AWS_SHARED_CREDENTIALS_FILE" ]] || fail "AWS_SHARED_CREDENTIALS_FILE must point to a readable regular, non-symlink file."
+  aws_credentials_metadata="$(stat -c '%u:%a' -- "$AWS_SHARED_CREDENTIALS_FILE")"
+  [[ "$aws_credentials_metadata" == "$(id -u):600" ]] || fail "AWS_SHARED_CREDENTIALS_FILE must be owned by the backup service user with mode 600."
 fi
 
 require_command pg_dump
@@ -43,11 +43,9 @@ require_command stat
 pgpass_metadata="$(stat -c '%u:%a' -- "$PGPASSFILE")"
 [[ "$pgpass_metadata" == "$(id -u):600" ]] || fail "PGPASSFILE must be owned by the backup service user with mode 600."
 
-[[ -s "$RESTIC_PASSWORD_FILE" ]] || fail "RESTIC_PASSWORD_FILE is missing or empty."
-password_mode="$(stat -c '%a' -- "$RESTIC_PASSWORD_FILE")"
-if (( (8#$password_mode & 077) != 0 )); then
-  fail "RESTIC_PASSWORD_FILE must not be accessible by group or others. Set mode 600."
-fi
+[[ -s "$RESTIC_PASSWORD_FILE" && -f "$RESTIC_PASSWORD_FILE" && ! -L "$RESTIC_PASSWORD_FILE" ]] || fail "RESTIC_PASSWORD_FILE must point to a non-empty, regular, non-symlink file."
+restic_password_metadata="$(stat -c '%u:%a' -- "$RESTIC_PASSWORD_FILE")"
+[[ "$restic_password_metadata" == "$(id -u):600" ]] || fail "RESTIC_PASSWORD_FILE must be owned by the backup service user with mode 600."
 
 keep_daily="${ORVEX_BACKUP_KEEP_DAILY:-7}"
 keep_weekly="${ORVEX_BACKUP_KEEP_WEEKLY:-4}"
