@@ -687,3 +687,33 @@ The Dashboard artifact retains 54 packages without direct/shared-source notice c
 The latest artifact confirms the current audit implementation and notice inventory on the rebased PR #7 head. It does not resolve the package-level legal questions or establish distribution clearance. Preserve original SPDX expressions. Do not convert candidate mappings into final license conclusions without file-level evidence and legal review.
 
 All five PR #7 workflows passed on this exact head: Container Build `50127890471`, Dashboard CI `50127889998`, Paper Plugin CI `50127890069`, Rust CI `50127890063`, and dependency-lock verification `50127889974`.
+
+
+## Exact-head legal triage refresh — PR #16 HEAD cac8a37, 18 Dec 2026
+
+Evidence source: exact-head Container Build run [50360960573](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50360960573), artifacts API `17255821406`, Worker `17255841238`, Dashboard `17254827618`. ZIP SHA-256 values and scanner totals are recorded in `CONTAINER_IMAGE_LICENSE_AUDIT.md`.
+
+### AOM — Dashboard / Alpine 3.21.3
+
+- Runtime package: `aom-libs 3.11.0-r0`, source origin `aom`, recipe commit `566a03ffbe0922833d0cc76ee4f93a44df5dfb93`.
+- Installed files: `usr/lib/libaom.so.3`, `usr/lib/libaom.so.3.11.0`.
+- New evidence: exact-version `aom-doc 3.11.0-r0` notice bundle contains the BSD-style `LICENSE` and the separate Alliance for Open Media Patent License 1.0 `PATENTS` file. Both source paths and SHA-256 hashes are preserved in the artifact's `apk-doc-notice-map.tsv` and consolidated notice bundle.
+- Candidate interpretation: the prior missing-notice gap is reduced. The patent file is separate patent evidence; it does not replace the copyright license. The installed ELF object's source-file/license composition is still not proven by the package file list or source recipe alone.
+- Disposition: keep `LicenseRef-AND AND BSD-2-Clause AND LicenseRef-custom` unchanged and retain manual review. Do not mark cleared.
+
+### libmd — all three runtime images
+
+- Dashboard: Alpine `libmd 1.1.0-r0`, source origin `libmd`, recipe commit `73e716067b9edc32c4cc7818cb7d206e57fdde15`; installed files `libmd.so.0` and `libmd.so.0.1.0`. Exact-version `libmd-doc 1.1.0-r0` contributes `/usr/share/licenses/libmd/COPYING` (SHA-256 `4365ef6255ad553fce69dd4bc0e093472c5d0e41b8ea493a545cc926ce171aa6`).
+- API and Worker: Debian `libmd0 1.0.4-2`; installed files `libmd.so.0` and `libmd.so.0.0.5`; direct package-owned `usr/share/doc/libmd0/copyright` is present in each image.
+- The extracted source copyright text distinguishes BSD-3-Clause default and sha2, BSD-2-Clause rmd160 and md2, public-domain md4/md5/sha1, Beerware helper, and ISC manual pages. The runtime artifact lists the shared library paths but does not provide ELF symbol or object-level evidence tying the compiled shared object to the relevant source stanzas.
+- Disposition: notice availability improved, but source-to-binary license scope remains open. Preserve the original SPDX expressions and manual-review status in all images.
+
+### tzdata — Debian vs Alpine
+
+- API and Worker: Debian `tzdata 2026f-0+deb12u1` has a direct package-owned copyright file. It declares `Files: *` and `License: public-domain`, and the runtime package file inventory confirms the timezone data paths. Record this as direct notice evidence; preserve original SPDX `LicenseRef-public-domain` / `NOASSERTION` until reviewed.
+- Dashboard: Alpine `tzdata 2025b-r0` maps to exact aports commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`. The runtime file inventory contains timezone data, but no corresponding notice is present in the runtime image or extracted exact-version -doc notice bundle. The source recipe metadata's Public-Domain declaration is not enough to establish delivered notice coverage.
+- Disposition: Debian evidence is present; Alpine tzdata remains unresolved. Do not transfer the Debian notice conclusion to the Alpine package.
+
+### Remaining legal status
+
+This exact-head refresh improves evidence for AOM, libmd, and Debian tzdata. It does not close the file-level mapping for the AOM/libmd shared objects, the Alpine tzdata notice gap, or the wider Debian mixed-license review (GCC runtime, glibc, GnuTLS, Kerberos, libxcrypt and related packages). Original SPDX expressions remain unchanged. No commercial-distribution clearance is established.
