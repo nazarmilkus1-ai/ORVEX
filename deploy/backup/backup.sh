@@ -37,6 +37,7 @@ require_command pg_restore
 require_command restic
 require_command flock
 require_command stat
+require_command id
 
 [[ -f "$PGSERVICEFILE" && ! -L "$PGSERVICEFILE" ]] || fail "PGSERVICEFILE must point to a regular, non-symlink service file."
 [[ -s "$PGPASSFILE" && -f "$PGPASSFILE" && ! -L "$PGPASSFILE" ]] || fail "PGPASSFILE must point to a non-empty, regular, non-symlink password file."
