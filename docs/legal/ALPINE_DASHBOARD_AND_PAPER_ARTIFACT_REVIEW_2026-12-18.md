@@ -200,3 +200,21 @@ No license expression was rewritten in this addendum.
 ### Current PR validation snapshot
 
 This addendum was prepared against PR #15 head `680df4da6d7638c8cd5b08fb5dd61b8289392740af151ea35f080eb73d635f93`. The four workflows associated with that exact commit completed successfully: Paper Plugin CI, Dashboard CI, Rust CI, and Container Build. The Container Build staging job also completed on that commit. These results apply only to that SHA; any subsequent commit requires a fresh validation run.
+
+
+
+## Addendum · byte-for-byte NGINX runtime notice verification
+
+The Dashboard artifact from Container Build run `50284541323` was inspected after the image build. The five NGINX package notice files in the final runtime image were hashed and compared with the exact files from `nginx/pkg-oss` tag `1.27.5-1` (commit `45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa`). All five match byte-for-byte:
+
+| Runtime image path | Upstream pkg-oss file | Bytes | SHA-256 |
+|---|---|---:|---|
+| `usr/share/licenses/nginx/COPYRIGHT` | `docs/nginx.copyright` | 1,377 | `4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a` |
+| `usr/share/licenses/nginx-module-geoip/COPYRIGHT` | `docs/nginx-module-geoip.copyright` | 1,377 | `4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a` |
+| `usr/share/licenses/nginx-module-image-filter/COPYRIGHT` | `docs/nginx-module-image-filter.copyright` | 1,377 | `4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a` |
+| `usr/share/licenses/nginx-module-xslt/COPYRIGHT` | `docs/nginx-module-xslt.copyright` | 1,377 | `4f72e2bccf0bcd839dd447ab6f359336f428caa1987a9afec2bc9ade5711658a` |
+| `usr/share/licenses/nginx-module-njs/COPYRIGHT` | `docs/nginx-module-njs.copyright` | 1,485 | `bf0746e75035cc2b9c3346feb08fd7aa414c088719c00e76734c6d7fe9c0647d` |
+
+This closes the byte-level provenance check for these five COPYRIGHT files against the pinned pkg-oss release tag. It does not prove that the official NGINX APK binaries were built from this Git tag, and it does not resolve the five custom NGINX `LicenseRef` expressions in the SBOM. Keep those metadata records flagged until the exact official APK source/build provenance and a defensible extracted-license representation are established.
+
+The same Dashboard artifact confirms the separate libwebp, njs, QuickJS, and tzdata notice files remain present with their previously recorded hashes. The audit still reports 6 packages without usable license expressions (five NGINX packages plus tzdata), 9 unresolved LicenseRef terms, and 41 packages flagged for manual review.
