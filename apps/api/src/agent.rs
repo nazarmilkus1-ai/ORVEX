@@ -3781,6 +3781,85 @@ mod tests {
         .expect("second connection ID should be readable")
         .expect("second connection should be active");
         assert_ne!(first_connection_id, second_connection_id);
+
+        let ack_command_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO server_commands
+             (id, account_id, server_id, created_by, command, status)
+             VALUES ($1, $2, $3, $4, 'say ack-fencing-test', 'sent')",
+        )
+        .bind(ack_command_id)
+        .bind(account_id)
+        .bind(server_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("ack fencing command should be created");
+        assert!(
+            !save_agent_command_ack(&state, server_id, first_connection_id, ack_command_id)
+                .await
+                .expect("stale command acknowledgement should be rejected")
+        );
+        assert!(
+            save_agent_command_ack(&state, server_id, second_connection_id, ack_command_id)
+                .await
+                .expect("active command acknowledgement should be accepted")
+        );
+
+        let result_command_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO server_commands
+             (id, account_id, server_id, created_by, command, status)
+             VALUES ($1, $2, $3, $4, 'say result-fencing-test', 'sent')",
+        )
+        .bind(result_command_id)
+        .bind(account_id)
+        .bind(server_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("result fencing command should be created");
+        assert!(
+            !save_agent_command_result(
+                &state,
+                server_id,
+                first_connection_id,
+                result_command_id,
+                true,
+                false,
+                "stale session",
+                "must not be stored",
+                false,
+            )
+            .await
+            .expect("stale command result should be rejected")
+        );
+        assert!(
+            save_agent_command_result(
+                &state,
+                server_id,
+                second_connection_id,
+                result_command_id,
+                true,
+                false,
+                "accepted",
+                "active session result",
+                false,
+            )
+            .await
+            .expect("active command result should be accepted")
+        );
+        let fenced_result = sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT status, result_output FROM server_commands WHERE id = $1",
+        )
+        .bind(result_command_id)
+        .fetch_one(&pool)
+        .await
+        .expect("fenced command result should be readable");
+        assert_eq!(
+            fenced_result,
+            ("succeeded".to_owned(), Some("active session result".to_owned()))
+        );
         let snapshot_cursor = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
             "SELECT last_player_snapshot_at FROM servers WHERE id = $1",
         )
