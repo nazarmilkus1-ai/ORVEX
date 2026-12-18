@@ -81,7 +81,7 @@ ORVEX is in active pre-release development. The repository has no production rel
 | Server telemetry | Implemented | Heartbeat, status, players, TPS/MSPT and memory metrics. |
 | Logs and command delivery | Implemented | Ingestion, permission checks, durable command journal and result history. |
 | Player directory | Implemented | Current online/offline presence and account-scoped records. |
-| Player moderation | In review | PR #6 adds audited kick, ban and unban workflows. Not merged into main. |
+| Player moderation | Implemented | PR #6 is merged into main. Live kick still needs an end-to-end test with a connected Minecraft client. |
 | Reproducible dependencies | In review | PR #7 adds lock verification, SBOMs and dependency/license evidence. |
 | PostgreSQL backup/restore | In review | PR #8 adds encrypted Restic backup and non-destructive restore. |
 | Production deployment hardening | In review | PR #16 integrates production hardening with backup credential safeguards. |
@@ -95,14 +95,14 @@ The current release work is intentionally split into a dependent sequence:
 
 | PR | Scope | Base | State |
 |---|---|---|---|
-| [#6](https://github.com/nazarmilkus1-ai/ORVEX/pull/6) | Audited player moderation | `main` | Draft · Open |
+| [#6](https://github.com/nazarmilkus1-ai/ORVEX/pull/6) | Audited player moderation | `main` | Merged |
 | [#7](https://github.com/nazarmilkus1-ai/ORVEX/pull/7) | Reproducible dependency state and SBOM | `main` | Draft · Open |
 | [#8](https://github.com/nazarmilkus1-ai/ORVEX/pull/8) | Encrypted PostgreSQL backup and restore | PR #7 branch | Draft · Open |
 | [#16](https://github.com/nazarmilkus1-ai/ORVEX/pull/16) | Production hardening and backup credential safeguards | PR #8 branch | Draft · Open |
 
-**Required release order:** PR #6 → PR #7 → PR #8 → PR #16.
+**Release sequence:** PR #6 (merged) → PR #7 → PR #8 → PR #16.
 
-PR #8 and PR #9 are stacked on their preceding branches. Their base branches must be updated only after the previous PR is merged and reviewed. Do not merge this chain out of order.
+PR #8 and PR #16 are stacked on their preceding branches. Their base branches must be updated only after the previous PR is merged and reviewed. Do not merge this chain out of order.
 
 ### Verification snapshot
 
@@ -179,7 +179,7 @@ Log collection uses the Paper logging pipeline. Filtering is best-effort and can
 
 The plugin is not a remote operating-system shell. ORVEX does not provide unrestricted host command execution or arbitrary host-file access through the Paper agent.
 
-### Player moderation — PR #6, in review
+### Player moderation — PR #6, merged
 
 The open moderation change adds:
 
@@ -191,7 +191,7 @@ The open moderation change adds:
 - Durable action journal and replay protection.
 - Protection against overwriting bans created by other systems.
 
-A live kick still needs an end-to-end test with a connected Minecraft client. This feature is not part of the merged main line while PR #6 remains open.
+A live kick still needs an end-to-end test with a connected Minecraft client. The moderation implementation is already part of main.
 
 ### Backup and restore — PR #8, in review
 
@@ -422,7 +422,7 @@ Priorities are ordered around product reliability before expanding the feature s
 
 ### Release readiness
 
-- [ ] Complete the PR #6 → #7 → #8 → #16 release sequence.
+- [ ] Complete the PR #7 → #8 → #16 release sequence.
 - [ ] Verify a live-player kick with a connected Minecraft client.
 - [ ] Finish Debian and Alpine runtime package license mapping.
 - [ ] Configure real OAuth and SMTP providers and test their callbacks/delivery.
