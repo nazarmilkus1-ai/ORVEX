@@ -855,3 +855,25 @@ The full upstream text is copied into the final Dashboard image at `/usr/share/l
 - This mapping records delivery of the pinned NGINX source notice. It does not resolve or rewrite the scanner's original `LicenseRef` expressions, prove every binary file's license scope, or cover external runtime dependencies such as GeoIP, GD, libxml2 and libxslt.
 - The next exact-head Dashboard artifact must show the new LICENSE file extracted and four `VERIFIED_SOURCE_NOTICE_CANDIDATE` mappings. Until then, this implementation is pending CI verification.
 - Container-image commercial distribution clearance remains open. This is a technical evidence record, not legal advice or release approval.
+
+
+## XZ runtime library notice mapping. 18 Dec 2026
+
+The fresh Dashboard artifact from Container Build run `50334199153` identifies `xz-libs 5.6.3-r1` as the package providing `/usr/lib/liblzma.so.5` and `/usr/lib/liblzma.so.5.6.3`. Its original scanner metadata contains broad source-package license references, including `LicenseRef-AND` and `LicenseRef-Public-Domain`.
+
+The exact Alpine packaging recipe was reviewed at `alpinelinux/aports` tag `v3.21.4`, commit `65d7de3fa8abb17af34345199476cd7f91d05715`. It declares source package `xz`, version `5.6.3-r1`, and the `xz-libs` subpackage. The pinned upstream release is `tukaani-project/xz` tag `v5.6.3`, commit `9331ce4009ddc839f5191d234cc41b2d4797376d`.
+
+Upstream `COPYING` explicitly states that `liblzma` is under the BSD Zero Clause License (0BSD). The corresponding complete license text is in `COPYING.0BSD`. Both exact upstream files are now included in the final Dashboard image:
+
+- `/usr/share/licenses/ORVEX/xz-5.6.3/COPYING`, SHA-256 `ee3b35b82f7bb0ba5fd9f13ca34ebbe757a59c05bfde5ab9d50ff4188ed33396`.
+- `/usr/share/licenses/ORVEX/xz-5.6.3/COPYING.0BSD`, SHA-256 `0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1`.
+
+The notice files are also copied to the Dashboard's public `/licenses/` path. The external runtime notice manifest records the exact package version, upstream commit, Alpine recipe tag and commit, source paths, final-image paths, notice kind and SHA-256. The audit parser now has an exact allowlist for both records and a unit test that rejects a changed recipe commit.
+
+### Scope and limits
+
+- The runtime package file inventory shows only the `liblzma` shared library files for `xz-libs`; the upstream license summary identifies `liblzma` as 0BSD.
+- This maps the relevant source notice for the runtime library. It does not rewrite the original SBOM license expression or mark the whole `xz` source package as 0BSD.
+- The full XZ source package includes command-line tools, scripts, documentation and build files under other licenses. Those are not equivalent to the `xz-libs` runtime package.
+- Exact-head CI must verify the final-image notice paths and hashes before this mapping is treated as verified in the artifact.
+- Commercial distribution clearance remains open. This record is technical evidence, not legal advice or release approval.
