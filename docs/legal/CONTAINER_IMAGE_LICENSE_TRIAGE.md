@@ -751,3 +751,14 @@ The exact-version document inventory improves source-origin evidence. It does no
 - No container image is cleared for proprietary commercial distribution. Complete source-file mapping, notice obligations, license compatibility review and appropriate legal review remain required.
 
 This is a technical evidence update, not legal advice or release approval. PR #7 remains Draft/open/unmerged.
+
+
+## Exact-head evidence refresh — PR #7 HEAD cf912e2, 18 Dec 2026
+
+The latest Container Build run [50394177412](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50394177412) produced new API, Worker and Dashboard final-image audit bundles. Their artifact IDs, SHA-256 digests, package counts, notice-map counts and exact source-map findings are recorded in [CONTAINER_IMAGE_LICENSE_AUDIT.md](CONTAINER_IMAGE_LICENSE_AUDIT.md).
+
+The fresh API and Worker bundles still contain only copyright-notice mappings. The presence of a copyright file does not establish delivery of each package's required license text. The Debian source-version rows identify source package/version but do not map every installed binary to a source copyright `Files:` stanza. GCC runtime exception scope, glibc, GnuTLS, Kerberos, libxcrypt and helper files remain open for file-level review.
+
+The Dashboard bundle improves evidence with 63 exact Alpine recipe commits and 454 files indexed from exact-version `-doc` packages, but 5 Nginx package rows still lack exact source commits and 54 packages have no direct/shared notice candidate. The AOM, libjpeg-turbo, libmd, libpng, TIFF, tzdata, xz-libs and libuuid source/file scope remains unresolved. Patent-only evidence is not a substitute for license text.
+
+All five workflows passed on exact head `cf912e2`. No SPDX expressions were normalized, and no candidate mapping was promoted to a legal conclusion. This remains a technical triage record, not legal advice or distribution clearance. PR #7 remains Draft/open/unmerged.
