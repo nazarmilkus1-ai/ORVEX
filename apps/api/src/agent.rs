@@ -2372,7 +2372,7 @@ async fn save_agent_command_result(
              output_truncated = $7,
              completed_at = COALESCE(completed_at, NOW())
          WHERE id = $1 AND server_id = $2
-           AND status IN ('sent', 'running', 'unknown', 'succeeded', 'failed')
+           AND status IN ('sent', 'running', 'unknown')
            AND EXISTS (
                SELECT 1 FROM servers
                WHERE id = $2 AND agent_connection_id = $8
@@ -3864,6 +3864,38 @@ mod tests {
             (
                 "succeeded".to_owned(),
                 Some("active session result".to_owned())
+            )
+        );
+        assert!(
+            !save_agent_command_result(
+                &state,
+                server_id,
+                second_connection_id,
+                result_command_id,
+                false,
+                false,
+                "duplicate result must not replace the first result",
+                "overwritten output",
+                true,
+            )
+            .await
+            .expect("duplicate terminal command result should be rejected")
+        );
+        let immutable_result = sqlx::query_as::<_, (String, Option<String>, Option<String>, bool)>(
+            "SELECT status, result_message, result_output, output_truncated
+             FROM server_commands WHERE id = $1",
+        )
+        .bind(result_command_id)
+        .fetch_one(&pool)
+        .await
+        .expect("terminal command result should remain readable");
+        assert_eq!(
+            immutable_result,
+            (
+                "succeeded".to_owned(),
+                Some("accepted".to_owned()),
+                Some("active session result".to_owned()),
+                false,
             )
         );
         let snapshot_cursor = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
