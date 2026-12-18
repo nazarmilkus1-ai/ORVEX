@@ -89,3 +89,31 @@ This is corroboration of source identity and published archive metadata only. Th
 ### Current decision
 
 The GCC runtime evidence is stronger on source-package identity, but the audit status remains unresolved. No SPDX normalization, notice-map promotion, legal clearance or release approval is justified by this evidence alone.
+
+
+## Exact-head refresh · PR #15 head 6b193f4 · 2026-12-18
+
+The latest Container Build run `50305050953` produced fresh runtime audit bundles for exact head `6b193f42f77b1e1a7f89d99bbb111d578bd26a0a08469d53d6025fd17131612a`:
+
+- API artifact `17231120217`.
+- Worker artifact `17229938321`.
+- Dashboard artifact `17229693725`.
+
+The API and Worker package inventories still report the same GCC runtime versions and unresolved conclusion:
+
+- `gcc-12-base 12.2.0-14+deb12u1`.
+- `libgcc-s1 12.2.0-14+deb12u1`.
+- `libstdc++6 12.2.0-14+deb12u1`.
+- All three remain `NOASSERTION` with `LicenseRef-da8191658b3452ce9caf31638ba61dab31a38c619fa39df119812e050f592fd3`.
+
+Both current artifacts contain the 68,194-byte `/usr/share/doc/gcc-12-base/copyright` notice with SHA-256 `da8191658b3452ce9caf31638ba61dab31a38c619fa39df119812e050f592fd3`. The notice map classifies `gcc-12-base` as `DIRECT_PACKAGE_PATH_MATCH`; `libgcc-s1` and `libstdc++6` remain `SHARED_SOURCE_PACKAGE_CANDIDATE` mappings. No package-specific binary-to-source mapping was established by this refresh.
+
+Current image-level audit totals:
+
+| Image | Runtime packages | Unresolved LicenseRef terms | Without usable expression | Direct notice matches | Shared-source candidates | No direct/shared notice match |
+|---|---:|---:|---:|---:|---:|---:|
+| API | 106 | 79 | 21 | 104 | 2 | 0 |
+| Worker | 91 | 68 | 15 | 89 | 2 | 0 |
+| Dashboard | 68 | 9 | 6 | 5 | 11 | 53 |
+
+These are audit-tool counts, not legal conclusions. The fresh artifacts confirm that the GCC rows did not change. Keep all three SPDX conclusions unresolved, retain the complete copyright notice, and do not claim legal clearance or release approval.
