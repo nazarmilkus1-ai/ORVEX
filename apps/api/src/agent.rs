@@ -1983,6 +1983,23 @@ async fn save_agent_status(
     Ok(true)
 }
 
+async fn lock_active_agent_connection(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    server_id: Uuid,
+    connection_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let active_connection = sqlx::query_scalar::<_, Uuid>(
+        "SELECT agent_connection_id FROM servers
+         WHERE id = $1 AND agent_connection_id = $2 AND connection_state = 'online'
+         FOR UPDATE",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    Ok(active_connection.is_some())
+}
+
 async fn dispatch_pending_commands(
     state: &AgentState,
     socket: &mut WebSocket,
@@ -1995,18 +2012,15 @@ async fn dispatch_pending_commands(
         .await
         .map_err(|error| error.to_string())?;
 
-    let active_connection = sqlx::query_scalar::<_, Uuid>(
-        "SELECT agent_connection_id FROM servers
-         WHERE id = $1 AND agent_connection_id = $2 AND connection_state = 'online'
-         FOR UPDATE",
+    let active_connection = lock_active_agent_connection(
+        &mut transaction,
+        server_id,
+        connection_id,
     )
-    .bind(server_id)
-    .bind(connection_id)
-    .fetch_optional(&mut *transaction)
     .await
     .map_err(|error| error.to_string())?;
 
-    if active_connection.is_none() {
+    if !active_connection {
         transaction
             .commit()
             .await
@@ -2102,18 +2116,15 @@ async fn dispatch_pending_moderation_actions(
         .await
         .map_err(|error| error.to_string())?;
 
-    let active_connection = sqlx::query_scalar::<_, Uuid>(
-        "SELECT agent_connection_id FROM servers
-         WHERE id = $1 AND agent_connection_id = $2 AND connection_state = 'online'
-         FOR UPDATE",
+    let active_connection = lock_active_agent_connection(
+        &mut transaction,
+        server_id,
+        connection_id,
     )
-    .bind(server_id)
-    .bind(connection_id)
-    .fetch_optional(&mut *transaction)
     .await
     .map_err(|error| error.to_string())?;
 
-    if active_connection.is_none() {
+    if !active_connection {
         transaction
             .commit()
             .await
@@ -3159,6 +3170,153 @@ mod tests {
             expires_at: None,
         };
         assert!(valid_moderation_request(&unsupported_action).is_none());
+    }
+
+    #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+    async fn dispatch_connection_lock_serializes_reconnect_until_dispatch_finishes(pool: PgPool) {
+        use tokio::sync::oneshot;
+
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let server_id = Uuid::new_v4();
+        let old_connection_id = Uuid::new_v4();
+        let new_connection_id = Uuid::new_v4();
+
+        sqlx::query(
+            "INSERT INTO users (id, email, email_normalized, display_name, password_hash)
+             VALUES ($1, $2, $2, 'Dispatch Lock Test', 'test-hash')",
+        )
+        .bind(user_id)
+        .bind(format!("{user_id}@dispatch-lock.test"))
+        .execute(&pool)
+        .await
+        .expect("test user should be created");
+
+        sqlx::query(
+            "INSERT INTO accounts (id, name, created_by)
+             VALUES ($1, 'Dispatch Lock Account', $2)",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account should be created");
+
+        sqlx::query(
+            "INSERT INTO servers (id, account_id, name, connection_state, agent_connection_id)
+             VALUES ($1, $2, 'Dispatch Lock Server', 'online', $3)",
+        )
+        .bind(server_id)
+        .bind(account_id)
+        .bind(old_connection_id)
+        .execute(&pool)
+        .await
+        .expect("test server should be created");
+
+        let mut dispatch_transaction = pool.begin().await.expect("dispatch transaction should begin");
+        assert!(
+            lock_active_agent_connection(
+                &mut dispatch_transaction,
+                server_id,
+                old_connection_id,
+            )
+            .await
+            .expect("active connection lock should succeed"),
+            "the current connection should acquire the dispatch lock"
+        );
+
+        let reconnect_pool = pool.clone();
+        let (pid_sender, pid_receiver) = oneshot::channel();
+        let reconnect_task = tokio::spawn(async move {
+            let mut reconnect_transaction = reconnect_pool
+                .begin()
+                .await
+                .expect("reconnect transaction should begin");
+            let backend_pid = sqlx::query_scalar::<_, i32>("SELECT pg_backend_pid()")
+                .fetch_one(&mut *reconnect_transaction)
+                .await
+                .expect("reconnect backend PID should be available");
+            pid_sender
+                .send(backend_pid)
+                .expect("test should receive reconnect backend PID");
+
+            sqlx::query(
+                "UPDATE servers
+                 SET agent_connection_id = $2, connection_state = 'reconnecting'
+                 WHERE id = $1",
+            )
+            .bind(server_id)
+            .bind(new_connection_id)
+            .execute(&mut *reconnect_transaction)
+            .await
+            .expect("reconnect should update the server after dispatch releases its lock");
+            reconnect_transaction
+                .commit()
+                .await
+                .expect("reconnect transaction should commit");
+        });
+
+        let reconnect_pid = pid_receiver
+            .await
+            .expect("reconnect backend PID should arrive");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let wait_event = sqlx::query_scalar::<_, Option<String>>(
+                    "SELECT wait_event_type
+                     FROM pg_stat_activity
+                     WHERE pid = $1",
+                )
+                .bind(reconnect_pid)
+                .fetch_optional(&pool)
+                .await
+                .expect("reconnect wait state should be readable")
+                .flatten();
+                if wait_event.as_deref() == Some("Lock") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("reconnect UPDATE should block on the dispatch-held server row lock");
+
+        dispatch_transaction
+            .commit()
+            .await
+            .expect("dispatch should release the server row lock");
+
+        tokio::time::timeout(Duration::from_secs(5), reconnect_task)
+            .await
+            .expect("reconnect should proceed after dispatch commits")
+            .expect("reconnect task should not panic");
+
+        let active_connection = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT agent_connection_id FROM servers WHERE id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("active connection should be readable");
+        assert_eq!(active_connection, Some(new_connection_id));
+
+        let mut stale_dispatch_transaction = pool
+            .begin()
+            .await
+            .expect("stale dispatch transaction should begin");
+        assert!(
+            !lock_active_agent_connection(
+                &mut stale_dispatch_transaction,
+                server_id,
+                old_connection_id,
+            )
+            .await
+            .expect("stale connection check should succeed"),
+            "the previous connection must not acquire the dispatch lock after reconnect"
+        );
+        stale_dispatch_transaction
+            .rollback()
+            .await
+            .expect("stale dispatch transaction should roll back");
     }
 
     #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
