@@ -122,3 +122,23 @@ Container Build run [50360960573](https://github.com/nazarmilkus1-ai/ORVEX/actio
 ### Disposition
 
 The AOM and libmd notice bundles are now present in the Dashboard audit artifact, and Debian tzdata has a direct copyright notice in API/Worker. The remaining blockers are file-level source mapping for AOM/libmd shared objects and missing Alpine tzdata notice evidence. The broader API/Worker mixed-license review also remains open. No SPDX values were rewritten. These artifacts are technical evidence only, not legal advice or commercial-distribution clearance.
+
+
+## Exact-head artifact refresh — PR #16 HEAD 42855ed, 19 Dec 2026
+
+Container Build run [50396264106](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50396264106) completed successfully on exact PR #16 HEAD 42855edb90169eaca92e0c099a3140c05a2b80de3375ddf2279894c9cd851a64. All 11 check-runs passed, including the full disposable Paper 26.3 / Java 25 staging smoke. The three final-runtime image audit artifacts were downloaded and inspected.
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | 17270758157 | 6348f262ebc64b03dc8686d026dd3b90ec43b41b6ffed5505832b9429ab7d541 | 106 | 19 | 79 | 21 | 103 | 106 |
+| Worker / Debian 12 | 17270957286 | cf8ee5b38c7f18595b8b8cf3cf791f2e419d075daecafa00992b3de177fc70a3 | 91 | 14 | 68 | 15 | 89 | 91 |
+| Dashboard / Alpine 3.21.3 | 17270234236 | 73435eeb880ead9bbe4c33bf2319899b1a0765c3f84f9b9055cf8b6215bad130 | 68 | 0 | 9 | 6 | 41 | 8 |
+
+### Exact-head notice interpretation
+
+- API and Worker direct/shared notice matches remain copyright notices only: 0 packages mapped to license/copying texts and 0 to patent notices. Their 19/14 NOASSERTION entries, 79/68 unresolved LicenseRef terms, and 21/15 entries without a usable expression remain open.
+- Dashboard retains 54 packages without direct/shared notice matches, 9 shared-source candidates, 5 direct copyright matches, 7 license-text mappings, and 3 patent-notice mappings. These categories overlap and do not represent cleared package counts.
+- Dashboard AOM/libmd shared-object source-to-file scope and Alpine tzdata notice coverage remain unresolved. Do not infer license scope from a source recipe commit alone.
+- Preserve every original SPDX LicenseRef and NOASSERTION value. Scanner flags are not incompatibility findings.
+
+All three runtime images are technically inventoried. License review remains open and no commercial distribution clearance is established. This is technical evidence, not legal advice or release approval.
