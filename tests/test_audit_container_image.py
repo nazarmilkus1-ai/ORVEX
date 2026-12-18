@@ -49,6 +49,41 @@ Version: 1.0
             "libgcc-s1": "gcc-12",
         })
 
+    def test_records_exact_source_version_and_binary_version_fallback(self):
+        status = """Package: gcc-12-base
+Status: install ok installed
+Version: 12.2.0-14+deb12u1
+
+Package: libgcc-s1
+Status: install ok installed
+Version: 12.2.0-14+deb12u1
+Source: gcc-12 (12.2.0-14+deb12u1)
+
+Package: renamed-source
+Status: install ok installed
+Version: 1:2.0-3
+Source: source-name
+"""
+        self.assertEqual(AUDIT.parse_dpkg_source_metadata(status), {
+            "gcc-12-base": ("gcc-12-base", "12.2.0-14+deb12u1", "BINARY_VERSION_EQUALS_SOURCE_VERSION"),
+            "libgcc-s1": ("gcc-12", "12.2.0-14+deb12u1", "SOURCE_FIELD_VERSION"),
+            "renamed-source": ("source-name", "1:2.0-3", "BINARY_VERSION_EQUALS_SOURCE_VERSION"),
+        })
+
+    def test_builds_debian_source_rows_and_keeps_missing_metadata_visible(self):
+        packages = [
+            {"name": "libgcc-s1", "versionInfo": "12.2.0-14+deb12u1",
+             "externalRefs": [{"referenceLocator": "pkg:deb/debian/libgcc-s1@12.2.0-14+deb12u1"}]},
+            {"name": "unknown", "versionInfo": "1.0",
+             "externalRefs": [{"referenceLocator": "pkg:deb/debian/unknown@1.0"}]},
+        ]
+        self.assertEqual(AUDIT.build_debian_source_rows(packages, {
+            "libgcc-s1": ("gcc-12", "12.2.0-14+deb12u1", "SOURCE_FIELD_VERSION")
+        }), [
+            ("unknown", "1.0", "", "", "SOURCE_METADATA_MISSING"),
+            ("libgcc-s1", "12.2.0-14+deb12u1", "gcc-12", "12.2.0-14+deb12u1", "SOURCE_FIELD_VERSION"),
+        ])
+
 
 class InstalledPathFilteringTests(unittest.TestCase):
     def test_filters_directory_entries_and_uninstalled_paths(self):
