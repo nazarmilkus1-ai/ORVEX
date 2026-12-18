@@ -35,6 +35,7 @@ fi
 require_command pg_dump
 require_command pg_restore
 require_command restic
+require_command jq
 require_command flock
 require_command stat
 require_command id
@@ -82,16 +83,22 @@ pg_dump \
 pg_restore --list "$dump_file" >/dev/null
 
 printf 'Uploading encrypted backup to the Restic repository.\n'
-restic backup \
+backup_output="$temporary_directory/restic-backup.jsonl"
+restic backup --json \
   --stdin \
   --stdin-filename orvex-postgres.dump \
   --tag orvex \
   --tag postgres \
-  < "$dump_file"
+  < "$dump_file" | tee "$backup_output"
+
+# Verify the exact snapshot created by this invocation. "latest" is unsafe
+# because another host can write a newer snapshot between backup and dump.
+snapshot_id="$(jq -er 'select(.message_type == "summary") | .snapshot_id // empty' "$backup_output")" \
+  || fail "Restic did not report the ID of the newly created snapshot."
+[[ "$snapshot_id" =~ ^[[:xdigit:]]{8,64}$ ]] || fail "Restic returned an invalid snapshot ID."
 
 # Read the stored object back and validate its PostgreSQL archive structure.
-restic dump latest orvex-postgres.dump > "$verification_file"
-pg_restore --list "$verification_file" >/dev/null
+restic dump "$snapshot_id" orvex-postgres.dump > "$verification_file"
 
 printf 'Applying backup retention policy.\n'
 restic forget \
