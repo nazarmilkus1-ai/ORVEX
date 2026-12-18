@@ -137,3 +137,18 @@ PR #15 now:
 - Extends parser tests to require exact package/version, source and recipe commits, path, license kind, and byte hash.
 
 The existing PATENTS file remains separately preserved. It is not substituted for the BSD-3-Clause copyright notice. This closes the identified notice-file gap for these two source packages in the reviewed image configuration, subject to successful rebuild and artifact verification.
+
+
+## Addendum · tzdata 2025b runtime notice mapping
+
+The exact Alpine recipe at commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4` builds `tzdata 2025b-r0` from IANA's `tzcode2025b` and `tzdata2025b` source archives. The recipe declares `Public-Domain`; its source archive checksums are pinned in the recipe.
+
+The upstream `eggert/tz` tag `2025b` resolves to commit `7e1145bfdb9630c127841dc8ce808a937a300938`. The upstream `LICENSE` states that tz code and data are public domain, with specific BSD-derived exceptions for `date.c`, `newstrftime.3`, and `strftime.c`.
+
+The Alpine package installs `zic`, `zdump`, and timezone data. The upstream Makefile defines `zdump` with `zdump.o localtime.o strftime.o`, so the installed `zdump` executable incorporates `strftime.c`. The package recipe does not install the `date` command or the `newstrftime.3` manual page. Therefore the Dashboard image now carries both:
+- The upstream public-domain `LICENSE` notice for tz code/data.
+- The complete BSD-3-Clause copyright and disclaimer header from the exact `strftime.c` source used in `zdump`.
+
+PR #15 copies both texts into the final image and the public Dashboard license path. The external notice manifest maps both notices to the exact `tzdata 2025b-r0` binary package, pinned upstream tag commit, and Alpine recipe commit. Parser tests verify both notices, package version, source and recipe commits, and exact file hashes.
+
+This closes the previously identified tzdata notice-mapping gap for the inspected Alpine package build. It does not establish general legal clearance for the full container image.
