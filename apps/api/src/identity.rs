@@ -7017,7 +7017,10 @@ mod rbac_policy_tests {
             exp: usize::MAX,
             iss: "orvex-test".to_owned(),
             aud: "orvex-test".to_owned(),
-            permissions: permissions.iter().map(|permission| (*permission).to_owned()).collect(),
+            permissions: permissions
+                .iter()
+                .map(|permission| (*permission).to_owned())
+                .collect(),
         }
     }
 
