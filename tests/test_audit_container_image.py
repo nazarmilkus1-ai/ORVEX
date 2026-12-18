@@ -393,6 +393,8 @@ R:UTC
         self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/PATENTS"), "PATENT_NOTICE")
         self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/copyrights.txt"), "COPYRIGHT_NOTICE")
         self.assertEqual(AUDIT.notice_kind_from_path("usr/share/licenses/nginx/COPYRIGHT"), "COPYRIGHT_NOTICE")
+        self.assertEqual(AUDIT.notice_kind_from_path("usr/share/common-licenses/GPL-2"), "LICENSE_TEXT")
+        self.assertEqual(AUDIT.notice_kind_from_path("usr/share/common-licenses/LGPL-2.1"), "LICENSE_TEXT")
 
     def test_patent_only_shared_source_candidate_is_not_a_license_text(self):
         package = {
