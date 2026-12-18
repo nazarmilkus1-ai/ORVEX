@@ -2012,13 +2012,10 @@ async fn dispatch_pending_commands(
         .await
         .map_err(|error| error.to_string())?;
 
-    let active_connection = lock_active_agent_connection(
-        &mut transaction,
-        server_id,
-        connection_id,
-    )
-    .await
-    .map_err(|error| error.to_string())?;
+    let active_connection =
+        lock_active_agent_connection(&mut transaction, server_id, connection_id)
+            .await
+            .map_err(|error| error.to_string())?;
 
     if !active_connection {
         transaction
@@ -2116,13 +2113,10 @@ async fn dispatch_pending_moderation_actions(
         .await
         .map_err(|error| error.to_string())?;
 
-    let active_connection = lock_active_agent_connection(
-        &mut transaction,
-        server_id,
-        connection_id,
-    )
-    .await
-    .map_err(|error| error.to_string())?;
+    let active_connection =
+        lock_active_agent_connection(&mut transaction, server_id, connection_id)
+            .await
+            .map_err(|error| error.to_string())?;
 
     if !active_connection {
         transaction
@@ -3218,13 +3212,9 @@ mod tests {
             .await
             .expect("dispatch transaction should begin");
         assert!(
-            lock_active_agent_connection(
-                &mut dispatch_transaction,
-                server_id,
-                old_connection_id,
-            )
-            .await
-            .expect("active connection lock should succeed"),
+            lock_active_agent_connection(&mut dispatch_transaction, server_id, old_connection_id,)
+                .await
+                .expect("active connection lock should succeed"),
             "the current connection should acquire the dispatch lock"
         );
 
