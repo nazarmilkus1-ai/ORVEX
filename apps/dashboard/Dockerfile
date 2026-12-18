@@ -25,6 +25,10 @@ COPY docs/legal/THIRD_PARTY_NOTICES.md /usr/share/nginx/html/THIRD_PARTY_NOTICES
 COPY docs/legal/licenses/BROTLI-1.1.0-LICENSE /usr/share/licenses/ORVEX/brotli-1.1.0/LICENSE
 COPY docs/legal/licenses/LIBWEBP-1.4.0-COPYING /usr/share/licenses/ORVEX/libwebp-1.4.0/COPYING
 COPY docs/legal/licenses/LIBWEBP-1.4.0-COPYING /usr/share/nginx/html/licenses/LIBWEBP-1.4.0-COPYING
+COPY docs/legal/licenses/TZDATA-2025B-LICENSE /usr/share/licenses/ORVEX/tzdata-2025b/LICENSE
+COPY docs/legal/licenses/TZDATA-2025B-STRFTIME-BSD-NOTICE /usr/share/licenses/ORVEX/tzdata-2025b/STRFTIME-BSD-3-CLAUSE-NOTICE.txt
+COPY docs/legal/licenses/TZDATA-2025B-LICENSE /usr/share/nginx/html/licenses/TZDATA-2025B-LICENSE
+COPY docs/legal/licenses/TZDATA-2025B-STRFTIME-BSD-NOTICE /usr/share/nginx/html/licenses/TZDATA-2025B-STRFTIME-BSD-NOTICE
 COPY docs/legal/curated-runtime-notice-map.tsv /usr/share/doc/ORVEX/curated-runtime-notice-map.tsv
 COPY docs/legal/external-runtime-notice-map.tsv /usr/share/doc/ORVEX/external-runtime-notice-map.tsv
 COPY docs/legal/licenses/NJS-0.8.10-LICENSE /usr/share/licenses/ORVEX/nginx-njs-0.8.10/LICENSE
