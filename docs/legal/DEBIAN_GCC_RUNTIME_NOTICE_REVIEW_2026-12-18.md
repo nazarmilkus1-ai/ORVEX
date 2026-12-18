@@ -117,3 +117,33 @@ Current image-level audit totals:
 | Dashboard | 68 | 9 | 6 | 5 | 11 | 53 |
 
 These are audit-tool counts, not legal conclusions. The fresh artifacts confirm that the GCC rows did not change. Keep all three SPDX conclusions unresolved, retain the complete copyright notice, and do not claim legal clearance or release approval.
+
+
+## Exact-head refresh · PR #15 head f0d76c4 · 2026-12-18
+
+Fresh API artifact `17243042413` from Container Build run `50334199153` was downloaded and inspected for exact head `f0d76c4163ffabb9bbd78c551a1e7be767f2cd1e0294e2f5cd05bf48cb35d01f`.
+
+### Current artifact observations
+
+- API runtime inventory: 106 Debian packages.
+- GCC package rows remain exactly `gcc-12-base`, `libgcc-s1`, and `libstdc++6`, each version `12.2.0-14+deb12u1`.
+- All three still report `NOASSERTION` and the same unresolved LicenseRef hash. No SPDX conclusion was changed.
+- The 68,194-byte `/usr/share/doc/gcc-12-base/copyright` notice remains in the image with SHA-256 `da8191658b3452ce9caf31638ba61dab31a38c619fa39df119812e050f592fd3`.
+- The package notice map still shows a direct path match for `gcc-12-base`, and shared-source-package candidates for `libgcc-s1` and `libstdc++6`.
+- `package-source-map.csv` remains empty. No source-to-binary mapping is claimed by the audit.
+
+### New official Debian package identity evidence
+
+The official Debian Bookworm package pages independently identify the exact binary package versions as built from source package `gcc-12`:
+
+- `gcc-12-base 12.2.0-14+deb12u1`: https://packages.debian.org/bookworm/gcc-12-base
+- `libgcc-s1 12.2.0-14+deb12u1`: https://packages.debian.org/bookworm/libgcc-s1
+- `libstdc++6 12.2.0-14+deb12u1`: https://packages.debian.org/bookworm/libstdc%2B%2B6
+
+The `libgcc-s1` page describes it as the GCC support library and shows an exact-version dependency on `gcc-12-base`. The `libstdc++6` page identifies the GNU Standard C++ Library v3 runtime and also shows the exact-version dependency on `gcc-12-base`. Debian Sources indexes the matching source package version and its `debian/copyright` file: https://sources.debian.org/src/gcc-12/12.2.0-14%2Bdeb12u1/debian/copyright
+
+The extracted Debian copyright notice explicitly names `libgcc` and `libstdc++-v3` among GCC runtime libraries under GPL-3.0-or-later with GCC Runtime Library Exception 3.1. This aligns the source package's documented runtime-library scope with the two binary package descriptions. It does not establish a file-by-file mapping for every installed binary.
+
+### Decision
+
+The official Debian records now corroborate the exact source-package identity for all three package rows, and the Debian copyright notice documents the relevant runtime-library families. Keep `libgcc-s1` and `libstdc++6` as shared-source notice candidates pending exact source-package archive and binary-file mapping verification. Keep all three SPDX conclusions unchanged. Do not mark legal clearance or release approval.
