@@ -23,6 +23,8 @@ COPY apps/dashboard/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY docs/legal/THIRD_PARTY_NOTICES.md /usr/share/nginx/html/THIRD_PARTY_NOTICES.md
 COPY docs/legal/licenses/BROTLI-1.1.0-LICENSE /usr/share/licenses/ORVEX/brotli-1.1.0/LICENSE
+COPY docs/legal/licenses/LIBWEBP-1.4.0-COPYING /usr/share/licenses/ORVEX/libwebp-1.4.0/COPYING
+COPY docs/legal/licenses/LIBWEBP-1.4.0-COPYING /usr/share/nginx/html/licenses/LIBWEBP-1.4.0-COPYING
 COPY docs/legal/curated-runtime-notice-map.tsv /usr/share/doc/ORVEX/curated-runtime-notice-map.tsv
 COPY docs/legal/external-runtime-notice-map.tsv /usr/share/doc/ORVEX/external-runtime-notice-map.tsv
 COPY docs/legal/licenses/NJS-0.8.10-LICENSE /usr/share/licenses/ORVEX/nginx-njs-0.8.10/LICENSE
