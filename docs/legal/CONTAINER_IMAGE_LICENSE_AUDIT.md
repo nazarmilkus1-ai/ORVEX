@@ -99,3 +99,30 @@ Container Build run [50158862346](https://github.com/nazarmilkus1-ai/ORVEX/actio
 5. Preserve original SPDX `LicenseRef` and `NOASSERTION` values until the source/file mapping is evidenced.
 
 The fresh audit remains a technical inventory only. No commercial distribution clearance is established.
+
+
+## Exact-head artifact refresh — PR #7 HEAD cf912e2, 18 Dec 2026
+
+Container Build run [50394177412](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50394177412) completed successfully on exact PR #7 head `cf912e2ca8fd03c7e534cc49adf478fc0a5e3b105cb554b784cb7be844b862f8`. All five PR workflows passed on this head: Container Build `50394177412`, Paper Plugin CI `50394177254`, Dashboard CI `50394177257`, Rust CI `50394177243`, and dependency-lock verification `50394177249`.
+
+Fresh final-runtime audit artifacts downloaded from this exact run:
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Legal files extracted |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17270440577` | `aac9d9292132bf89017cc1f061422fed334f22fdcd7f9099769de2bf1c508c0a` | 106 | 19 | 79 | 21 | 103 | 106 |
+| Worker / Debian 12 | `17268942916` | `f63f2fd96c8bb6b855a44f556c45bd3d4597c8f1eb0fb86a69b8186d68eef6ef` | 91 | 14 | 68 | 15 | 89 | 91 |
+| Dashboard / Alpine 3.21.3 | `17268009472` | `e2d056101369e7ac04022eb8ce60db20f72906b595ab56ea426b59c60d7197b0` | 68 | 0 | 9 | 6 | 41 | 8 |
+
+The counts are scanner/inventory findings, not counts of incompatible packages. The manual-review flags are the audit report's heuristic counts and must not be inferred from the CSV review labels.
+
+### Exact-head notice and source evidence
+
+- API: 106 Debian source-map rows; notice map has 105 direct package-path matches and 2 shared-source candidates. All 107 notice-map rows are classified as copyright notices. The map contains 0 license-text and 0 patent-notice mappings.
+- Worker: 91 Debian source-map rows; notice map has 90 direct package-path matches and 2 shared-source candidates. All 92 notice-map rows are classified as copyright notices. The map contains 0 license-text and 0 patent-notice mappings.
+- Dashboard: 68 package-source rows, 63 exact Alpine aports recipe commits, 5 Nginx-related rows without exact source commits, and 454 files indexed from exact-version `-doc` packages across 7 source origins. The notice map contains 5 direct copyright matches, 9 shared-source candidates, 1 verified Brotli source-license candidate, and 54 packages with no direct/shared notice candidate. Notice-kind rows include 7 license-text, 3 patent-notice and 5 copyright-notice mappings; categories overlap and are not unique cleared-package counts.
+
+The Debian source maps establish source package names and versions, not source archive hashes, installed-file ownership, or file-level license scope. Debian notice maps still prove copyright-file presence only. The Alpine exact recipe commits and documentation inventory improve source-origin evidence but do not complete installed-file-to-source-stanza mapping. Preserve all original SPDX `LicenseRef` and `NOASSERTION` values.
+
+### Disposition
+
+All five workflows, including the disposable staging checks, passed on exact head `cf912e2`. The audit artifacts refresh the evidence inventory only. GCC runtime, glibc, GnuTLS, Kerberos, libxcrypt and other mixed-license Debian source/file scopes remain open. Alpine AOM, libjpeg-turbo, libmd, libpng, TIFF, tzdata, xz-libs, libuuid and five Nginx package expressions still need review. No container image is cleared for proprietary commercial distribution. This is a technical evidence record, not legal advice or release approval.
