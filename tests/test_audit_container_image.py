@@ -464,16 +464,16 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
         digest = "74f2f210f57ec2ccd823d0d0cbcd39d8e11fb939c71df447ededd5f9790d8a3d"
         path = "usr/share/licenses/ORVEX/libwebp-1.4.0/COPYING"
         manifest = self.header + (
-            "libwebp\\t1.4.0-r0\\tapk\\twebmproject/libwebp\\tv1.4.0"
-            "\\t845d5476a866141ba35ac133f856fa62f0b7445f"
-            "\\talpinelinux/aports\\tmain/libwebp/APKBUILD"
-            "\\t9e9632efda29b66bba6f82b0010a94660831760e"
-            "\\tCOPYING\\t" + path + "\\t" + digest + "\\tLICENSE_TEXT\\n"
-            + "libsharpyuv\\t1.4.0-r0\\tapk\\twebmproject/libwebp\\tv1.4.0"
-            "\\t845d5476a866141ba35ac133f856fa62f0b7445f"
-            "\\talpinelinux/aports\\tmain/libwebp/APKBUILD"
-            "\\t9e9632efda29b66bba6f82b0010a94660831760e"
-            "\\tCOPYING\\t" + path + "\\t" + digest + "\\tLICENSE_TEXT\\n"
+            "libwebp\t1.4.0-r0\tapk\twebmproject/libwebp\tv1.4.0"
+            "\t845d5476a866141ba35ac133f856fa62f0b7445f"
+            "\talpinelinux/aports\tmain/libwebp/APKBUILD"
+            "\t9e9632efda29b66bba6f82b0010a94660831760e"
+            "\tCOPYING\t" + path + "\t" + digest + "\tLICENSE_TEXT\n"
+            + "libsharpyuv\t1.4.0-r0\tapk\twebmproject/libwebp\tv1.4.0"
+            "\t845d5476a866141ba35ac133f856fa62f0b7445f"
+            "\talpinelinux/aports\tmain/libwebp/APKBUILD"
+            "\t9e9632efda29b66bba6f82b0010a94660831760e"
+            "\tCOPYING\t" + path + "\t" + digest + "\tLICENSE_TEXT\n"
         )
         verified = AUDIT.parse_external_runtime_notice_map(manifest, {path: digest})
         self.assertEqual(set(verified), {
@@ -501,11 +501,11 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
         path = "usr/share/licenses/ORVEX/libwebp-1.4.0/COPYING"
         digest = "74f2f210f57ec2ccd823d0d0cbcd39d8e11fb939c71df447ededd5f9790d8a3d"
         manifest = self.header + (
-            "libwebp\\t1.4.0-r0\\tapk\\twebmproject/libwebp\\tv1.4.0"
-            "\\t845d5476a866141ba35ac133f856fa62f0b7445f"
-            "\\talpinelinux/aports\\tmain/libwebp/APKBUILD"
-            "\\t9e9632efda29b66bba6f82b0010a94660831760e"
-            "\\tCOPYING\\t" + path + "\\t" + digest + "\\tLICENSE_TEXT\\n"
+            "libwebp\t1.4.0-r0\tapk\twebmproject/libwebp\tv1.4.0"
+            "\t845d5476a866141ba35ac133f856fa62f0b7445f"
+            "\talpinelinux/aports\tmain/libwebp/APKBUILD"
+            "\t9e9632efda29b66bba6f82b0010a94660831760e"
+            "\tCOPYING\t" + path + "\t" + digest + "\tLICENSE_TEXT\n"
         )
         changed_recipe = manifest.replace("9e9632efda29b66bba6f82b0010a94660831760e", "0" * 40)
         self.assertEqual(AUDIT.parse_external_runtime_notice_map(changed_recipe, {path: digest}), {})
@@ -523,12 +523,12 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
             ("strftime.c", bsd_path, bsd_hash),
         ):
             rows.append(
-                "tzdata\\t2025b-r0\\tapk\\teggert/tz\\t2025b"
-                "\\t7e1145bfdb9630c127841dc8ce808a937a300938"
-                "\\talpinelinux/aports\\tmain/tzdata/APKBUILD"
-                "\\tc4a545b4457088daf2edfe933fecbaa8eeb774a4"
-                "\\t" + source_path + "\\t" + bundled_path + "\\t" + digest
-                + "\\tLICENSE_TEXT\\n"
+                "tzdata\t2025b-r0\tapk\teggert/tz\t2025b"
+                "\t7e1145bfdb9630c127841dc8ce808a937a300938"
+                "\talpinelinux/aports\tmain/tzdata/APKBUILD"
+                "\tc4a545b4457088daf2edfe933fecbaa8eeb774a4"
+                "\t" + source_path + "\t" + bundled_path + "\t" + digest
+                + "\tLICENSE_TEXT\n"
             )
         manifest = self.header + "".join(rows)
         verified = AUDIT.parse_external_runtime_notice_map(
@@ -555,11 +555,11 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
         path = "usr/share/licenses/ORVEX/tzdata-2025b/LICENSE"
         digest = "0613408568889f5739e5ae252b722a2659c02002839ad970a63dc5e9174b27cf"
         manifest = self.header + (
-            "tzdata\\t2025b-r0\\tapk\\teggert/tz\\t2025b"
-            "\\t7e1145bfdb9630c127841dc8ce808a937a300938"
-            "\\talpinelinux/aports\\tmain/tzdata/APKBUILD"
-            "\\tc4a545b4457088daf2edfe933fecbaa8eeb774a4"
-            "\\tLICENSE\\t" + path + "\\t" + digest + "\\tLICENSE_TEXT\\n"
+            "tzdata\t2025b-r0\tapk\teggert/tz\t2025b"
+            "\t7e1145bfdb9630c127841dc8ce808a937a300938"
+            "\talpinelinux/aports\tmain/tzdata/APKBUILD"
+            "\tc4a545b4457088daf2edfe933fecbaa8eeb774a4"
+            "\tLICENSE\t" + path + "\t" + digest + "\tLICENSE_TEXT\n"
         )
         wrong_recipe = manifest.replace("c4a545b4457088daf2edfe933fecbaa8eeb774a4", "0" * 40)
         self.assertEqual(AUDIT.parse_external_runtime_notice_map(wrong_recipe, {path: digest}), {})
