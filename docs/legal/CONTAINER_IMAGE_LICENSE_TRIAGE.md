@@ -875,5 +875,5 @@ The notice files are also copied to the Dashboard's public `/licenses/` path. Th
 - The runtime package file inventory shows only the `liblzma` shared library files for `xz-libs`; the upstream license summary identifies `liblzma` as 0BSD.
 - This maps the relevant source notice for the runtime library. It does not rewrite the original SBOM license expression or mark the whole `xz` source package as 0BSD.
 - The full XZ source package includes command-line tools, scripts, documentation and build files under other licenses. Those are not equivalent to the `xz-libs` runtime package.
-- Exact-head CI must verify the final-image notice paths and hashes before this mapping is treated as verified in the artifact.
+- Exact-head Dashboard artifact `17244836746` from Container Build run `50337650023` confirms both final-image files and their SHA-256 values. `package-notice-map.csv` now reports two `VERIFIED_SOURCE_NOTICE_CANDIDATE` rows for `xz-libs 5.6.3-r1`.
 - Commercial distribution clearance remains open. This record is technical evidence, not legal advice or release approval.
