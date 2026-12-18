@@ -95,3 +95,24 @@ The artifact contains no direct notice-path match for any of these three rows. T
 ## Scope and decision
 
 This document is a triage index for the 54 no-direct-match rows in this exact artifact. It does not alter SPDX expressions, declare packages cleared, or approve a release. Any new mapping must cite the exact notice bytes, their source origin, the package's installed-file evidence, and the reason the notice applies to that package.
+
+
+## BusyBox upstream license evidence · 2026-12-18 addendum
+
+The exact Alpine recipe was re-read at aports commit `9c49608930ef6a9936750e9e39edec56b3db9cd5`. It pins the upstream archive URL `https://busybox.net/downloads/busybox-1.37.0.tar.bz2` and SHA-512:
+
+```text
+ad8fd06f082699774f990a53d7a73b189ed404fe0a2166aff13eae4d9d8ee5c9239493befe949c98801fe7897520dbff3ed0224faa7205854ce4fa975e18467e
+```
+
+Additional upstream evidence:
+- The [official BusyBox license page](https://www.busybox.net/license.html) states that BusyBox is distributed under GPL version 2 and that the complete license text is included as `LICENSE` in the source code/tarball.
+- The upstream [BusyBox 1.37.0 announcement](https://lists.busybox.net/pipermail/busybox-cvs/2024-September/041903.html) links the exact `busybox-1.37.0.tar.bz2` archive.
+- The upstream GitHub mirror exposes a `LICENSE` file at the 1.37.0 tag commit `be7d1b7b1701d225379bc1665487ed0871b592a5`: [pinned LICENSE file](https://github.com/vda-linux/busybox_mirror/blob/be7d1b7b1701d225379bc1665487ed0871b592a5/LICENSE). It begins by specifying GPL version 2 only and contains the full GPLv2 text.
+- An independent Gentoo source manifest records the same BusyBox 1.37.0 archive size (2,565,764 bytes) and the same SHA-512: [Gentoo manifest commit record](https://www.mail-archive.com/gentoo-commits%40lists.gentoo.org/msg1122987.html).
+
+**Verification boundary:** attempts to download the archive from busybox.net and a public mirror failed in this environment. Therefore the archive bytes were not independently hashed here. The exact Alpine APKBUILD digest is corroborated by the independent Gentoo manifest, and the upstream 1.37.0 source tree contains the GPLv2-only LICENSE, but the archive-to-tag byte identity and the presence of that file in the exact tarball remain unverified by this review. Keep all three Dashboard rows unresolved until that final archive check and the package-level notice delivery decision are complete.
+
+## Current exact-head artifact cross-check · PR #15
+
+The latest Dashboard audit bundle from Container Build run `50236520244`, exact head `e6c3be3e4f61fb8064d22f67bf440198320cd91d481cfffd321eb50b4ee04e04`, still reports 54 `NO_DIRECT_MATCH` runtime rows. BusyBox remains 3 rows; musl remains 2 rows. The report's original grouped inventory is from the earlier artifact noted at the top; use the exact-head artifact for current counts and package paths. No package was marked cleared by this addendum.
