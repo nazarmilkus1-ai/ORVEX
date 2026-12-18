@@ -109,3 +109,15 @@ The artifact inspection report marks all required entries and packaging checks O
 ## Conclusion
 
 The current Dashboard image includes a broad Alpine notice bundle and exact source-origin metadata for most packages. Remaining evidence gaps are concentrated in Nginx source mapping, libwebp copyright-license coverage, and tzdata notice mapping. The Paper plugin JAR passed reproducibility, packaging, server-API exclusion and third-party notice checks. No SPDX conclusions were changed by this report.
+
+
+## Addendum · libwebp metadata distinction
+
+A closer check of the exact artifact's `package-inventory.csv` and `package-source-map.csv` refines the libwebp finding:
+
+- `libwebp 1.4.0-r0` and `libsharpyuv 1.4.0-r0` both declare `BSD-3-Clause` in the APK-derived SBOM metadata.
+- Both map to the exact Alpine aports source origin `libwebp` at commit `9e9632efda29b66bba6f82b0010a94660831760e`.
+- The extracted -doc notice map contains only the libwebp PATENTS file for these two runtime packages. It does not contain the copyright/license text.
+- The official Alpine v3.21 package index independently reports `libwebp 1.4.0-r0` with `BSD-3-Clause` metadata and identifies the same aports commit. See [Alpine package metadata](https://pkgs.alpinelinux.org/package/v3.21/main/x86/libwebp).
+
+Therefore the license declaration is known from package metadata, but runtime notice coverage remains incomplete in the extracted artifact. The patent notice is supplemental and must not be treated as the BSD-3-Clause copyright notice. Keep both package rows under review until the exact license text is included and its source-to-runtime relationship is documented.
