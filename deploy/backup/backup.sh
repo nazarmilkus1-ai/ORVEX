@@ -97,8 +97,12 @@ snapshot_id="$(jq -er 'select(.message_type == "summary") | .snapshot_id // empt
   || fail "Restic did not report the ID of the newly created snapshot."
 [[ "$snapshot_id" =~ ^[[:xdigit:]]{8,64}$ ]] || fail "Restic returned an invalid snapshot ID."
 
-# Read the stored object back and validate its PostgreSQL archive structure.
+# Read the stored object back and validate the downloaded PostgreSQL archive,
+# not just the original file that was sent to the repository.
 restic dump "$snapshot_id" orvex-postgres.dump > "$verification_file"
+[[ -s "$verification_file" ]] || fail "The stored snapshot returned an empty PostgreSQL archive."
+pg_restore --list "$verification_file" >/dev/null \
+  || fail "The stored snapshot does not contain a valid PostgreSQL archive."
 
 printf 'Applying backup retention policy.\n'
 restic forget \
