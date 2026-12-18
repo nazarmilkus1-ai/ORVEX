@@ -64,3 +64,17 @@ The same 63,047-byte notice is installed for each of the four API packages liste
 3. Map runtime binaries and helper files to source components using the exact package build/install rules.
 4. Preserve the complete installed notices in all distributed image variants.
 5. Only after evidence is complete, review SPDX conclusions separately. Keep unresolved rows unchanged until then.
+
+
+## Artifact cross-check correction · API and Worker
+
+A second pass against the raw `package-inventory.csv`, `package-notice-map.csv`, and extracted notice files found one additional glibc binary package omitted from the initial summary:
+
+- `libc-bin 2.36-9+deb12u14` is present in both API and Worker inventories.
+- It has a direct notice mapping to `usr/share/doc/libc-bin/copyright`.
+- The file is byte-identical to `usr/share/doc/libc6/copyright`, SHA-256 `40c7e1f2118531f038ca22999bd976901254e1bc5cd1b0f0211bdd064c599987`, 25,467 bytes.
+- Its package inventory row is also marked `NOASSERTION` / `UNRESOLVED LICENSE`.
+
+The notice-map totals are 107 rows for API (105 direct package-path matches and 2 shared-source candidates) and 92 rows for Worker (90 direct matches and 2 shared-source candidates). These counts exceed the package counts because the notice map is not a one-row-per-package table. Package inventory totals remain 106 API and 91 Worker.
+
+This strengthens the glibc evidence discrepancy: both `libc6` and `libc-bin` use the same installed copyright notice whose opening line identifies version 2.23, while both installed binary packages are version `2.36-9+deb12u14`. Keep both package rows unresolved pending reconciliation. The initial table's glibc row should be read as the `libc6` mapping only; `libc-bin` is an additional direct mapping, not a new source license conclusion.
