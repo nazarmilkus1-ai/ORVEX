@@ -415,9 +415,9 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
         rows = []
         for package, version in packages:
             rows.append(
-                f"{package}\\t{version}\\tapk\\tnginx/nginx\\trelease-1.27.5"
-                f"\\t{source_commit}\\tnginx/pkg-oss\\t1.27.5-1"
-                f"\\t{recipe_commit}\\tLICENSE\\t{path}\\t{digest}\\tLICENSE_TEXT\\n"
+                f"{package}\t{version}\tapk\tnginx/nginx\trelease-1.27.5"
+                f"\t{source_commit}\tnginx/pkg-oss\t1.27.5-1"
+                f"\t{recipe_commit}\tLICENSE\t{path}\t{digest}\tLICENSE_TEXT\n"
             )
         manifest = self.header + "".join(rows)
         verified = AUDIT.parse_external_runtime_notice_map(manifest, {path: digest})
