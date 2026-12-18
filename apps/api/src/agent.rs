@@ -4001,14 +4001,15 @@ mod tests {
             .await
             .expect("duplicate unknown result should be rejected")
         );
-        let unchanged_unknown = sqlx::query_as::<_, (String, Option<String>, Option<String>, bool)>(
-            "SELECT status, result_message, result_output, output_truncated
+        let unchanged_unknown =
+            sqlx::query_as::<_, (String, Option<String>, Option<String>, bool)>(
+                "SELECT status, result_message, result_output, output_truncated
              FROM server_commands WHERE id = $1",
-        )
-        .bind(unknown_command_id)
-        .fetch_one(&pool)
-        .await
-        .expect("unknown command result should remain readable");
+            )
+            .bind(unknown_command_id)
+            .fetch_one(&pool)
+            .await
+            .expect("unknown command result should remain readable");
         assert_eq!(
             unchanged_unknown,
             (
