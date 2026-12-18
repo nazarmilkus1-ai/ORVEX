@@ -26,6 +26,8 @@ const PROTOCOL_VERSION: u16 = 1;
 const PAIRING_TOKEN_TTL_MINUTES: i64 = 10;
 const HEARTBEAT_TIMEOUT_SECONDS: u64 = 45;
 const MAX_AGENT_MESSAGE_BYTES: usize = 64 * 1024;
+const SERVER_COMMAND_MAX_PER_MINUTE: i32 = 30;
+const SERVER_COMMAND_MAX_PENDING: i64 = 50;
 const SECRET_HEX: &[u8; 16] = b"0123456789abcdef";
 
 #[derive(Clone)]
@@ -541,6 +543,52 @@ fn valid_server_command(command: &str) -> Option<String> {
     Some(normalized.to_owned())
 }
 
+async fn reserve_server_command_rate_limit(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    server_id: Uuid,
+    actor_user_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM server_command_rate_limits
+         WHERE updated_at < NOW() - INTERVAL '1 day'",
+    )
+    .execute(&mut **transaction)
+    .await?;
+
+    let reserved = sqlx::query_scalar::<_, bool>(
+        "INSERT INTO server_command_rate_limits
+             (account_id, server_id, actor_user_id, window_started_at, request_count, updated_at)
+         VALUES ($1, $2, $3, NOW(), 1, NOW())
+         ON CONFLICT (account_id, server_id, actor_user_id) DO UPDATE SET
+             window_started_at = CASE
+                 WHEN server_command_rate_limits.window_started_at
+                      <= NOW() - INTERVAL '1 minute'
+                 THEN NOW()
+                 ELSE server_command_rate_limits.window_started_at
+             END,
+             request_count = CASE
+                 WHEN server_command_rate_limits.window_started_at
+                      <= NOW() - INTERVAL '1 minute'
+                 THEN 1
+                 ELSE server_command_rate_limits.request_count + 1
+             END,
+             updated_at = NOW()
+         WHERE server_command_rate_limits.window_started_at
+                   <= NOW() - INTERVAL '1 minute'
+            OR server_command_rate_limits.request_count < $4
+         RETURNING TRUE",
+    )
+    .bind(account_id)
+    .bind(server_id)
+    .bind(actor_user_id)
+    .bind(SERVER_COMMAND_MAX_PER_MINUTE)
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    Ok(reserved.unwrap_or(false))
+}
+
 fn valid_command_output(output: &str) -> bool {
     output.len() <= 8192
         && output.lines().count() <= 100
@@ -652,28 +700,6 @@ async fn create_server_command(
         return ApiError::invalid_input().into_response();
     };
 
-    let online = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (
-            SELECT 1 FROM servers
-            WHERE id = $1 AND account_id = $2
-              AND connection_state = 'online'
-              AND last_seen_at >= NOW() - INTERVAL '45 seconds'
-        )",
-    )
-    .bind(server_id)
-    .bind(claims.account_id)
-    .fetch_one(&state.pool)
-    .await;
-
-    match online {
-        Ok(true) => {}
-        Ok(false) => return ApiError::not_found().into_response(),
-        Err(error) => {
-            tracing::error!(error = %error, server_id = %server_id, "server command availability could not be checked");
-            return ApiError::service_unavailable().into_response();
-        }
-    }
-
     let mut transaction = match state.pool.begin().await {
         Ok(transaction) => transaction,
         Err(error) => {
@@ -681,6 +707,66 @@ async fn create_server_command(
             return ApiError::service_unavailable().into_response();
         }
     };
+
+    // Serialize admission for this server so concurrent requests cannot exceed
+    // the pending queue cap between counting and inserting.
+    let online = sqlx::query_scalar::<_, bool>(
+        "SELECT connection_state = 'online'
+                AND last_seen_at >= NOW() - INTERVAL '45 seconds'
+         FROM servers
+         WHERE id = $1 AND account_id = $2
+         FOR UPDATE",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+
+    match online {
+        Ok(Some(true)) => {}
+        Ok(Some(false) | None) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server command availability could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let pending_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*)
+         FROM server_commands
+         WHERE account_id = $1 AND server_id = $2
+           AND status IN ('queued', 'sent', 'running')
+           AND expires_at > NOW()",
+    )
+    .bind(claims.account_id)
+    .bind(server_id)
+    .fetch_one(&mut *transaction)
+    .await;
+
+    match pending_count {
+        Ok(count) if count < SERVER_COMMAND_MAX_PENDING => {}
+        Ok(_) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server command queue capacity could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    match reserve_server_command_rate_limit(
+        &mut transaction,
+        claims.account_id,
+        server_id,
+        user_id,
+    )
+    .await
+    {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server command rate limit reservation failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
 
     let command_id = Uuid::new_v4();
     let created = sqlx::query_as::<_, ServerCommand>(
@@ -3945,4 +4031,128 @@ mod tests {
         assert_eq!(value["correlation_id"], correlation_id.to_string());
         assert!(value["message_id"].as_str().is_some());
     }
+    #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+    async fn server_command_admission_enforces_rate_and_pending_limits(pool: PgPool) {
+        let user_id = Uuid::new_v4();
+        let second_user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let server_id = Uuid::new_v4();
+
+        for (id, email, name) in [
+            (user_id, "command-owner@example.com", "Command Owner"),
+            (second_user_id, "command-staff@example.com", "Command Staff"),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, email, email_normalized, display_name, password_hash)
+                 VALUES ($1, $2, $2, $3, 'test-hash')",
+            )
+            .bind(id)
+            .bind(email)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .expect("test user should be created");
+        }
+
+        sqlx::query(
+            "INSERT INTO accounts (id, name, created_by)
+             VALUES ($1, 'Command Admission Account', $2)",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account should be created");
+
+        sqlx::query(
+            "INSERT INTO servers (id, account_id, name, connection_state, last_seen_at)
+             VALUES ($1, $2, 'Command Admission Paper', 'online', NOW())",
+        )
+        .bind(server_id)
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("online test server should be created");
+
+        let state = AgentState::new(pool.clone());
+        let claims_for = |actor_id: Uuid| AuthClaims {
+            sub: actor_id.to_string(),
+            account_id,
+            session_id: Uuid::new_v4(),
+            exp: usize::MAX,
+            iss: "orvex-test".to_owned(),
+            aud: "orvex-test".to_owned(),
+            permissions: vec!["commands.execute".to_owned()],
+        };
+
+        for index in 0..SERVER_COMMAND_MAX_PER_MINUTE {
+            let response = create_server_command(
+                State(state.clone()),
+                axum::Extension(claims_for(user_id)),
+                Path(server_id),
+                Json(CreateServerCommandRequest {
+                    command: format!("say admitted-{index}"),
+                }),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::ACCEPTED);
+        }
+
+        let rate_limited = create_server_command(
+            State(state.clone()),
+            axum::Extension(claims_for(user_id)),
+            Path(server_id),
+            Json(CreateServerCommandRequest {
+                command: "say over-limit".to_owned(),
+            }),
+        )
+        .await;
+        assert_eq!(rate_limited.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        sqlx::query(
+            "INSERT INTO server_commands (id, account_id, server_id, created_by, command)
+             SELECT gen_random_uuid(), $1, $2, $3, 'say pending-cap-fill'
+             FROM generate_series(1, 20)",
+        )
+        .bind(account_id)
+        .bind(server_id)
+        .bind(second_user_id)
+        .execute(&pool)
+        .await
+        .expect("pending queue should be filled to its cap");
+
+        let queue_limited = create_server_command(
+            State(state.clone()),
+            axum::Extension(claims_for(second_user_id)),
+            Path(server_id),
+            Json(CreateServerCommandRequest {
+                command: "say queue-is-full".to_owned(),
+            }),
+        )
+        .await;
+        assert_eq!(queue_limited.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        let pending_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM server_commands
+             WHERE server_id = $1 AND status IN ('queued', 'sent', 'running')
+               AND expires_at > NOW()",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("pending command count should be readable");
+        assert_eq!(pending_count, SERVER_COMMAND_MAX_PENDING);
+
+        let audit_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM account_audit_events
+             WHERE account_id = $1 AND action = 'server.command_queued'",
+        )
+        .bind(account_id)
+        .fetch_one(&pool)
+        .await
+        .expect("command audit count should be readable");
+        assert_eq!(audit_count, i64::from(SERVER_COMMAND_MAX_PER_MINUTE));
+    }
+
+
 }
