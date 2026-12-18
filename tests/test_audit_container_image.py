@@ -460,5 +460,57 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
         )
 
 
+    def test_accepts_exact_libwebp_copying_notice_for_both_runtime_packages(self):
+        digest = "74f2f210f57ec2ccd823d0d0cbcd39d8e11fb939c71df447ededd5f9790d8a3d"
+        path = "usr/share/licenses/ORVEX/libwebp-1.4.0/COPYING"
+        manifest = self.header + (
+            "libwebp\\t1.4.0-r0\\tapk\\twebmproject/libwebp\\tv1.4.0"
+            "\\t845d5476a866141ba35ac133f856fa62f0b7445f"
+            "\\talpinelinux/aports\\tmain/libwebp/APKBUILD"
+            "\\t9e9632efda29b66bba6f82b0010a94660831760e"
+            "\\tCOPYING\\t" + path + "\\t" + digest + "\\tLICENSE_TEXT\\n"
+            + "libsharpyuv\\t1.4.0-r0\\tapk\\twebmproject/libwebp\\tv1.4.0"
+            "\\t845d5476a866141ba35ac133f856fa62f0b7445f"
+            "\\talpinelinux/aports\\tmain/libwebp/APKBUILD"
+            "\\t9e9632efda29b66bba6f82b0010a94660831760e"
+            "\\tCOPYING\\t" + path + "\\t" + digest + "\\tLICENSE_TEXT\\n"
+        )
+        verified = AUDIT.parse_external_runtime_notice_map(manifest, {path: digest})
+        self.assertEqual(set(verified), {
+            ("libwebp", "1.4.0-r0", "apk"),
+            ("libsharpyuv", "1.4.0-r0", "apk"),
+        })
+        for package_name in ("libwebp", "libsharpyuv"):
+            key = (package_name, "1.4.0-r0", "apk")
+            package = {
+                "name": package_name, "versionInfo": "1.4.0-r0",
+                "externalRefs": [{"referenceLocator": f"pkg:apk/alpine/{package_name}@1.4.0-r0"}],
+            }
+            rows = AUDIT.build_package_notice_map(
+                [package],
+                [(package_name, "1.4.0-r0", "apk", "usr/lib/runtime.so", "apk-installed-db")],
+                {path},
+                verified_package_notices=verified,
+            )
+            self.assertEqual(rows, [(
+                package_name, "1.4.0-r0", "apk", "webmproject/libwebp", path,
+                "VERIFIED_SOURCE_NOTICE_CANDIDATE", "LICENSE_TEXT"
+            )])
+
+    def test_rejects_libwebp_notice_when_recipe_commit_or_hash_changes(self):
+        path = "usr/share/licenses/ORVEX/libwebp-1.4.0/COPYING"
+        digest = "74f2f210f57ec2ccd823d0d0cbcd39d8e11fb939c71df447ededd5f9790d8a3d"
+        manifest = self.header + (
+            "libwebp\\t1.4.0-r0\\tapk\\twebmproject/libwebp\\tv1.4.0"
+            "\\t845d5476a866141ba35ac133f856fa62f0b7445f"
+            "\\talpinelinux/aports\\tmain/libwebp/APKBUILD"
+            "\\t9e9632efda29b66bba6f82b0010a94660831760e"
+            "\\tCOPYING\\t" + path + "\\t" + digest + "\\tLICENSE_TEXT\\n"
+        )
+        changed_recipe = manifest.replace("9e9632efda29b66bba6f82b0010a94660831760e", "0" * 40)
+        self.assertEqual(AUDIT.parse_external_runtime_notice_map(changed_recipe, {path: digest}), {})
+        self.assertEqual(AUDIT.parse_external_runtime_notice_map(manifest, {path: "0" * 64}), {})
+
+
 if __name__ == "__main__":
     unittest.main()
