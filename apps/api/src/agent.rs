@@ -2334,7 +2334,7 @@ async fn save_agent_command_ack(
          SET status = CASE WHEN status = 'sent' THEN 'running' ELSE status END,
              started_at = COALESCE(started_at, NOW())
          WHERE id = $1 AND server_id = $2
-           AND status IN ('sent', 'running', 'succeeded', 'failed', 'unknown')
+           AND status IN ('sent', 'running')
            AND EXISTS (
                SELECT 1 FROM servers
                WHERE id = $2 AND agent_connection_id = $3
@@ -3808,6 +3808,28 @@ mod tests {
                 .await
                 .expect("active command acknowledgement should be accepted")
         );
+        sqlx::query(
+            "UPDATE server_commands
+             SET status = 'succeeded', started_at = NULL, completed_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(ack_command_id)
+        .execute(&pool)
+        .await
+        .expect("ack terminal-state fixture should be created");
+        assert!(
+            !save_agent_command_ack(&state, server_id, second_connection_id, ack_command_id)
+                .await
+                .expect("terminal command acknowledgement should be rejected")
+        );
+        let terminal_ack_started_at = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
+            "SELECT started_at FROM server_commands WHERE id = $1",
+        )
+        .bind(ack_command_id)
+        .fetch_one(&pool)
+        .await
+        .expect("terminal acknowledgement timestamp should be readable");
+        assert!(terminal_ack_started_at.is_none());
 
         let result_command_id = Uuid::new_v4();
         sqlx::query(
