@@ -345,6 +345,18 @@ def parse_external_runtime_notice_map(content, notice_hashes):
     if not reader.fieldnames or not required.issubset(reader.fieldnames):
         return result
     approved_records = {
+        ("nginx", "1.27.5-r1", "nginx/nginx", "release-1.27.5",
+         "6ac8b69f06bc10d5503f636da888fa70095b151c", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
+        ("nginx-module-geoip", "1.27.5-r1", "nginx/nginx", "release-1.27.5",
+         "6ac8b69f06bc10d5503f636da888fa70095b151c", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
+        ("nginx-module-image-filter", "1.27.5-r1", "nginx/nginx", "release-1.27.5",
+         "6ac8b69f06bc10d5503f636da888fa70095b151c", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
+        ("nginx-module-xslt", "1.27.5-r1", "nginx/nginx", "release-1.27.5",
+         "6ac8b69f06bc10d5503f636da888fa70095b151c", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
         ("nginx-module-njs", "1.27.5.0.8.10-r1", "nginx/njs", "0.8.10",
          "9d3e71ca656b920e3e63b0e647aca8e91669d29a", "nginx/pkg-oss", "1.27.5-1",
          "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
