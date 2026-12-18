@@ -401,6 +401,42 @@ class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
             + "\tLICENSE_TEXT\n"
         )
 
+    def test_maps_xz_runtime_library_to_exact_0bsd_notice(self):
+        source_commit = "9331ce4009ddc839f5191d234cc41b2d4797376d"
+        recipe_commit = "65d7de3fa8abb17af34345199476cd7f91d05715"
+        package = ("xz-libs", "5.6.3-r1")
+        notices = (
+            (
+                "COPYING",
+                "usr/share/licenses/ORVEX/xz-5.6.3/COPYING",
+                "ee3b35b82f7bb0ba5fd9f13ca34ebbe757a59c05bfde5ab9d50ff4188ed33396",
+            ),
+            (
+                "COPYING.0BSD",
+                "usr/share/licenses/ORVEX/xz-5.6.3/COPYING.0BSD",
+                "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+            ),
+        )
+        rows = []
+        hashes = {}
+        for source_path, bundled_path, digest in notices:
+            rows.append(
+                f"{package[0]}\\t{package[1]}\\tapk\\ttukaani-project/xz\\tv5.6.3"
+                f"\\t{source_commit}\\talpinelinux/aports\\tv3.21.4"
+                f"\\t{recipe_commit}\\t{source_path}\\t{bundled_path}"
+                f"\\t{digest}\\tLICENSE_TEXT\\n"
+            )
+            hashes[bundled_path] = digest
+        manifest = self.header + "".join(rows)
+        verified = AUDIT.parse_external_runtime_notice_map(manifest, hashes)
+        self.assertEqual(set(verified), {(package[0], package[1], "apk")})
+        self.assertEqual(len(verified[(package[0], package[1], "apk")]), 2)
+        wrong_recipe = manifest.replace(recipe_commit, "0" * 40, 1)
+        self.assertNotIn(
+            (package[0], package[1], "apk"),
+            AUDIT.parse_external_runtime_notice_map(wrong_recipe, hashes),
+        )
+
     def test_maps_nginx_core_and_builtin_modules_to_exact_release_license(self):
         path = "usr/share/licenses/ORVEX/nginx-1.27.5/LICENSE"
         digest = "77c01620abf36ed747b7eca4bd271e49023fe3a8e2b3525bcf4b09c8e3aa28e4"
