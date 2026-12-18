@@ -5633,6 +5633,15 @@ struct RolePermissionsRequest {
     permissions: Vec<String>,
 }
 
+fn can_create_invitation(claims: &AuthClaims, role_id: Option<Uuid>) -> bool {
+    has_permission(claims, "users.manage")
+        && (role_id.is_none() || has_permission(claims, "roles.manage"))
+}
+
+fn can_assign_or_remove_role(claims: &AuthClaims) -> bool {
+    has_permission(claims, "roles.manage")
+}
+
 fn has_permission(claims: &AuthClaims, permission: &str) -> bool {
     claims.has_permission(permission)
 }
@@ -5865,7 +5874,7 @@ async fn create_invitation(
     Extension(claims): Extension<AuthClaims>,
     Json(input): Json<CreateInvitationRequest>,
 ) -> Response {
-    if !has_permission(&claims, "users.manage") {
+    if !can_create_invitation(&claims, input.role_id) {
         return ApiError::forbidden().into_response();
     }
     let email = input.email.trim();
@@ -6355,7 +6364,7 @@ async fn assign_role(
     Extension(claims): Extension<AuthClaims>,
     Path((user_id, role_id)): Path<(Uuid, Uuid)>,
 ) -> Response {
-    if !has_permission(&claims, "users.manage") && !has_permission(&claims, "roles.manage") {
+    if !can_assign_or_remove_role(&claims) {
         return ApiError::forbidden().into_response();
     }
     let Ok(actor_user_id) = Uuid::parse_str(&claims.sub) else {
@@ -6416,7 +6425,7 @@ async fn remove_role(
     Extension(claims): Extension<AuthClaims>,
     Path((user_id, role_id)): Path<(Uuid, Uuid)>,
 ) -> Response {
-    if !has_permission(&claims, "users.manage") && !has_permission(&claims, "roles.manage") {
+    if !can_assign_or_remove_role(&claims) {
         return ApiError::forbidden().into_response();
     }
     let Ok(actor_user_id) = Uuid::parse_str(&claims.sub) else {
@@ -6991,5 +7000,46 @@ mod oauth_link_state_tests {
         ));
         assert!(!oauth_link_state_is_consistent(Some(user_id), None));
         assert!(!oauth_link_state_is_consistent(None, Some(session_id)));
+    }
+}
+
+
+#[cfg(test)]
+mod rbac_policy_tests {
+    use super::{can_assign_or_remove_role, can_create_invitation};
+    use crate::auth::AuthClaims;
+    use uuid::Uuid;
+
+    fn claims(permissions: &[&str]) -> AuthClaims {
+        AuthClaims {
+            sub: Uuid::new_v4().to_string(),
+            account_id: Uuid::new_v4(),
+            session_id: Uuid::new_v4(),
+            exp: usize::MAX,
+            iss: "orvex-test".to_owned(),
+            aud: "orvex-test".to_owned(),
+            permissions: permissions.iter().map(|permission| (*permission).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn users_manager_cannot_assign_or_invite_with_privileged_roles() {
+        let user_manager = claims(&["users.manage"]);
+        assert!(can_create_invitation(&user_manager, None));
+        assert!(!can_create_invitation(&user_manager, Some(Uuid::new_v4())));
+        assert!(!can_assign_or_remove_role(&user_manager));
+    }
+
+    #[test]
+    fn role_manager_can_assign_roles_but_needs_user_management_to_invite() {
+        let role_manager = claims(&["roles.manage"]);
+        assert!(!can_create_invitation(&role_manager, None));
+        assert!(!can_create_invitation(&role_manager, Some(Uuid::new_v4())));
+        assert!(can_assign_or_remove_role(&role_manager));
+
+        let combined = claims(&["users.manage", "roles.manage"]);
+        assert!(can_create_invitation(&combined, None));
+        assert!(can_create_invitation(&combined, Some(Uuid::new_v4())));
+        assert!(can_assign_or_remove_role(&combined));
     }
 }
