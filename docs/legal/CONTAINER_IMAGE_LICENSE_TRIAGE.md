@@ -877,3 +877,33 @@ The notice files are also copied to the Dashboard's public `/licenses/` path. Th
 - The full XZ source package includes command-line tools, scripts, documentation and build files under other licenses. Those are not equivalent to the `xz-libs` runtime package.
 - Exact-head Dashboard artifact `17244836746` from Container Build run `50337650023` confirms both final-image files and their SHA-256 values. `package-notice-map.csv` now reports two `VERIFIED_SOURCE_NOTICE_CANDIDATE` rows for `xz-libs 5.6.3-r1`.
 - Commercial distribution clearance remains open. This record is technical evidence, not legal advice or release approval.
+
+
+## Повторний тріаж AOM та libmd за runtime audit artifact. 18.12.2026
+
+Джерело: Dashboard audit artifact `17245521029` з Container Build run `50338155376`, commit `6331ece5022ac229d219269617845760086963aae2e5bd08ea6b5e32995b9bb2`.
+
+### aom-libs 3.11.0-r0
+
+- Runtime inventory підтверджує файли `usr/lib/libaom.so.3` та `usr/lib/libaom.so.3.11.0`.
+- APK source origin: `aom`. Точний recipe/source commit із встановленої APK metadata: `566a03ffbe0922833d0cc76ee4f93a44df5dfb93`, commit message `main/aom: upgrade to 3.11.0`.
+- Alpine v3.21.3 recipe `main/aom/APKBUILD` декларує `BSD-2-Clause AND custom`, збирає shared libraries та додає `LICENSE` і `PATENTS` до `aom-doc 3.11.0-r0`.
+- Точний notice bundle містить обидва файли з doc package:
+  - `/usr/share/doc/aom/LICENSE`, SHA-256 `4764a286d8b2faeaf42f4418e7d7a28d58fc8fd4d00a3d0a7f44b0a4099de7f2`. Текст містить BSD 2-Clause умови.
+  - `/usr/share/doc/aom/PATENTS`, SHA-256 `661fb8e504744e95587b556b94a58343448300606a41bea8c7a9b97125696e61`. Текст є Alliance for Open Media Patent License 1.0.
+- Висновок: точний source package, версія doc package, recipe revision і обидва notice contents підтверджені. Patent notice збережений у загальному Alpine notice bundle. Це підтверджує наявність notices, але не доводить, що кожен об'єкт у `libaom.so` має однакову ліцензію. `LicenseRef-custom` не замінювати на SPDX без file-level mapping.
+
+### libmd 1.1.0-r0
+
+- Runtime inventory підтверджує `usr/lib/libmd.so.0` та `usr/lib/libmd.so.0.1.0`.
+- APK source origin: `libmd`. Точний recipe/source commit із встановленої APK metadata: `73e716067b9edc32c4cc7818cb7d206e57fdde15`, commit message `main/libmd: upgrade to 1.1.0`.
+- Alpine v3.21.3 recipe `main/libmd/APKBUILD` декларує `BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain` та встановлює `COPYING` у `/usr/share/licenses/libmd`.
+- Точний doc notice: `libmd-doc 1.1.0-r0`, `/usr/share/licenses/libmd/COPYING`, SHA-256 `4365ef6255ad553fce69dd4bc0e093472c5d0e41b8ea493a545cc926ce171aa6`. Файл має Debian copyright-format і розподіляє умови за групами файлів. Наприклад, `sha2.c` та `sha2.h` окремо позначені BSD-3-Clause, а `rmd160.c` та `rmd160.h` BSD-2-Clause.
+- Висновок: exact source package/doc notice association підтверджено. Проте пакетна декларація охоплює кілька ліцензій, а повна відповідність усіх об'єктів у `libmd.so.0.1.0` ще не доведена. Залишити всі SPDX вирази без змін.
+
+### Статус аудиту після перевірки
+
+- `aom-libs` і `libmd` залишаються у категорії candidate mapping, а не legal clearance.
+- Загальний файл `NOTICE-ALPINE-OS-PACKAGES.txt` вже включає обидва notices, тому додаткове копіювання файлів у runtime image для цього підтвердження не потрібне.
+- Наступний крок для обох пакетів: зіставити об'єкти/символи runtime shared library з upstream source files та їхніми file-level license declarations. До цього не змінювати SBOM/SPDX.
+- Джерело recipe tag: Alpine aports `v3.21.3`, tag commit `899c70c801638ce9aea29a822aaa07a1488efa15`. Пакетні upgrade commits наведені вище.
