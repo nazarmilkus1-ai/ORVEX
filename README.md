@@ -84,7 +84,7 @@ ORVEX is in active pre-release development. The repository has no production rel
 | Player moderation | In review | PR #6 adds audited kick, ban and unban workflows. Not merged into main. |
 | Reproducible dependencies | In review | PR #7 adds lock verification, SBOMs and dependency/license evidence. |
 | PostgreSQL backup/restore | In review | PR #8 adds encrypted Restic backup and non-destructive restore. |
-| Production deployment hardening | In review | PR #9 adds production Compose, secrets, TLS and monitoring configuration. |
+| Production deployment hardening | In review | PR #16 integrates production hardening with backup credential safeguards. |
 | External OAuth and SMTP | Configuration pending | Real provider credentials and end-to-end delivery tests are still required. |
 | Production operations | Not verified | No production infrastructure or recovery drill has been approved. |
 | Independent security review | Pending | Automated tests and focused reviews are not a certification. |
@@ -98,15 +98,15 @@ The current release work is intentionally split into a dependent sequence:
 | [#6](https://github.com/nazarmilkus1-ai/ORVEX/pull/6) | Audited player moderation | `main` | Draft · Open |
 | [#7](https://github.com/nazarmilkus1-ai/ORVEX/pull/7) | Reproducible dependency state and SBOM | `main` | Draft · Open |
 | [#8](https://github.com/nazarmilkus1-ai/ORVEX/pull/8) | Encrypted PostgreSQL backup and restore | PR #7 branch | Draft · Open |
-| [#9](https://github.com/nazarmilkus1-ai/ORVEX/pull/9) | Production deployment and secrets hardening | PR #8 branch | Draft · Open |
+| [#16](https://github.com/nazarmilkus1-ai/ORVEX/pull/16) | Production hardening and backup credential safeguards | PR #8 branch | Draft · Open |
 
-**Required release order:** PR #6 → PR #7 → PR #8 → PR #9.
+**Required release order:** PR #6 → PR #7 → PR #8 → PR #16.
 
 PR #8 and PR #9 are stacked on their preceding branches. Their base branches must be updated only after the previous PR is merged and reviewed. Do not merge this chain out of order.
 
 ### Verification snapshot
 
-The latest completed full staging verification on PR #9 exercised a disposable environment with:
+The latest completed full staging verification on PR #16 exercised a disposable environment with:
 
 - PostgreSQL migrations and API readiness.
 - Identity and authorization.
@@ -206,7 +206,7 @@ The open backup change adds:
 
 Production use still requires off-site storage, secure Restic password recovery, encrypted temporary storage, and a restore drill on the target infrastructure.
 
-### Deployment and observability — PR #9, in review
+### Deployment and observability — PR #16, in review
 
 The open deployment change adds:
 
@@ -422,7 +422,7 @@ Priorities are ordered around product reliability before expanding the feature s
 
 ### Release readiness
 
-- [ ] Complete the PR #6 → #7 → #8 → #9 release sequence.
+- [ ] Complete the PR #6 → #7 → #8 → #16 release sequence.
 - [ ] Verify a live-player kick with a connected Minecraft client.
 - [ ] Finish Debian and Alpine runtime package license mapping.
 - [ ] Configure real OAuth and SMTP providers and test their callbacks/delivery.
