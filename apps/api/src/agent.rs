@@ -2348,6 +2348,7 @@ async fn save_agent_command_ack(
     Ok(updated.rows_affected() == 1)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn save_agent_command_result(
     state: &AgentState,
     server_id: Uuid,
