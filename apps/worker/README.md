@@ -33,7 +33,7 @@ If the consumer's effect is in a different system that cannot share a transactio
 - A lease grants temporary ownership of one delivery attempt.
 - Lease renewal uses a fencing token. A worker with an obsolete token cannot acknowledge, reschedule, or dead-letter the event.
 - Inbox processing retries failures with bounded exponential delay. After the configured maximum attempts (default 10), the event enters a terminal dead-letter state and is excluded from normal claims.
-- Dead-letter records retain the event payload, attempt count, timestamp, and last diagnostic for later inspection. Reprocessing requires an explicit administrative workflow, which is not implemented yet.
+- Dead-letter records retain the event payload, attempt count, timestamp, and last diagnostic for later inspection. On the PR #9 release branch, the API exposes authenticated, server-scoped endpoints to list and manually replay server dead-letter events. Listing and replay require the `dead_letter.view` and `dead_letter.replay` permissions respectively, and replay requires an audit reason. This is an explicit administrative action, not automatic retry.
 - A delivery timeout means the outcome is **unknown**, not that the destination definitely did nothing.
 - When a lease is lost, the worker stops waiting for that publisher future and does not acknowledge the event.
 - External consumers must tolerate duplicate requests even when the worker cancels its local future.

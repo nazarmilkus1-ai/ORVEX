@@ -23742,3 +23742,13 @@ License text: see MIT (1) below
 </pre>
 
 </details>
+
+
+## NGINX njs 0.8.10 and QuickJS 2024.07.24
+
+The Dashboard container includes the full upstream license texts for both source components used by the packaged `nginx-module-njs`:
+
+- njs 0.8.10, from [nginx/njs](https://github.com/nginx/njs/tree/0.8.10), pinned commit `9d3e71ca656b920e3e63b0e647aca8e91669d29a`. License: [NJS-0.8.10-LICENSE](licenses/NJS-0.8.10-LICENSE).
+- QuickJS 2024.07.24, from [bellard/quickjs](https://github.com/bellard/quickjs/tree/6e2e68fd0896957f92eb6c242a2e048c1ef3cae0), pinned commit `6e2e68fd0896957f92eb6c242a2e048c1ef3cae0`. License: [QUICKJS-2024.07.24-LICENSE](licenses/QUICKJS-2024.07.24-LICENSE).
+
+The full texts are also installed in the final Dashboard image under `/usr/share/licenses/ORVEX/`. The package-to-source mapping is pinned to the exact `nginx/pkg-oss` recipe commit `45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa`. Inclusion of these texts records notice delivery; it does not constitute a general legal clearance of the image or its other dependencies.

@@ -377,5 +377,259 @@ R:UTC
             "SHARED_SOURCE_PACKAGE_CANDIDATE", "PATENT_NOTICE"
         )])
 
+
+class ExternalRuntimeNoticeManifestTests(unittest.TestCase):
+    def setUp(self):
+        self.njs_path = "usr/share/licenses/ORVEX/nginx-njs-0.8.10/LICENSE"
+        self.quickjs_path = "usr/share/licenses/ORVEX/quickjs-2024.07.24/LICENSE"
+        self.njs_hash = "26192c1e96c52677ae18b31c6c4b8a86c88ae9f1845da31684f769585f71822b"
+        self.quickjs_hash = "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d"
+        self.header = (
+            "package\tversion\tecosystem\tsource_repository\tsource_ref\tsource_commit"
+            "\tpackage_recipe_repository\tpackage_recipe_ref\tpackage_recipe_commit"
+            "\tsource_path\tbundled_path\tsha256\tnotice_kind\n"
+        )
+        self.rows = (
+            "nginx-module-njs\t1.27.5.0.8.10-r1\tapk\tnginx/njs\t0.8.10"
+            "\t9d3e71ca656b920e3e63b0e647aca8e91669d29a\tnginx/pkg-oss\t1.27.5-1"
+            "\t45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa\tLICENSE\t"
+            + self.njs_path + "\t" + self.njs_hash + "\tLICENSE_TEXT\n"
+            + "nginx-module-njs\t1.27.5.0.8.10-r1\tapk\tbellard/quickjs"
+            "\t2024.07.24\t6e2e68fd0896957f92eb6c242a2e048c1ef3cae0"
+            "\tnginx/pkg-oss\t1.27.5-1\t45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa"
+            "\tLICENSE\t" + self.quickjs_path + "\t" + self.quickjs_hash
+            + "\tLICENSE_TEXT\n"
+        )
+
+    def test_maps_xz_runtime_library_to_exact_0bsd_notice(self):
+        source_commit = "9331ce4009ddc839f5191d234cc41b2d4797376d"
+        recipe_commit = "65d7de3fa8abb17af34345199476cd7f91d05715"
+        package = ("xz-libs", "5.6.3-r1")
+        notices = (
+            (
+                "COPYING",
+                "usr/share/licenses/ORVEX/xz-5.6.3/COPYING",
+                "ee3b35b82f7bb0ba5fd9f13ca34ebbe757a59c05bfde5ab9d50ff4188ed33396",
+            ),
+            (
+                "COPYING.0BSD",
+                "usr/share/licenses/ORVEX/xz-5.6.3/COPYING.0BSD",
+                "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+            ),
+        )
+        rows = []
+        hashes = {}
+        for source_path, bundled_path, digest in notices:
+            rows.append(
+                f"{package[0]}\t{package[1]}\tapk\ttukaani-project/xz\tv5.6.3"
+                f"\t{source_commit}\talpinelinux/aports\tv3.21.4"
+                f"\t{recipe_commit}\t{source_path}\t{bundled_path}"
+                f"\t{digest}\tLICENSE_TEXT\n"
+            )
+            hashes[bundled_path] = digest
+        manifest = self.header + "".join(rows)
+        verified = AUDIT.parse_external_runtime_notice_map(manifest, hashes)
+        self.assertEqual(set(verified), {(package[0], package[1], "apk")})
+        self.assertEqual(len(verified[(package[0], package[1], "apk")]), 2)
+        wrong_recipe = manifest.replace(recipe_commit, "0" * 40)
+        self.assertNotIn(
+            (package[0], package[1], "apk"),
+            AUDIT.parse_external_runtime_notice_map(wrong_recipe, hashes),
+        )
+
+    def test_maps_nginx_core_and_builtin_modules_to_exact_release_license(self):
+        path = "usr/share/licenses/ORVEX/nginx-1.27.5/LICENSE"
+        digest = "77c01620abf36ed747b7eca4bd271e49023fe3a8e2b3525bcf4b09c8e3aa28e4"
+        source_commit = "6ac8b69f06bc10d5503f636da888fa70095b151c"
+        recipe_commit = "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa"
+        packages = (
+            ("nginx", "1.27.5-r1"),
+            ("nginx-module-geoip", "1.27.5-r1"),
+            ("nginx-module-image-filter", "1.27.5-r1"),
+            ("nginx-module-xslt", "1.27.5-r1"),
+        )
+        rows = []
+        for package, version in packages:
+            rows.append(
+                f"{package}\t{version}\tapk\tnginx/nginx\trelease-1.27.5"
+                f"\t{source_commit}\tnginx/pkg-oss\t1.27.5-1"
+                f"\t{recipe_commit}\tLICENSE\t{path}\t{digest}\tLICENSE_TEXT\n"
+            )
+        manifest = self.header + "".join(rows)
+        verified = AUDIT.parse_external_runtime_notice_map(manifest, {path: digest})
+        expected = {(name, version, "apk") for name, version in packages}
+        self.assertEqual(set(verified), expected)
+        self.assertTrue(all(item[0] == "nginx/nginx" for values in verified.values() for item in values))
+        wrong_source = manifest.replace(source_commit, "0" * 40, 1)
+        self.assertNotEqual(
+            set(AUDIT.parse_external_runtime_notice_map(wrong_source, {path: digest})),
+            expected,
+        )
+
+    def test_accepts_exact_njs_and_quickjs_notices_for_pinned_package_recipe(self):
+        verified = AUDIT.parse_external_runtime_notice_map(
+            self.header + self.rows,
+            {self.njs_path: self.njs_hash, self.quickjs_path: self.quickjs_hash},
+        )
+        key = ("nginx-module-njs", "1.27.5.0.8.10-r1", "apk")
+        self.assertEqual(len(verified[key]), 2)
+        self.assertEqual({item[0] for item in verified[key]}, {"nginx/njs", "bellard/quickjs"})
+        packages = [{
+            "name": key[0], "versionInfo": key[1],
+            "externalRefs": [{"referenceLocator": "pkg:apk/alpine/nginx-module-njs@1.27.5.0.8.10-r1"}],
+        }]
+        direct_path = "usr/share/licenses/nginx-module-njs/COPYRIGHT"
+        rows = AUDIT.build_package_notice_map(
+            packages,
+            [
+                ("nginx-module-njs", key[1], "apk", "usr/lib/nginx/modules/ngx_http_js_module.so", "apk-installed-db"),
+                ("nginx-module-njs", key[1], "apk", direct_path, "apk-installed-db"),
+            ],
+            {self.njs_path, self.quickjs_path, direct_path},
+            verified_package_notices=verified,
+        )
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({row[3] for row in rows if row[5] == "VERIFIED_SOURCE_NOTICE_CANDIDATE"},
+                         {"nginx/njs", "bellard/quickjs"})
+        self.assertTrue(any(row[5] == "DIRECT_PACKAGE_PATH_MATCH" for row in rows))
+
+    def test_rejects_unapproved_recipe_or_changed_notice_bytes(self):
+        altered = self.rows.replace("45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "0" * 40, 1)
+        self.assertEqual(
+            AUDIT.parse_external_runtime_notice_map(
+                self.header + altered,
+                {self.njs_path: self.njs_hash, self.quickjs_path: self.quickjs_hash},
+            ),
+            {("nginx-module-njs", "1.27.5.0.8.10-r1", "apk"): [
+                ("bellard/quickjs", self.quickjs_path, "LICENSE_TEXT",
+                 "6e2e68fd0896957f92eb6c242a2e048c1ef3cae0", "LICENSE")
+            ]},
+        )
+        self.assertEqual(
+            AUDIT.parse_external_runtime_notice_map(
+                self.header + self.rows,
+                {self.njs_path: "0" * 64, self.quickjs_path: self.quickjs_hash},
+            )[("nginx-module-njs", "1.27.5.0.8.10-r1", "apk")],
+            [("bellard/quickjs", self.quickjs_path, "LICENSE_TEXT",
+              "6e2e68fd0896957f92eb6c242a2e048c1ef3cae0", "LICENSE")],
+        )
+
+    def test_rejects_other_package_versions(self):
+        changed = self.rows.replace("1.27.5.0.8.10-r1", "1.27.5.0.8.11-r1")
+        self.assertEqual(
+            AUDIT.parse_external_runtime_notice_map(
+                self.header + changed,
+                {self.njs_path: self.njs_hash, self.quickjs_path: self.quickjs_hash},
+            ),
+            {},
+        )
+
+
+    def test_accepts_exact_libwebp_copying_notice_for_both_runtime_packages(self):
+        digest = "74f2f210f57ec2ccd823d0d0cbcd39d8e11fb939c71df447ededd5f9790d8a3d"
+        path = "usr/share/licenses/ORVEX/libwebp-1.4.0/COPYING"
+        manifest = self.header + (
+            "libwebp\t1.4.0-r0\tapk\twebmproject/libwebp\tv1.4.0"
+            "\t845d5476a866141ba35ac133f856fa62f0b7445f"
+            "\talpinelinux/aports\tmain/libwebp/APKBUILD"
+            "\t9e9632efda29b66bba6f82b0010a94660831760e"
+            "\tCOPYING\t" + path + "\t" + digest + "\tLICENSE_TEXT\n"
+            + "libsharpyuv\t1.4.0-r0\tapk\twebmproject/libwebp\tv1.4.0"
+            "\t845d5476a866141ba35ac133f856fa62f0b7445f"
+            "\talpinelinux/aports\tmain/libwebp/APKBUILD"
+            "\t9e9632efda29b66bba6f82b0010a94660831760e"
+            "\tCOPYING\t" + path + "\t" + digest + "\tLICENSE_TEXT\n"
+        )
+        verified = AUDIT.parse_external_runtime_notice_map(manifest, {path: digest})
+        self.assertEqual(set(verified), {
+            ("libwebp", "1.4.0-r0", "apk"),
+            ("libsharpyuv", "1.4.0-r0", "apk"),
+        })
+        for package_name in ("libwebp", "libsharpyuv"):
+            key = (package_name, "1.4.0-r0", "apk")
+            package = {
+                "name": package_name, "versionInfo": "1.4.0-r0",
+                "externalRefs": [{"referenceLocator": f"pkg:apk/alpine/{package_name}@1.4.0-r0"}],
+            }
+            rows = AUDIT.build_package_notice_map(
+                [package],
+                [(package_name, "1.4.0-r0", "apk", "usr/lib/runtime.so", "apk-installed-db")],
+                {path},
+                verified_package_notices=verified,
+            )
+            self.assertEqual(rows, [(
+                package_name, "1.4.0-r0", "apk", "webmproject/libwebp", path,
+                "VERIFIED_SOURCE_NOTICE_CANDIDATE", "LICENSE_TEXT"
+            )])
+
+    def test_rejects_libwebp_notice_when_recipe_commit_or_hash_changes(self):
+        path = "usr/share/licenses/ORVEX/libwebp-1.4.0/COPYING"
+        digest = "74f2f210f57ec2ccd823d0d0cbcd39d8e11fb939c71df447ededd5f9790d8a3d"
+        manifest = self.header + (
+            "libwebp\t1.4.0-r0\tapk\twebmproject/libwebp\tv1.4.0"
+            "\t845d5476a866141ba35ac133f856fa62f0b7445f"
+            "\talpinelinux/aports\tmain/libwebp/APKBUILD"
+            "\t9e9632efda29b66bba6f82b0010a94660831760e"
+            "\tCOPYING\t" + path + "\t" + digest + "\tLICENSE_TEXT\n"
+        )
+        changed_recipe = manifest.replace("9e9632efda29b66bba6f82b0010a94660831760e", "0" * 40)
+        self.assertEqual(AUDIT.parse_external_runtime_notice_map(changed_recipe, {path: digest}), {})
+        self.assertEqual(AUDIT.parse_external_runtime_notice_map(manifest, {path: "0" * 64}), {})
+
+
+    def test_maps_tzdata_public_domain_and_bsd_strftime_notices(self):
+        public_domain_path = "usr/share/licenses/ORVEX/tzdata-2025b/LICENSE"
+        bsd_path = "usr/share/licenses/ORVEX/tzdata-2025b/STRFTIME-BSD-3-CLAUSE-NOTICE.txt"
+        public_domain_hash = "0613408568889f5739e5ae252b722a2659c02002839ad970a63dc5e9174b27cf"
+        bsd_hash = "ecf727189404c85c3a63d9c0e8d826f14e9c489cb1c6d7653573115a04849afd"
+        rows = []
+        for source_path, bundled_path, digest in (
+            ("LICENSE", public_domain_path, public_domain_hash),
+            ("strftime.c", bsd_path, bsd_hash),
+        ):
+            rows.append(
+                "tzdata\t2025b-r0\tapk\teggert/tz\t2025b"
+                "\t7e1145bfdb9630c127841dc8ce808a937a300938"
+                "\talpinelinux/aports\tmain/tzdata/APKBUILD"
+                "\tc4a545b4457088daf2edfe933fecbaa8eeb774a4"
+                "\t" + source_path + "\t" + bundled_path + "\t" + digest
+                + "\tLICENSE_TEXT\n"
+            )
+        manifest = self.header + "".join(rows)
+        verified = AUDIT.parse_external_runtime_notice_map(
+            manifest, {public_domain_path: public_domain_hash, bsd_path: bsd_hash}
+        )
+        key = ("tzdata", "2025b-r0", "apk")
+        self.assertEqual(len(verified[key]), 2)
+        self.assertEqual({item[4] for item in verified[key]}, {"LICENSE", "strftime.c"})
+        package = {
+            "name": "tzdata", "versionInfo": "2025b-r0",
+            "externalRefs": [{"referenceLocator": "pkg:apk/alpine/tzdata@2025b-r0"}],
+        }
+        notice_rows = AUDIT.build_package_notice_map(
+            [package],
+            [("tzdata", "2025b-r0", "apk", "usr/share/zoneinfo/Europe/Kyiv", "apk-installed-db")],
+            {public_domain_path, bsd_path},
+            verified_package_notices=verified,
+        )
+        self.assertEqual(len(notice_rows), 2)
+        self.assertEqual({row[4] for row in notice_rows}, {public_domain_path, bsd_path})
+        self.assertTrue(all(row[5] == "VERIFIED_SOURCE_NOTICE_CANDIDATE" for row in notice_rows))
+
+    def test_rejects_tzdata_notice_when_source_recipe_or_notice_hash_changes(self):
+        path = "usr/share/licenses/ORVEX/tzdata-2025b/LICENSE"
+        digest = "0613408568889f5739e5ae252b722a2659c02002839ad970a63dc5e9174b27cf"
+        manifest = self.header + (
+            "tzdata\t2025b-r0\tapk\teggert/tz\t2025b"
+            "\t7e1145bfdb9630c127841dc8ce808a937a300938"
+            "\talpinelinux/aports\tmain/tzdata/APKBUILD"
+            "\tc4a545b4457088daf2edfe933fecbaa8eeb774a4"
+            "\tLICENSE\t" + path + "\t" + digest + "\tLICENSE_TEXT\n"
+        )
+        wrong_recipe = manifest.replace("c4a545b4457088daf2edfe933fecbaa8eeb774a4", "0" * 40)
+        self.assertEqual(AUDIT.parse_external_runtime_notice_map(wrong_recipe, {path: digest}), {})
+        self.assertEqual(AUDIT.parse_external_runtime_notice_map(manifest, {path: "0" * 64}), {})
+
+
 if __name__ == "__main__":
     unittest.main()

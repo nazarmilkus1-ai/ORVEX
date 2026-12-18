@@ -22,22 +22,32 @@ require_value PGPASSFILE
 require_value RESTIC_REPOSITORY
 require_value RESTIC_PASSWORD_FILE
 
+[[ -z "${PGPASSWORD:-}" ]] || fail "Do not set PGPASSWORD. Use PGPASSFILE with mode 600."
+if [[ -n "${AWS_ACCESS_KEY_ID:-}" || -n "${AWS_SECRET_ACCESS_KEY:-}" || -n "${AWS_SESSION_TOKEN:-}" || -n "${MINIO_ACCESS_KEY:-}" || -n "${MINIO_SECRET_KEY:-}" ]]; then
+  fail "Do not pass static S3 credentials through environment variables. Use AWS_SHARED_CREDENTIALS_FILE or an instance role."
+fi
+if [[ -n "${AWS_SHARED_CREDENTIALS_FILE:-}" ]]; then
+  [[ -f "$AWS_SHARED_CREDENTIALS_FILE" && ! -L "$AWS_SHARED_CREDENTIALS_FILE" && -r "$AWS_SHARED_CREDENTIALS_FILE" ]] || fail "AWS_SHARED_CREDENTIALS_FILE must point to a readable regular, non-symlink file."
+  aws_credentials_metadata="$(stat -c '%u:%a' -- "$AWS_SHARED_CREDENTIALS_FILE")"
+  [[ "$aws_credentials_metadata" == "$(id -u):600" ]] || fail "AWS_SHARED_CREDENTIALS_FILE must be owned by the backup service user with mode 600."
+fi
+
 require_command pg_dump
 require_command pg_restore
 require_command restic
+require_command jq
 require_command flock
 require_command stat
+require_command id
 
 [[ -f "$PGSERVICEFILE" && ! -L "$PGSERVICEFILE" ]] || fail "PGSERVICEFILE must point to a regular, non-symlink service file."
 [[ -s "$PGPASSFILE" && -f "$PGPASSFILE" && ! -L "$PGPASSFILE" ]] || fail "PGPASSFILE must point to a non-empty, regular, non-symlink password file."
 pgpass_metadata="$(stat -c '%u:%a' -- "$PGPASSFILE")"
 [[ "$pgpass_metadata" == "$(id -u):600" ]] || fail "PGPASSFILE must be owned by the backup service user with mode 600."
 
-[[ -s "$RESTIC_PASSWORD_FILE" ]] || fail "RESTIC_PASSWORD_FILE is missing or empty."
-password_mode="$(stat -c '%a' -- "$RESTIC_PASSWORD_FILE")"
-if (( (8#$password_mode & 077) != 0 )); then
-  fail "RESTIC_PASSWORD_FILE must not be accessible by group or others. Set mode 600."
-fi
+[[ -s "$RESTIC_PASSWORD_FILE" && -f "$RESTIC_PASSWORD_FILE" && ! -L "$RESTIC_PASSWORD_FILE" ]] || fail "RESTIC_PASSWORD_FILE must point to a non-empty, regular, non-symlink file."
+restic_password_metadata="$(stat -c '%u:%a' -- "$RESTIC_PASSWORD_FILE")"
+[[ "$restic_password_metadata" == "$(id -u):600" ]] || fail "RESTIC_PASSWORD_FILE must be owned by the backup service user with mode 600."
 
 keep_daily="${ORVEX_BACKUP_KEEP_DAILY:-7}"
 keep_weekly="${ORVEX_BACKUP_KEEP_WEEKLY:-4}"
@@ -73,16 +83,26 @@ pg_dump \
 pg_restore --list "$dump_file" >/dev/null
 
 printf 'Uploading encrypted backup to the Restic repository.\n'
-restic backup \
+backup_output="$temporary_directory/restic-backup.jsonl"
+restic backup --json \
   --stdin \
   --stdin-filename orvex-postgres.dump \
   --tag orvex \
   --tag postgres \
-  < "$dump_file"
+  < "$dump_file" | tee "$backup_output"
 
-# Read the stored object back and validate its PostgreSQL archive structure.
-restic dump latest orvex-postgres.dump > "$verification_file"
-pg_restore --list "$verification_file" >/dev/null
+# Verify the exact snapshot created by this invocation. "latest" is unsafe
+# because another host can write a newer snapshot between backup and dump.
+snapshot_id="$(jq -er 'select(.message_type == "summary") | .snapshot_id // empty' "$backup_output")" \
+  || fail "Restic did not report the ID of the newly created snapshot."
+[[ "$snapshot_id" =~ ^[[:xdigit:]]{8,64}$ ]] || fail "Restic returned an invalid snapshot ID."
+
+# Read the stored object back and validate the downloaded PostgreSQL archive,
+# not just the original file that was sent to the repository.
+restic dump "$snapshot_id" orvex-postgres.dump > "$verification_file"
+[[ -s "$verification_file" ]] || fail "The stored snapshot returned an empty PostgreSQL archive."
+pg_restore --list "$verification_file" >/dev/null \
+  || fail "The stored snapshot does not contain a valid PostgreSQL archive."
 
 printf 'Applying backup retention policy.\n'
 restic forget \

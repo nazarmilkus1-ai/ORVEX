@@ -687,3 +687,235 @@ The Dashboard artifact retains 54 packages without direct/shared-source notice c
 The latest artifact confirms the current audit implementation and notice inventory on the rebased PR #7 head. It does not resolve the package-level legal questions or establish distribution clearance. Preserve original SPDX expressions. Do not convert candidate mappings into final license conclusions without file-level evidence and legal review.
 
 All five PR #7 workflows passed on this exact head: Container Build `50127890471`, Dashboard CI `50127889998`, Paper Plugin CI `50127890069`, Rust CI `50127890063`, and dependency-lock verification `50127889974`.
+
+
+## Повторний аудит runtime-образів на PR #15. 18.12.2026
+
+Перевірено audit bundles із Container Build run `50168561544` на head `2a9e47d6919138a277543a8051f0ff7f4476f02846f87c2125579c24c1b6b085`:
+
+- API Debian 12: artifact `17168083887`.
+- Worker Debian 12: artifact `17169243192`.
+- Dashboard Alpine 3.21.3: artifact `17167334255`.
+
+ZIP bundles завантажено та розпаковано. Підрахунки нижче взято з кожного `CONTAINER_IMAGE_LICENSE_AUDIT.md`, а не перенесено зі старих запусків.
+
+### Актуальні audit counts
+
+| Image | Runtime packages | Declared NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts | Direct notice matches | Shared-source candidates | No direct/shared match |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| API | 106 | 19 | 79 | 21 | 103 | 106 | 104 | 2 | 0 |
+| Worker | 91 | 14 | 68 | 15 | 89 | 91 | 89 | 2 | 0 |
+| Dashboard | 68 | 0 | 9 | 6 | 41 | 8 | 5 | 9 | 54 |
+
+Додатково:
+- API та Worker: 0 package mappings до license/copying texts, 0 до patent notices, усі runtime packages мають copyright notice mapping.
+- Dashboard: 7 mappings до license/copying texts, 3 до patent notices, 5 до copyright notices.
+- Відсутність прямого filename match не доводить відсутність потрібного notice. Для Alpine 54 пакети потребують кореляції з точними source package/file lists та їхніми notice-файлами.
+- Наявність notice-файлу не доводить, що він покриває кожен встановлений binary або bundled component.
+
+### Свіжі unresolved entries
+
+API та Worker зберігають unresolved сімейства з Debian core, GCC runtime, glibc, libcrypt, libgcrypt, GnuTLS, SELinux/libsemanage, libtasn1 і tzdata. API додатково має unresolved MIT Kerberos packages, librtmp та libssh2. Точні версії та повний перелік залишаються в `package-inventory.csv` кожного artifact.
+
+Dashboard:
+- `nginx 1.27.5-r1`
+- `nginx-module-geoip 1.27.5-r1`
+- `nginx-module-image-filter 1.27.5-r1`
+- `nginx-module-njs 1.27.5.0.8.10-r1`
+- `nginx-module-xslt 1.27.5-r1`
+- `tzdata 2025b-r0`
+
+П'ять Nginx COPYRIGHT файлів присутні. Їхні BSD-style умови залишаються candidate evidence, а не підтвердженим file-level mapping. Для Alpine tzdata потрібне точне source notice. Не переносити висновки між версіями пакетів без звірки.
+
+### Висновок та release gate
+
+Цей запуск покращив інвентаризацію, але не закрив ліцензійний review. Debian bundles містять пакетні copyright notices, проте SBOM все ще має численні unresolved LicenseRef terms і manual-review flags. Dashboard має значний обсяг пакетів без прямого або shared-source notice match. Зберігати оригінальний SPDX без guessed replacements.
+
+Усі три container images залишаються **не cleared для комерційного розповсюдження** до завершення source-to-binary/file-level mapping, перевірки обов'язкових notices та окремого review Paper API/server distribution. Цей аудит не є юридичним висновком чи дозволом на реліз.
+
+
+## Exact Alpine recipe review: libpng, TIFF and tzdata. 18 Dec 2026
+
+Reviewed the exact Alpine aports recipes pinned by the latest Dashboard artifact from Container Build run `50170152882` (artifact `17170875061`, Dashboard Alpine 3.21.3). This is source-recipe evidence only; no SPDX expressions or notice mappings were changed.
+
+| Runtime package | Exact recipe commit | Recipe declaration and packaging behavior | Evidence conclusion |
+|---|---|---|---|
+| `libpng 1.6.47-r0` | [b7f398fb](https://github.com/alpinelinux/aports/commit/b7f398fb35c0533ad2b0d3b693c09dcb08eb5974) | Declares `license="Libpng"`; defines `libpng-doc`; runtime `package()` runs upstream `make install`. | The exact-version doc inventory contains no `libpng-doc` files. The runtime image has no mapped libpng license text. Preserve the non-SPDX `Libpng` identifier and unresolved notice coverage. The recipe alone does not establish which upstream license file applies to the installed shared library. |
+| `tiff 4.7.0-r0` | [cb62264d](https://github.com/alpinelinux/aports/commit/cb62264d3973d8a6ffb6b9b97ddf44705183bd54) | Declares `license="libtiff"`; defines `tiff-doc`; runtime `package()` runs CMake install. | The exact-version doc inventory contains no `tiff-doc` files. No TIFF license text is mapped into the final image. Preserve `libtiff` as a custom identifier; source-file scope and notice delivery remain open. |
+| `tzdata 2025b-r0` | [c4a545b4](https://github.com/alpinelinux/aports/commit/c4a545b4457088daf2edfe933fecbaa8eeb774a4) | Declares `license="Public-Domain"`; builds from three source archives: IANA tzcode, IANA tzdata and POSIXTZ. Runtime packaging installs zoneinfo data, `zic`, `zdump` and the POSIXTZ utility. The `tzdata-doc` subpackage is conditional on the docs meta-package plus `tzdata-utils`, and its recipe comment says those docs are for the utils, not the main package. | The scanner records `LicenseRef-Public-Domain`, and the exact-version doc inventory has no tzdata notice. Do not normalize this to an SPDX expression from the package declaration alone. Review all three source origins and the files shipped in the runtime package before making a conclusion. |
+
+### Audit impact
+
+- The latest Dashboard artifact still reports 68 runtime packages, 9 unresolved `LicenseRef` terms, 6 packages without a usable expression, 41 manual-review flags and 54 packages without a direct/shared-source notice candidate.
+- The three recipes above provide exact version-pinned source metadata and explain why a documentation subpackage notice was not present in the final image. They do not prove that the relevant upstream legal text was delivered.
+- No new notice was copied into the image. No `license_declared` or SPDX field was rewritten. No candidate was promoted to verified or cleared.
+- Next evidence needed: inspect the exact upstream legal files for the pinned source archives, determine which files/components are installed by each package, then deliberately bundle applicable notices and rerun the final-image audit. The five Nginx packages remain a separate unresolved source-revision and license-expression task.
+- The container-image commercial distribution gate remains open. This is a technical evidence record, not legal advice or release approval.
+
+
+## Exact NGINX package-origin review. 18 Dec 2026
+
+The five Dashboard packages previously lacking a usable Alpine `c:` source commit were traced to the upstream NGINX packaging repository rather than guessed to be Alpine-native source packages. The exact package family is:
+
+- `nginx 1.27.5-r1`
+- `nginx-module-geoip 1.27.5-r1`
+- `nginx-module-image-filter 1.27.5-r1`
+- `nginx-module-xslt 1.27.5-r1`
+- `nginx-module-njs 1.27.5.0.8.10-r1`
+
+### Packaging provenance
+
+- Upstream `nginx/pkg-oss` tag `1.27.5-1` resolves to commit `45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa`.
+- Its `contrib/src/nginx/version` pins NGINX `1.27.5`; `contrib/src/njs/version` pins njs `0.8.10`; `contrib/src/quickjs/version` pins QuickJS version `2024.07.24` at git hash `6e2e68fd0896957f92eb6c242a2e048c1ef3cae0`.
+- The exact tag's Alpine packaging Makefile copies `docs/nginx.copyright` into the base package's `COPYRIGHT`, and copies `docs/nginx-module-<name>.copyright` into each dynamic module package's `COPYRIGHT`.
+- The exact tag's geoip, image-filter and xslt module makefiles configure built-in NGINX modules. They do not introduce separate module source archives.
+- The exact tag's njs makefile builds from the pinned njs and QuickJS source archives. It also installs the njs CLI binary. The package-level `COPYRIGHT` is copied from `docs/nginx-module-njs.copyright`.
+
+### Notice and source evidence
+
+| Package | Exact upstream source/packaging evidence | Current conclusion |
+|---|---|---|
+| `nginx` | NGINX source release `release-1.27.5`; upstream `LICENSE` contains the two-condition redistribution grant and disclaimer. The pkg-oss base package installs `docs/nginx.copyright` as `COPYRIGHT`. | The package COPYRIGHT is source-origin evidence for the NGINX core. The source and binary notice conditions are represented in the extracted file. Keep file-level scope review open for bundled or separately licensed code. |
+| `nginx-module-geoip` | pkg-oss tag `1.27.5-1`, `alpine/Makefile.module-geoip`; module is configured from the NGINX source tree. Its package COPYRIGHT is copied from `docs/nginx-module-geoip.copyright`, byte-identical to the base NGINX copyright file in this tag. | Evidence supports the same NGINX two-condition notice for the built-in module source. It does not cover the separate GeoIP runtime dependency. |
+| `nginx-module-image-filter` | pkg-oss tag `1.27.5-1`, `alpine/Makefile.module-image-filter`; module is configured from the NGINX source tree. Its package COPYRIGHT is copied from `docs/nginx-module-image-filter.copyright`, byte-identical to the base NGINX copyright file. | Evidence supports the same NGINX two-condition notice for the built-in module source. It does not cover GD or other runtime dependencies. |
+| `nginx-module-xslt` | pkg-oss tag `1.27.5-1`, `alpine/Makefile.module-xslt`; module is configured from the NGINX source tree. Its package COPYRIGHT is copied from `docs/nginx-module-xslt.copyright`, byte-identical to the base NGINX copyright file. | Evidence supports the same NGINX two-condition notice for the built-in module source. It does not cover libxml2/libxslt runtime dependencies. |
+| `nginx-module-njs` | pkg-oss tag `1.27.5-1`, `alpine/Makefile.module-njs`; njs `0.8.10` source plus QuickJS `2024.07.24` at the exact pinned git hash. The njs source `LICENSE` has a two-condition redistribution grant. QuickJS's pinned `LICENSE` has an MIT grant. | The package COPYRIGHT covers the NGINX/njs notice family but does not include the separate QuickJS MIT notice. The module also embeds/links QuickJS-derived code, so the QuickJS notice must be evaluated for inclusion in the runtime notice bundle. Do not treat the single NJS COPYRIGHT as complete third-party notice coverage. |
+
+### Audit impact and remaining checks
+
+- The previously missing Alpine source-package commit values are now explained by a traceable external package origin: exact pkg-oss tag and commit. This does not change the Alpine APK database's empty `c:` fields and must not be represented as an Alpine aports commit.
+- The four non-njs package COPYRIGHT files share the same content hash in the audited image. The njs COPYRIGHT is distinct.
+- QuickJS is an additional source origin for the njs module. Its MIT license text is not present among the eight legal-text files extracted from the audited Dashboard image. This is a concrete notice-delivery gap to address in the audit build.
+- The NJS packaging COPYRIGHT source predates some copyright holders/years in the pinned njs 0.8.10 upstream LICENSE. Preserve the exact packaged file as evidence and review whether the upstream current notice needs to accompany it.
+- The NGINX package-level notice does not automatically cover separately packaged runtime dependencies such as GeoIP, GD, libxml2 or libxslt. Keep those dependencies in their own package/file review.
+- No SPDX expression, package metadata, image contents, or notice mapping was changed by this source review. No package was marked cleared. Next step is to add verified QuickJS and any required current njs notice to the generated Dashboard legal bundle, rerun the exact final-image audit, and confirm the package-to-source file scope.
+- Commercial distribution clearance remains open. This is a technical evidence record, not legal advice or release approval.
+
+
+## NJS and QuickJS runtime notice delivery implementation. 18 Dec 2026
+
+The exact upstream license files for the pinned NGINX njs module dependencies have now been added to the Dashboard runtime image build inputs.
+
+| Component | Exact source pin | Notice file | SHA-256 |
+|---|---|---|---|
+| njs | `nginx/njs`, tag `0.8.10`, commit `9d3e71ca656b920e3e63b0e647aca8e91669d29a` | `docs/legal/licenses/NJS-0.8.10-LICENSE` | `e6d076f2ea19d2621ebdef31c1d0940a0d0327b77f7fb41210f71639c54a21a5` |
+| QuickJS | `bellard/quickjs`, version `2024.07.24`, commit `6e2e68fd0896957f92eb6c242a2e048c1ef3cae0` | `docs/legal/licenses/QUICKJS-2024.07.24-LICENSE` | `598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d` |
+
+Both files are copied into `/usr/share/licenses/ORVEX/` in the final Dashboard image. The image also carries `external-runtime-notice-map.tsv`, which binds each notice to the exact APK package name/version, upstream repository/ref/commit, the exact `nginx/pkg-oss` packaging tag/commit, source path, runtime destination path and SHA-256.
+
+The audit parser now accepts this narrow external-source mapping only for `nginx-module-njs 1.27.5.0.8.10-r1`, the pinned pkg-oss recipe commit, and the two allowlisted upstream source commits. It checks the bytes present in the final image against the manifest hashes. Multiple verified source notices can now map to one runtime package. Unit tests cover valid dual-source mapping, wrong recipe commit, altered notice bytes and package-version mismatch.
+
+### Validation status
+
+- Source license files and their pinned repository commits were inspected.
+- Dashboard Dockerfile copies both texts and the external mapping manifest into the final runtime stage.
+- SPDX declarations and package metadata were not rewritten.
+- No package is marked commercially cleared.
+- The exact-head Container Build must complete, and the resulting Dashboard artifact must show both notice files extracted and both source mappings as verified before this delivery gap is considered closed.
+- Other NGINX dependencies and the wider container-image legal review remain open. Commercial distribution clearance remains blocked pending the complete source-to-binary and notice review.
+
+
+## Dashboard audit artifact review and digest correction. 18 Dec 2026
+
+The Dashboard image build on commit `9b003a06df9279678f644215a6d2fc57572646bd15aa60aa2c7bc696154912a7` succeeded and produced artifact `17171972411`.
+
+- Both njs and QuickJS license files were present in the final image and extracted by the audit.
+- QuickJS mapped to `nginx-module-njs` as `VERIFIED_SOURCE_NOTICE_CANDIDATE`.
+- The first njs mapping did not pass the SHA-256 check. The manifest digest had been calculated from a manually transcribed text rather than the exact committed file bytes. The artifact's extracted njs license bytes establish the correct digest: `26192c1e96c52677ae18b31c6c4b8a86c88ae9f1845da31684f769585f71822b`.
+- Corrected the external notice manifest and parser test fixture to this exact digest. This is a content-integrity correction, not a license-expression change.
+- The audit also treated the curated and external TSV mapping manifests as legal documents because their filenames contain the token `notice`. Updated the scanner to exclude those metadata manifests from the legal-text inventory.
+- The first artifact therefore showed one verified QuickJS mapping, not two. The corrected parser and manifest require a new exact-head Dashboard image audit before njs mapping can be considered verified.
+- No package metadata or SPDX expression was changed. No commercial clearance is claimed.
+
+
+## Exact NGINX core and built-in module notice mapping. 18 Dec 2026
+
+The exact upstream NGINX release source was pinned for the four packages built from the NGINX source tree:
+
+- Upstream source: [nginx/nginx release-1.27.5](https://github.com/nginx/nginx/tree/release-1.27.5), commit `6ac8b69f06bc10d5503f636da888fa70095b151c`.
+- Packaging recipe: [nginx/pkg-oss tag 1.27.5-1](https://nginx.googlesource.com/nginx-pkgoss/+/45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa/alpine/), commit `45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa`.
+- Source notice: upstream `LICENSE`, SHA-256 `77c01620abf36ed747b7eca4bd271e49023fe3a8e2b3525bcf4b09c8e3aa28e4`.
+- The pinned source license contains the two-condition BSD-style redistribution terms. The official NGINX project describes NGINX Open Source as distributed under a simplified 2-clause BSD-like license.
+
+The following exact package versions are now mapped to that source notice through the allowlisted external runtime notice manifest:
+
+| Runtime package | Version | Source | Packaging recipe |
+|---|---|---|---|
+| `nginx` | `1.27.5-r1` | `nginx/nginx@release-1.27.5` | `nginx/pkg-oss@1.27.5-1` |
+| `nginx-module-geoip` | `1.27.5-r1` | `nginx/nginx@release-1.27.5` | `nginx/pkg-oss@1.27.5-1` |
+| `nginx-module-image-filter` | `1.27.5-r1` | `nginx/nginx@release-1.27.5` | `nginx/pkg-oss@1.27.5-1` |
+| `nginx-module-xslt` | `1.27.5-r1` | `nginx/nginx@release-1.27.5` | `nginx/pkg-oss@1.27.5-1` |
+
+The full upstream text is copied into the final Dashboard image at `/usr/share/licenses/ORVEX/nginx-1.27.5/LICENSE`. The audit parser accepts these records only when package name, exact package version, upstream commit, packaging recipe commit, source path, notice kind and final-image SHA-256 all match. Unit coverage also rejects an altered upstream source commit.
+
+### Scope and remaining limitations
+
+- `nginx-module-njs` remains mapped separately to njs 0.8.10 and QuickJS 2024.07.24 notices. Its separate source origins are not replaced by the NGINX core notice.
+- The NGINX package COPYRIGHT files remain in the image as well. The added LICENSE text is additional exact-source evidence, not a replacement for those package notices.
+- This mapping records delivery of the pinned NGINX source notice. It does not resolve or rewrite the scanner's original `LicenseRef` expressions, prove every binary file's license scope, or cover external runtime dependencies such as GeoIP, GD, libxml2 and libxslt.
+- The next exact-head Dashboard artifact must show the new LICENSE file extracted and four `VERIFIED_SOURCE_NOTICE_CANDIDATE` mappings. Until then, this implementation is pending CI verification.
+- Container-image commercial distribution clearance remains open. This is a technical evidence record, not legal advice or release approval.
+
+
+## XZ runtime library notice mapping. 18 Dec 2026
+
+The fresh Dashboard artifact from Container Build run `50334199153` identifies `xz-libs 5.6.3-r1` as the package providing `/usr/lib/liblzma.so.5` and `/usr/lib/liblzma.so.5.6.3`. Its original scanner metadata contains broad source-package license references, including `LicenseRef-AND` and `LicenseRef-Public-Domain`.
+
+The exact Alpine packaging recipe was reviewed at `alpinelinux/aports` tag `v3.21.4`, commit `65d7de3fa8abb17af34345199476cd7f91d05715`. It declares source package `xz`, version `5.6.3-r1`, and the `xz-libs` subpackage. The pinned upstream release is `tukaani-project/xz` tag `v5.6.3`, commit `9331ce4009ddc839f5191d234cc41b2d4797376d`.
+
+Upstream `COPYING` explicitly states that `liblzma` is under the BSD Zero Clause License (0BSD). The corresponding complete license text is in `COPYING.0BSD`. Both exact upstream files are now included in the final Dashboard image:
+
+- `/usr/share/licenses/ORVEX/xz-5.6.3/COPYING`, SHA-256 `ee3b35b82f7bb0ba5fd9f13ca34ebbe757a59c05bfde5ab9d50ff4188ed33396`.
+- `/usr/share/licenses/ORVEX/xz-5.6.3/COPYING.0BSD`, SHA-256 `0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1`.
+
+The notice files are also copied to the Dashboard's public `/licenses/` path. The external runtime notice manifest records the exact package version, upstream commit, Alpine recipe tag and commit, source paths, final-image paths, notice kind and SHA-256. The audit parser now has an exact allowlist for both records and a unit test that rejects a changed recipe commit.
+
+### Scope and limits
+
+- The runtime package file inventory shows only the `liblzma` shared library files for `xz-libs`; the upstream license summary identifies `liblzma` as 0BSD.
+- This maps the relevant source notice for the runtime library. It does not rewrite the original SBOM license expression or mark the whole `xz` source package as 0BSD.
+- The full XZ source package includes command-line tools, scripts, documentation and build files under other licenses. Those are not equivalent to the `xz-libs` runtime package.
+- Exact-head Dashboard artifact `17244836746` from Container Build run `50337650023` confirms both final-image files and their SHA-256 values. `package-notice-map.csv` now reports two `VERIFIED_SOURCE_NOTICE_CANDIDATE` rows for `xz-libs 5.6.3-r1`.
+- Commercial distribution clearance remains open. This record is technical evidence, not legal advice or release approval.
+
+
+## Повторний тріаж AOM та libmd за runtime audit artifact. 18.12.2026
+
+Джерело: Dashboard audit artifact `17245521029` з Container Build run `50338155376`, commit `6331ece5022ac229d219269617845760086963aae2e5bd08ea6b5e32995b9bb2`.
+
+### aom-libs 3.11.0-r0
+
+- Runtime inventory підтверджує файли `usr/lib/libaom.so.3` та `usr/lib/libaom.so.3.11.0`.
+- APK source origin: `aom`. Точний recipe/source commit із встановленої APK metadata: `566a03ffbe0922833d0cc76ee4f93a44df5dfb93`, commit message `main/aom: upgrade to 3.11.0`.
+- Alpine v3.21.3 recipe `main/aom/APKBUILD` декларує `BSD-2-Clause AND custom`, збирає shared libraries та додає `LICENSE` і `PATENTS` до `aom-doc 3.11.0-r0`.
+- Точний notice bundle містить обидва файли з doc package:
+  - `/usr/share/doc/aom/LICENSE`, SHA-256 `4764a286d8b2faeaf42f4418e7d7a28d58fc8fd4d00a3d0a7f44b0a4099de7f2`. Текст містить BSD 2-Clause умови.
+  - `/usr/share/doc/aom/PATENTS`, SHA-256 `661fb8e504744e95587b556b94a58343448300606a41bea8c7a9b97125696e61`. Текст є Alliance for Open Media Patent License 1.0.
+- Висновок: точний source package, версія doc package, recipe revision і обидва notice contents підтверджені. Patent notice збережений у загальному Alpine notice bundle. Це підтверджує наявність notices, але не доводить, що кожен об'єкт у `libaom.so` має однакову ліцензію. `LicenseRef-custom` не замінювати на SPDX без file-level mapping.
+
+### libmd 1.1.0-r0
+
+- Runtime inventory підтверджує `usr/lib/libmd.so.0` та `usr/lib/libmd.so.0.1.0`.
+- APK source origin: `libmd`. Точний recipe/source commit із встановленої APK metadata: `73e716067b9edc32c4cc7818cb7d206e57fdde15`, commit message `main/libmd: upgrade to 1.1.0`.
+- Alpine v3.21.3 recipe `main/libmd/APKBUILD` декларує `BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain` та встановлює `COPYING` у `/usr/share/licenses/libmd`.
+- Точний doc notice: `libmd-doc 1.1.0-r0`, `/usr/share/licenses/libmd/COPYING`, SHA-256 `4365ef6255ad553fce69dd4bc0e093472c5d0e41b8ea493a545cc926ce171aa6`. Файл має Debian copyright-format і розподіляє умови за групами файлів. Наприклад, `sha2.c` та `sha2.h` окремо позначені BSD-3-Clause, а `rmd160.c` та `rmd160.h` BSD-2-Clause.
+- Висновок: exact source package/doc notice association підтверджено. Проте пакетна декларація охоплює кілька ліцензій, а повна відповідність усіх об'єктів у `libmd.so.0.1.0` ще не доведена. Залишити всі SPDX вирази без змін.
+
+### Статус аудиту після перевірки
+
+- `aom-libs` і `libmd` залишаються у категорії candidate mapping, а не legal clearance.
+- Загальний файл `NOTICE-ALPINE-OS-PACKAGES.txt` вже включає обидва notices, тому додаткове копіювання файлів у runtime image для цього підтвердження не потрібне.
+- Наступний крок для обох пакетів: зіставити об'єкти/символи runtime shared library з upstream source files та їхніми file-level license declarations. До цього не змінювати SBOM/SPDX.
+- Джерело recipe tag: Alpine aports `v3.21.3`, tag commit `899c70c801638ce9aea29a822aaa07a1488efa15`. Пакетні upgrade commits наведені вище.
+
+
+### Додаткова upstream provenance перевірка
+
+- AOM upstream tag `v3.11.0` points to commit `d6f30ae474dd6c358f26de0a0fc26a0d7340a84c` in `aomedia.googlesource.com/aom`. Tag release notes identify it as libaom v3.11.0. The Alpine recipe downloads `libaom-3.11.0.tar.gz` and pins SHA-512 `1e0554f4e540ba4e2370377875a80e54073e0f54b78ea4586a66cbbe825331f8319eb36886a404514add80ba812feddebde36481d190a6139a46db0969180cdf`. The upstream release contains both `LICENSE` and `PATENTS`; the exact doc-package notice hashes recorded above match the extracted files.
+- libmd upstream source archive is `https://archive.hadrons.org/software/libmd/libmd-1.1.0.tar.xz`; Alpine recipe pins SHA-512 `5d0da3337038e474fae7377bbc646d17214e72dc848a7aadc157f49333ce7b5ac1456e45d13674bd410ea08477c6115fc4282fed6c8e6a0bf63537a418c0df96`. The `COPYING` manifest has a BSD-3-Clause default for `*`, with explicit file overrides: BSD-3-Clause for `src/sha2.c` and `include/sha2.h`; BSD-2-Clause for `src/rmd160.c` and `include/rmd160.h`; BSD-2-Clause-derived terms for `src/md2.c`; public-domain declarations for `src/md4.c`, `src/md5.c`, and `src/sha1.c`; Beerware for `src/helper.c`. ISC entries in this manifest cover manual pages, not runtime shared-library paths.
+- The source manifest narrows the candidate license set, but the built library's exact object composition still needs confirmation from the 1.1.0 build files or binary/source correspondence. Do not infer that every package-level license applies to the shared object, and do not rewrite SPDX metadata yet.
+
+References:
+- AOM v3.11.0 tag: https://aomedia.googlesource.com/aom/+/refs/tags/v3.11.0
+- libmd 1.1.0 source archive: https://archive.hadrons.org/software/libmd/libmd-1.1.0.tar.xz
+- libmd 1.1.0 package source record: https://packages.debian.org/source/trixie/misc/libmd

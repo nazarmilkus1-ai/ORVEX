@@ -139,9 +139,16 @@ def build_package_notice_map(packages, installed_rows, notice_paths, package_sou
                 (name, version, ecosystem, source_package, path, "DIRECT_PACKAGE_PATH_MATCH", kind)
                 for path, kind in direct
             )
+            if verified:
+                verified_items = verified if isinstance(verified, list) else [verified]
+                for verified_item in verified_items:
+                    verified_source, path, kind, _commit, _source_path = verified_item
+                    result.append((name, version, ecosystem, verified_source, path, "VERIFIED_SOURCE_NOTICE_CANDIDATE", kind))
         elif verified:
-            verified_source, path, kind, _commit, _source_path = verified
-            result.append((name, version, ecosystem, verified_source, path, "VERIFIED_SOURCE_NOTICE_CANDIDATE", kind))
+            verified_items = verified if isinstance(verified, list) else [verified]
+            for verified_item in verified_items:
+                verified_source, path, kind, _commit, _source_path = verified_item
+                result.append((name, version, ecosystem, verified_source, path, "VERIFIED_SOURCE_NOTICE_CANDIDATE", kind))
         elif source_package and source_key in notices_by_source:
             result.extend(
                 (name, version, ecosystem, source_package, path, "SHARED_SOURCE_PACKAGE_CANDIDATE", kind)
@@ -323,6 +330,93 @@ def parse_curated_runtime_notice_map(content, notice_hashes, package_source_comm
     return result
 
 
+def parse_external_runtime_notice_map(content, notice_hashes):
+    """Accept reviewed upstream notices pinned through an exact package recipe."""
+    result = {}
+    if not content or not content.strip():
+        return result
+    reader = csv.DictReader(io.StringIO(content), delimiter="\t")
+    required = {
+        "package", "version", "ecosystem", "source_repository", "source_ref",
+        "source_commit", "package_recipe_repository", "package_recipe_ref",
+        "package_recipe_commit", "source_path", "bundled_path", "sha256",
+        "notice_kind",
+    }
+    if not reader.fieldnames or not required.issubset(reader.fieldnames):
+        return result
+    approved_records = {
+        ("nginx", "1.27.5-r1", "nginx/nginx", "release-1.27.5",
+         "6ac8b69f06bc10d5503f636da888fa70095b151c", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
+        ("nginx-module-geoip", "1.27.5-r1", "nginx/nginx", "release-1.27.5",
+         "6ac8b69f06bc10d5503f636da888fa70095b151c", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
+        ("nginx-module-image-filter", "1.27.5-r1", "nginx/nginx", "release-1.27.5",
+         "6ac8b69f06bc10d5503f636da888fa70095b151c", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
+        ("nginx-module-xslt", "1.27.5-r1", "nginx/nginx", "release-1.27.5",
+         "6ac8b69f06bc10d5503f636da888fa70095b151c", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
+        ("xz-libs", "5.6.3-r1", "tukaani-project/xz", "v5.6.3",
+         "9331ce4009ddc839f5191d234cc41b2d4797376d", "alpinelinux/aports", "v3.21.4",
+         "65d7de3fa8abb17af34345199476cd7f91d05715", "COPYING"),
+        ("xz-libs", "5.6.3-r1", "tukaani-project/xz", "v5.6.3",
+         "9331ce4009ddc839f5191d234cc41b2d4797376d", "alpinelinux/aports", "v3.21.4",
+         "65d7de3fa8abb17af34345199476cd7f91d05715", "COPYING.0BSD"),
+        ("nginx-module-njs", "1.27.5.0.8.10-r1", "nginx/njs", "0.8.10",
+         "9d3e71ca656b920e3e63b0e647aca8e91669d29a", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
+        ("nginx-module-njs", "1.27.5.0.8.10-r1", "bellard/quickjs", "2024.07.24",
+         "6e2e68fd0896957f92eb6c242a2e048c1ef3cae0", "nginx/pkg-oss", "1.27.5-1",
+         "45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa", "LICENSE"),
+        ("libwebp", "1.4.0-r0", "webmproject/libwebp", "v1.4.0",
+         "845d5476a866141ba35ac133f856fa62f0b7445f", "alpinelinux/aports", "main/libwebp/APKBUILD",
+         "9e9632efda29b66bba6f82b0010a94660831760e", "COPYING"),
+        ("libsharpyuv", "1.4.0-r0", "webmproject/libwebp", "v1.4.0",
+         "845d5476a866141ba35ac133f856fa62f0b7445f", "alpinelinux/aports", "main/libwebp/APKBUILD",
+         "9e9632efda29b66bba6f82b0010a94660831760e", "COPYING"),
+        ("tzdata", "2025b-r0", "eggert/tz", "2025b",
+         "7e1145bfdb9630c127841dc8ce808a937a300938", "alpinelinux/aports", "main/tzdata/APKBUILD",
+         "c4a545b4457088daf2edfe933fecbaa8eeb774a4", "LICENSE"),
+        ("tzdata", "2025b-r0", "eggert/tz", "2025b",
+         "7e1145bfdb9630c127841dc8ce808a937a300938", "alpinelinux/aports", "main/tzdata/APKBUILD",
+         "c4a545b4457088daf2edfe933fecbaa8eeb774a4", "strftime.c"),
+    }
+    for row in reader:
+        package = (row.get("package") or "").strip()
+        version = (row.get("version") or "").strip()
+        ecosystem = (row.get("ecosystem") or "").strip()
+        source_repository = (row.get("source_repository") or "").strip()
+        source_ref = (row.get("source_ref") or "").strip()
+        source_commit = (row.get("source_commit") or "").strip().lower()
+        recipe_repository = (row.get("package_recipe_repository") or "").strip()
+        recipe_ref = (row.get("package_recipe_ref") or "").strip()
+        recipe_commit = (row.get("package_recipe_commit") or "").strip().lower()
+        source_path = (row.get("source_path") or "").strip().lstrip("/")
+        bundled_path = (row.get("bundled_path") or "").strip().lstrip("/")
+        digest = (row.get("sha256") or "").strip().lower()
+        kind = (row.get("notice_kind") or "").strip()
+        if ecosystem != "apk":
+            continue
+        approved_record = (
+            package, version, source_repository, source_ref, source_commit,
+            recipe_repository, recipe_ref, recipe_commit, source_path,
+        )
+        if approved_record not in approved_records:
+            continue
+        if not bundled_path.startswith(LEGAL_ROOTS) or not LEGAL_BASENAME.search(bundled_path.rsplit("/", 1)[-1]):
+            continue
+        if kind != "LICENSE_TEXT" or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            continue
+        if notice_hashes.get(bundled_path) != digest:
+            continue
+        key = (package, version, ecosystem)
+        result.setdefault(key, []).append(
+            (source_repository, bundled_path, kind, source_commit, source_path)
+        )
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sbom", type=Path, required=True)
@@ -340,7 +434,7 @@ def main():
     shutil.copy2(args.sbom, args.output_dir / "sbom.spdx.json")
     distro, notice_rows = "Not identified", []
     dpkg_lists, apk_database, dpkg_status = {}, None, None
-    apk_doc_notice_manifest, apk_doc_file_inventory, curated_notice_manifest, image_paths = None, None, None, set()
+    apk_doc_notice_manifest, apk_doc_file_inventory, curated_notice_manifest, external_runtime_notice_manifest, image_paths = None, None, None, None, set()
     with tarfile.open(fileobj=sys.stdin.buffer if args.rootfs_tar == "-" else None,
                       name=None if args.rootfs_tar == "-" else args.rootfs_tar,
                       mode="r|*" if args.rootfs_tar == "-" else "r:*") as archive:
@@ -369,6 +463,10 @@ def main():
                 source = archive.extractfile(member)
                 if source:
                     curated_notice_manifest = source.read(1024 * 1024).decode("utf-8", "replace")
+            if member.isfile() and path == "usr/share/doc/ORVEX/external-runtime-notice-map.tsv":
+                source = archive.extractfile(member)
+                if source:
+                    external_runtime_notice_manifest = source.read(1024 * 1024).decode("utf-8", "replace")
             if member.isfile() and path == "usr/share/doc/ORVEX/apk-doc-file-inventory.tsv":
                 source = archive.extractfile(member)
                 if source:
@@ -386,6 +484,8 @@ def main():
             if path in (
                 "usr/share/doc/ORVEX/apk-doc-notice-map.tsv",
                 "usr/share/doc/ORVEX/apk-doc-file-inventory.tsv",
+                "usr/share/doc/ORVEX/curated-runtime-notice-map.tsv",
+                "usr/share/doc/ORVEX/external-runtime-notice-map.tsv",
             ):
                 continue
             if not member.isfile():
@@ -461,6 +561,15 @@ def main():
     curated_package_notices = parse_curated_runtime_notice_map(
         curated_notice_manifest or "", notice_hashes, package_source_commits
     )
+    external_package_notices = parse_external_runtime_notice_map(
+        external_runtime_notice_manifest or "", notice_hashes
+    )
+    for key, notices in external_package_notices.items():
+        existing = curated_package_notices.get(key)
+        if existing:
+            curated_package_notices[key] = [existing, *notices]
+        else:
+            curated_package_notices[key] = notices
     package_notice_rows = build_package_notice_map(
         [p for p in packages if package_purl(p).startswith(("pkg:deb/", "pkg:apk/"))],
         installed_rows,
