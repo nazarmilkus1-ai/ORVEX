@@ -717,3 +717,20 @@ Evidence source: exact-head Container Build run [50360960573](https://github.com
 ### Remaining legal status
 
 This exact-head refresh improves evidence for AOM, libmd, and Debian tzdata. It does not close the file-level mapping for the AOM/libmd shared objects, the Alpine tzdata notice gap, or the wider Debian mixed-license review (GCC runtime, glibc, GnuTLS, Kerberos, libxcrypt and related packages). Original SPDX expressions remain unchanged. No commercial-distribution clearance is established.
+
+
+## Exact-head legal evidence refresh — PR #16 HEAD 42855ed, 19 Dec 2026
+
+Source: final-runtime artifacts from successful Container Build run [50396264106](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50396264106). All 11 check-runs passed on exact head 42855edb90169eaca92e0c099a3140c05a2b80de3375ddf2279894c9cd851a64.
+
+| Image | Artifact ID | Runtime packages | NOASSERTION | Unresolved LicenseRef | No usable expression | Manual-review flags | Direct notice matches | Shared-source candidates | No direct/shared match |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | 17270758157 | 106 | 19 | 79 | 21 | 103 | 104 | 2 | 0 |
+| Worker / Debian 12 | 17270957286 | 91 | 14 | 68 | 15 | 89 | 89 | 2 | 0 |
+| Dashboard / Alpine 3.21.3 | 17270234236 | 68 | 0 | 9 | 6 | 41 | 5 | 9 | 54 |
+
+The API and Worker notice-map entries are copyright notices, not license-text or patent-notice coverage. Their unresolved Debian package families still include GCC runtime / Runtime Library Exception scope, glibc, GnuTLS, Kerberos, libxcrypt and related mixed-license packages. Dashboard AOM and libmd shared-object source-to-file scope and Alpine tzdata notice evidence remain open. The Dashboard bundle includes 7 license-text and 3 patent-notice mappings; these are evidence categories, not a clearance count.
+
+Artifact ZIP SHA-256 values: API 6348f262ebc64b03dc8686d026dd3b90ec43b41b6ffed5505832b9429ab7d541; Worker cf8ee5b38c7f18595b8b8cf3cf791f2e419d075daecafa00992b3de177fc70a3; Dashboard 73435eeb880ead9bbe4c33bf2319899b1a0765c3f84f9b9055cf8b6215bad130.
+
+No SPDX expressions were changed. No commercial distribution clearance is established. Keep the release blocked on legal review; do not treat successful image builds or a complete SBOM as license approval.
