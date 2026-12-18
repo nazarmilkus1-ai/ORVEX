@@ -1995,6 +1995,25 @@ async fn dispatch_pending_commands(
         .await
         .map_err(|error| error.to_string())?;
 
+    let active_connection = sqlx::query_scalar::<_, Uuid>(
+        "SELECT agent_connection_id FROM servers
+         WHERE id = $1 AND agent_connection_id = $2 AND connection_state = 'online'
+         FOR UPDATE",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|error| error.to_string())?;
+
+    if active_connection.is_none() {
+        transaction
+            .commit()
+            .await
+            .map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+
     sqlx::query(
         "UPDATE server_commands SET status = 'expired',
              result_message = 'Command expired before delivery.', completed_at = NOW()
@@ -2048,19 +2067,25 @@ async fn dispatch_pending_commands(
         .map_err(|error| error.to_string())?;
     }
 
+    let send_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    for command in commands {
+        tokio::time::timeout_at(
+            send_deadline,
+            send_agent_message(
+                socket,
+                "command.execute",
+                Some(command.id),
+                json!({"command_id": command.id, "command": command.command}),
+            ),
+        )
+        .await
+        .map_err(|_| "agent command dispatch timed out".to_owned())??;
+    }
+
     transaction
         .commit()
         .await
         .map_err(|error| error.to_string())?;
-    for command in commands {
-        send_agent_message(
-            socket,
-            "command.execute",
-            Some(command.id),
-            json!({"command_id": command.id, "command": command.command}),
-        )
-        .await?;
-    }
     Ok(())
 }
 
@@ -2076,6 +2101,25 @@ async fn dispatch_pending_moderation_actions(
         .begin()
         .await
         .map_err(|error| error.to_string())?;
+
+    let active_connection = sqlx::query_scalar::<_, Uuid>(
+        "SELECT agent_connection_id FROM servers
+         WHERE id = $1 AND agent_connection_id = $2 AND connection_state = 'online'
+         FOR UPDATE",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|error| error.to_string())?;
+
+    if active_connection.is_none() {
+        transaction
+            .commit()
+            .await
+            .map_err(|error| error.to_string())?;
+        return Ok(());
+    }
 
     let expired = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, String)>(
         "UPDATE moderation_actions
@@ -2168,27 +2212,33 @@ async fn dispatch_pending_moderation_actions(
         .map_err(|error| error.to_string())?;
     }
 
+    let send_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    for action in actions {
+        tokio::time::timeout_at(
+            send_deadline,
+            send_agent_message(
+                socket,
+                "player.moderation.execute",
+                Some(action.id),
+                json!({
+                    "action_id": action.id,
+                    "action": action.action,
+                    "player_uuid": action.player_uuid,
+                    "reason": action.reason,
+                    "issued_at": Utc::now(),
+                    "expires_at": action.expires_at,
+                    "delivery_expires_at": action.delivery_expires_at
+                }),
+            ),
+        )
+        .await
+        .map_err(|_| "moderation action dispatch timed out".to_owned())??;
+    }
+
     transaction
         .commit()
         .await
         .map_err(|error| error.to_string())?;
-    for action in actions {
-        send_agent_message(
-            socket,
-            "player.moderation.execute",
-            Some(action.id),
-            json!({
-                "action_id": action.id,
-                "action": action.action,
-                "player_uuid": action.player_uuid,
-                "reason": action.reason,
-                "issued_at": Utc::now(),
-                "expires_at": action.expires_at,
-                "delivery_expires_at": action.delivery_expires_at
-            }),
-        )
-        .await?;
-    }
     Ok(())
 }
 
@@ -2372,7 +2422,8 @@ async fn save_agent_command_result(
              output_truncated = $7,
              completed_at = COALESCE(completed_at, NOW())
          WHERE id = $1 AND server_id = $2
-           AND status IN ('sent', 'running', 'unknown')
+           AND (status IN ('sent', 'running')
+                OR (status = 'unknown' AND NOT $5))
            AND EXISTS (
                SELECT 1 FROM servers
                WHERE id = $2 AND agent_connection_id = $8
@@ -3917,6 +3968,85 @@ mod tests {
                 "succeeded".to_owned(),
                 Some("accepted".to_owned()),
                 Some("active session result".to_owned()),
+                false,
+            )
+        );
+        let unknown_command_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO server_commands
+             (id, account_id, server_id, created_by, command, status,
+              result_message, result_output, output_truncated, completed_at)
+             VALUES ($1, $2, $3, $4, 'say unknown-result-test', 'unknown',
+                     'initial unknown', 'initial output', FALSE, NOW())",
+        )
+        .bind(unknown_command_id)
+        .bind(account_id)
+        .bind(server_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("unknown result fixture should be created");
+        assert!(
+            !save_agent_command_result(
+                &state,
+                server_id,
+                second_connection_id,
+                unknown_command_id,
+                false,
+                true,
+                "duplicate unknown result",
+                "must not overwrite",
+                true,
+            )
+            .await
+            .expect("duplicate unknown result should be rejected")
+        );
+        let unchanged_unknown = sqlx::query_as::<_, (String, Option<String>, Option<String>, bool)>(
+            "SELECT status, result_message, result_output, output_truncated
+             FROM server_commands WHERE id = $1",
+        )
+        .bind(unknown_command_id)
+        .fetch_one(&pool)
+        .await
+        .expect("unknown command result should remain readable");
+        assert_eq!(
+            unchanged_unknown,
+            (
+                "unknown".to_owned(),
+                Some("initial unknown".to_owned()),
+                Some("initial output".to_owned()),
+                false,
+            )
+        );
+        assert!(
+            save_agent_command_result(
+                &state,
+                server_id,
+                second_connection_id,
+                unknown_command_id,
+                true,
+                false,
+                "late definitive result",
+                "confirmed output",
+                false,
+            )
+            .await
+            .expect("late definitive result should resolve unknown state")
+        );
+        let resolved_unknown = sqlx::query_as::<_, (String, Option<String>, Option<String>, bool)>(
+            "SELECT status, result_message, result_output, output_truncated
+             FROM server_commands WHERE id = $1",
+        )
+        .bind(unknown_command_id)
+        .fetch_one(&pool)
+        .await
+        .expect("resolved command result should be readable");
+        assert_eq!(
+            resolved_unknown,
+            (
+                "succeeded".to_owned(),
+                Some("late definitive result".to_owned()),
+                Some("confirmed output".to_owned()),
                 false,
             )
         );
