@@ -50,3 +50,52 @@ These controls improve input reproducibility. They do not prove that every build
 - Re-run the final-image audit whenever a base image, package set, or Dockerfile changes.
 
 This is a technical inventory, not legal advice or release approval.
+
+
+## Exact-head artifact refresh — 17 Dec 2026
+
+Container Build run [50138390739](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50138390739) completed successfully on PR #7 head `c3d23c7e68b6597f8db9970a04ff058f2594f5da6a14516fc6ac8d1a45de61d8`. The three final-image audit artifacts were downloaded and inspected directly.
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts | Direct path matches | Shared-source candidates | No direct/shared match |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17155058168` | `ef6ac5f0e78299c69c0dea37af10ea18d26b3e799caa716a2c9fc183115ff971` | 106 | 19 | 79 | 21 | 103 | 106 | 105 | 2 | 0 |
+| Worker / Debian 12 | `17154443826` | `7b7a4b7bcdc6d56023ad1e61d793bcc5e00d0138c3daf0a9bd504539fab84788` | 91 | 14 | 68 | 15 | 89 | 91 | 90 | 2 | 0 |
+| Dashboard / Alpine 3.21.3 | `17154977170` | `00bc0b6e86f36e8515e46f87871c051342cc824c72c0cc1ff9630120ef47ce0e` | 68 | 0 | 9 | 6 | 41 | 8 | 5 | 9 | 54 |
+
+### What the refreshed maps actually prove
+
+- API: all 107 rows in `package-notice-map.csv` are classified as `COPYRIGHT_NOTICE` (105 direct package-path matches and 2 shared-source candidates). The audit maps 0 packages to license/copying texts and 0 to patent notices. A direct copyright-file match is not proof that the required license text for that package has been delivered.
+- Worker: all 92 notice-map rows are also `COPYRIGHT_NOTICE` (90 direct matches and 2 shared-source candidates). The audit maps 0 packages to license/copying texts and 0 to patent notices.
+- Dashboard: 54 packages have no direct/shared notice match; 9 are shared-source candidates; 5 have direct copyright-file matches; and 1 Brotli package has a verified source-notice candidate. The extracted bundle has 7 license-text mappings, 3 patent-notice mappings, and 5 copyright-notice mappings. These are evidence categories, not 15 distinct cleared packages.
+- Dashboard source mapping records 68 package rows; 63 have an exact Alpine aports commit and 5 Nginx-related rows still lack one. The source commit, where present, pins the recipe revision, not the license scope of every installed file.
+- API and Worker still contain Debian packages with `NOASSERTION` and unresolved `LicenseRef` terms. The source-to-binary scope of GCC, glibc, GnuTLS, Kerberos, libxcrypt and other mixed-license packages remains open. Preserve the original SPDX values.
+
+The 0 direct/shared-match count for API/Worker must not be read as complete license notice coverage: the matched documents are copyright notices only. The image audit remains a technical inventory, not legal advice or release approval. No commercial distribution clearance is established.
+
+
+## Exact-head artifact refresh — PR #7 HEAD 44ee641, 17 Dec 2026
+
+Container Build run [50158862346](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50158862346) completed successfully on the current PR #7 HEAD `44ee641e3640f2a03b5d986e76caacca5709534811eed5371dc83d6c4138fc91`. The three fresh final-runtime artifacts were downloaded and inspected. This refresh supersedes the earlier 11 Dec package and notice-map counts above.
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts | Direct path matches | Shared-source candidates | No direct/shared match | License-text mappings | Copyright mappings | Source recipe commits |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| API / Debian 12.15 | `17163832904` | `2fafdb6e2ade57c370e6162688e4959c107d9c9dfdadb954b31f546f63aabce8` | 106 | 19 | 79 | 21 | 103 | 106 | 104 | 2 | 0 | 0 | 106 | 0 |
+| Worker / Debian 12.15 | `17164417331` | `c54500946093c3351cc1dc23dd45216b4b52e815e12a5162effeceeb616ea157` | 91 | 14 | 68 | 15 | 89 | 91 | 89 | 2 | 0 | 0 | 91 | 0 |
+| Dashboard / Alpine 3.21.3 | `17163548047` | `1ef76c6bd54f9795f87b7c53b2a2327018ab1ca20ab4e1b034c5c716e08aa71a` | 68 | 0 | 9 | 6 | 41 | 8 | 5 | 9 | 54 | 7 | 5 | 63 |
+
+### Important source-mapping finding
+
+- The fresh API and Worker `package-notice-map.csv` files contain 107 and 92 rows respectively, and every row is classified `COPYRIGHT_NOTICE`. Neither image maps any package to a license/copying text or patent notice. Their `package-source-map.csv` files are empty (0 rows). Therefore the current artifacts do not establish Debian source-package commit provenance or installed-file-to-source-stanza coverage for either image.
+- API has 104 direct package-path matches plus 2 shared-source candidates; Worker has 89 direct matches plus 2 shared-source candidates. The remaining rows in each map still point to copyright notices, not license grants.
+- Dashboard has 68 source-map rows: 63 contain exact Alpine aports recipe commits; 5 Nginx-related package rows have no source commit. Its 69-row notice map contains 54 `NONE`, 9 shared-source candidates, 5 direct copyright matches, 7 license-text mappings, and 3 patent-notice mappings. Notice kinds overlap across package rows; do not sum them as unique packages.
+- Dashboard package-source commits identify recipe revisions, not source-file license scope. The five Nginx rows without commits remain unresolved.
+
+### Required next technical work
+
+1. Extend the audit pipeline to record Debian binary package `Source` metadata (including source package name and source version when different from binary package name/version) from the exact installed package database or repository metadata.
+2. Resolve each Debian source package to the exact Debian source version/archive or immutable source commit. Do not infer a source version from the binary version when Debian revision rules make it ambiguous.
+3. Generate an installed-file ownership inventory for the priority packages (GCC runtime, glibc, GnuTLS, Kerberos), then map only the relevant installed files to the matching Debian copyright `Files:` stanzas and license text.
+4. Distinguish `COPYRIGHT_NOTICE`, `LICENSE_TEXT`, and `PATENT_NOTICE` in all summaries. A copyright file match alone is not license-text coverage.
+5. Preserve original SPDX `LicenseRef` and `NOASSERTION` values until the source/file mapping is evidenced.
+
+The fresh audit remains a technical inventory only. No commercial distribution clearance is established.
