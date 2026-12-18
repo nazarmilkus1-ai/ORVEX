@@ -357,6 +357,12 @@ def parse_external_runtime_notice_map(content, notice_hashes):
         ("libsharpyuv", "1.4.0-r0", "webmproject/libwebp", "v1.4.0",
          "845d5476a866141ba35ac133f856fa62f0b7445f", "alpinelinux/aports", "main/libwebp/APKBUILD",
          "9e9632efda29b66bba6f82b0010a94660831760e", "COPYING"),
+        ("tzdata", "2025b-r0", "eggert/tz", "2025b",
+         "7e1145bfdb9630c127841dc8ce808a937a300938", "alpinelinux/aports", "main/tzdata/APKBUILD",
+         "c4a545b4457088daf2edfe933fecbaa8eeb774a4", "LICENSE"),
+        ("tzdata", "2025b-r0", "eggert/tz", "2025b",
+         "7e1145bfdb9630c127841dc8ce808a937a300938", "alpinelinux/aports", "main/tzdata/APKBUILD",
+         "c4a545b4457088daf2edfe933fecbaa8eeb774a4", "strftime.c"),
     }
     for row in reader:
         package = (row.get("package") or "").strip()
