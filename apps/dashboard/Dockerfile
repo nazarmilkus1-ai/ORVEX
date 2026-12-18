@@ -33,6 +33,7 @@ COPY docs/legal/curated-runtime-notice-map.tsv /usr/share/doc/ORVEX/curated-runt
 COPY docs/legal/external-runtime-notice-map.tsv /usr/share/doc/ORVEX/external-runtime-notice-map.tsv
 COPY docs/legal/licenses/NJS-0.8.10-LICENSE /usr/share/licenses/ORVEX/nginx-njs-0.8.10/LICENSE
 COPY docs/legal/licenses/QUICKJS-2024.07.24-LICENSE /usr/share/licenses/ORVEX/quickjs-2024.07.24/LICENSE
+COPY docs/legal/licenses/NGINX-1.27.5-LICENSE /usr/share/licenses/ORVEX/nginx-1.27.5/LICENSE
 COPY docs/legal/licenses/NJS-0.8.10-LICENSE /usr/share/nginx/html/licenses/NJS-0.8.10-LICENSE
 COPY docs/legal/licenses/QUICKJS-2024.07.24-LICENSE /usr/share/nginx/html/licenses/QUICKJS-2024.07.24-LICENSE
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt
