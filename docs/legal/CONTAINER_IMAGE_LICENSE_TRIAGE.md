@@ -907,3 +907,15 @@ The notice files are also copied to the Dashboard's public `/licenses/` path. Th
 - Загальний файл `NOTICE-ALPINE-OS-PACKAGES.txt` вже включає обидва notices, тому додаткове копіювання файлів у runtime image для цього підтвердження не потрібне.
 - Наступний крок для обох пакетів: зіставити об'єкти/символи runtime shared library з upstream source files та їхніми file-level license declarations. До цього не змінювати SBOM/SPDX.
 - Джерело recipe tag: Alpine aports `v3.21.3`, tag commit `899c70c801638ce9aea29a822aaa07a1488efa15`. Пакетні upgrade commits наведені вище.
+
+
+### Додаткова upstream provenance перевірка
+
+- AOM upstream tag `v3.11.0` points to commit `d6f30ae474dd6c358f26de0a0fc26a0d7340a84c` in `aomedia.googlesource.com/aom`. Tag release notes identify it as libaom v3.11.0. The Alpine recipe downloads `libaom-3.11.0.tar.gz` and pins SHA-512 `1e0554f4e540ba4e2370377875a80e54073e0f54b78ea4586a66cbbe825331f8319eb36886a404514add80ba812feddebde36481d190a6139a46db0969180cdf`. The upstream release contains both `LICENSE` and `PATENTS`; the exact doc-package notice hashes recorded above match the extracted files.
+- libmd upstream source archive is `https://archive.hadrons.org/software/libmd/libmd-1.1.0.tar.xz`; Alpine recipe pins SHA-512 `5d0da3337038e474fae7377bbc646d17214e72dc848a7aadc157f49333ce7b5ac1456e45d13674bd410ea08477c6115fc4282fed6c8e6a0bf63537a418c0df96`. The `COPYING` manifest has a BSD-3-Clause default for `*`, with explicit file overrides: BSD-3-Clause for `src/sha2.c` and `include/sha2.h`; BSD-2-Clause for `src/rmd160.c` and `include/rmd160.h`; BSD-2-Clause-derived terms for `src/md2.c`; public-domain declarations for `src/md4.c`, `src/md5.c`, and `src/sha1.c`; Beerware for `src/helper.c`. ISC entries in this manifest cover manual pages, not runtime shared-library paths.
+- The source manifest narrows the candidate license set, but the built library's exact object composition still needs confirmation from the 1.1.0 build files or binary/source correspondence. Do not infer that every package-level license applies to the shared object, and do not rewrite SPDX metadata yet.
+
+References:
+- AOM v3.11.0 tag: https://aomedia.googlesource.com/aom/+/refs/tags/v3.11.0
+- libmd 1.1.0 source archive: https://archive.hadrons.org/software/libmd/libmd-1.1.0.tar.xz
+- libmd 1.1.0 package source record: https://packages.debian.org/source/trixie/misc/libmd
