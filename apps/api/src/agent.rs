@@ -2323,6 +2323,73 @@ async fn save_agent_moderation_result(
     Ok(true)
 }
 
+async fn save_agent_command_ack(
+    state: &AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+    command_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE server_commands
+         SET status = CASE WHEN status = 'sent' THEN 'running' ELSE status END,
+             started_at = COALESCE(started_at, NOW())
+         WHERE id = $1 AND server_id = $2
+           AND status IN ('sent', 'running', 'succeeded', 'failed', 'unknown')
+           AND EXISTS (
+               SELECT 1 FROM servers
+               WHERE id = $2 AND agent_connection_id = $3
+           )",
+    )
+    .bind(command_id)
+    .bind(server_id)
+    .bind(connection_id)
+    .execute(&state.pool)
+    .await?;
+    Ok(updated.rows_affected() == 1)
+}
+
+async fn save_agent_command_result(
+    state: &AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+    command_id: Uuid,
+    success: bool,
+    outcome_unknown: bool,
+    message: &str,
+    output: &str,
+    output_truncated: bool,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE server_commands
+         SET status = CASE
+                 WHEN status IN ('succeeded', 'failed') THEN status
+                 WHEN $5 THEN 'unknown'
+                 WHEN $3 THEN 'succeeded'
+                 ELSE 'failed'
+             END,
+             result_message = $4, result_output = NULLIF($6, ''),
+             output_truncated = $7,
+             completed_at = COALESCE(completed_at, NOW())
+         WHERE id = $1 AND server_id = $2
+           AND status IN ('sent', 'running', 'unknown', 'succeeded', 'failed')
+           AND EXISTS (
+               SELECT 1 FROM servers
+               WHERE id = $2 AND agent_connection_id = $8
+           )",
+    )
+    .bind(command_id)
+    .bind(server_id)
+    .bind(success)
+    .bind(message)
+    .bind(outcome_unknown)
+    .bind(output)
+    .bind(output_truncated)
+    .bind(connection_id)
+    .execute(&state.pool)
+    .await?;
+    Ok(updated.rows_affected() == 1)
+}
+
 async fn send_agent_message(
     socket: &mut WebSocket,
     message_type: &str,
@@ -2661,20 +2728,13 @@ async fn agent_socket(
                         else {
                             break;
                         };
-                        let updated = sqlx::query(
-                            "UPDATE server_commands
-                             SET status = CASE WHEN status = 'sent' THEN 'running' ELSE status END,
-                                 started_at = COALESCE(started_at, NOW())
-                             WHERE id = $1 AND server_id = $2
-                               AND status IN ('sent', 'running', 'succeeded', 'failed', 'unknown')",
-                        )
-                        .bind(command_id)
-                        .bind(server_id)
-                        .execute(&state.pool)
-                        .await;
-                        if let Err(error) = updated {
-                            tracing::error!(error = %error, command_id = %command_id, "server command acknowledgement could not be saved");
-                            break;
+                        match save_agent_command_ack(&state, server_id, connection_id, command_id).await {
+                            Ok(true) => {}
+                            Ok(false) => break,
+                            Err(error) => {
+                                tracing::error!(error = %error, command_id = %command_id, "server command acknowledgement could not be saved");
+                                break;
+                            }
                         }
                     }
                     "command.result" => {
@@ -2717,32 +2777,21 @@ async fn agent_socket(
                         if !valid_command_output(output) {
                             break;
                         }
-                        let updated = sqlx::query(
-                            "UPDATE server_commands
-                             SET status = CASE
-                                     WHEN status IN ('succeeded', 'failed') THEN status
-                                     WHEN $5 THEN 'unknown'
-                                     WHEN $3 THEN 'succeeded'
-                                     ELSE 'failed'
-                                 END,
-                                 result_message = $4, result_output = NULLIF($6, ''),
-                                 output_truncated = $7,
-                                 completed_at = COALESCE(completed_at, NOW())
-                             WHERE id = $1 AND server_id = $2
-                               AND status IN ('sent', 'running', 'unknown', 'succeeded', 'failed')",
+                        match save_agent_command_result(
+                            &state,
+                            server_id,
+                            connection_id,
+                            command_id,
+                            success,
+                            outcome_unknown,
+                            message,
+                            output,
+                            output_truncated,
                         )
-                        .bind(command_id)
-                        .bind(server_id)
-                        .bind(success)
-                        .bind(message)
-                        .bind(outcome_unknown)
-                        .bind(output)
-                        .bind(output_truncated)
-                        .execute(&state.pool)
-                        .await;
-                        match updated {
-                            Ok(result) if result.rows_affected() == 1 => {}
-                            Ok(_) => break,
+                        .await
+                        {
+                            Ok(true) => {}
+                            Ok(false) => break,
                             Err(error) => {
                                 tracing::error!(error = %error, command_id = %command_id, "server command result could not be saved");
                                 break;
