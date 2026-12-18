@@ -7,6 +7,7 @@ from pathlib import Path
 
 LEGAL_BASENAME = re.compile(r"(^|[._ -])(licenses?|licences?|copy|copying|copyrights?|notices?|patents?|unlicense|legal)([._ -]|$)", re.I)
 LEGAL_ROOTS = ("usr/share/doc/", "usr/share/licenses/", "usr/local/share/licenses/")
+DEBIAN_COMMON_LICENSE_ROOT = "usr/share/common-licenses/"
 MAX_NOTICE_BYTES = 5 * 1024 * 1024
 
 def package_purl(package):
@@ -131,6 +132,8 @@ def package_type_from_purl(purl):
 
 def notice_kind_from_path(path):
     """Classify a legal document from filename tokens, keeping patent files distinct."""
+    if path.startswith(DEBIAN_COMMON_LICENSE_ROOT):
+        return "LICENSE_TEXT"
     basename = path.rsplit("/", 1)[-1].lower()
     if re.search(r"(^|[._ -])patents?([._ -]|$)", basename):
         return "PATENT_NOTICE"
@@ -433,8 +436,9 @@ def main():
                 continue
             basename = path.rsplit("/", 1)[-1]
             in_license_directory = path.startswith(("usr/share/licenses/", "usr/local/share/licenses/"))
+            in_debian_common_licenses = path.startswith(DEBIAN_COMMON_LICENSE_ROOT)
             named_legal_doc = path.startswith("usr/share/doc/") and LEGAL_BASENAME.search(basename)
-            if not (in_license_directory or named_legal_doc) or member.size > MAX_NOTICE_BYTES:
+            if not (in_license_directory or in_debian_common_licenses or named_legal_doc) or member.size > MAX_NOTICE_BYTES:
                 continue
             source = archive.extractfile(member)
             if source is None:
@@ -565,6 +569,7 @@ def main():
         f"- Packages without a usable license expression: {len(missing)}",
         f"- Packages flagged for manual license review: {len(review_rows)}",
         f"- Runtime legal-text files extracted: {len(notice_rows)}",
+        f"- Debian common-license texts extracted: {sum(path.startswith(DEBIAN_COMMON_LICENSE_ROOT) for path, _filename, _size, _digest in notice_rows)}",
         f"- Packages with direct installed-path notice matches: {direct_notice_packages}",
         f"- Packages with shared-source notice candidates: {shared_source_notice_packages}",
         f"- Packages without direct or shared-source notice matches: {unmatched_notice_packages}",
@@ -576,7 +581,7 @@ def main():
         f"- Packages with patent-only notice candidates: {len(patent_only_packages)}", "",
         f"- Alpine source origins with extracted -doc notices: {len(apk_doc_notice_sources)}",
         f"- Files indexed from exact-version Alpine -doc packages: {indexed_apk_doc_files} (see apk-doc-file-inventory.tsv)", "",
-        "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, and /usr/local/share/licenses. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
+        "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, /usr/local/share/licenses, and Debian /usr/share/common-licenses. Debian common-license texts are bundled as shared reference texts and are not automatically attributed to every package. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
         "", "## Packages by ecosystem", "", "| Ecosystem | Package records |", "|---|---:|"
     ]
     lines.extend(f"| {markdown(kind)} | {count} |" for kind, count in sorted(type_counts.items()))
@@ -610,6 +615,7 @@ def main():
               "", "## Scope limits", "",
               "- SBOM scanners can miss components or fail to determine license expressions.",
               "- License metadata is not a substitute for checking the actual license and notice text. PATENTS files are tracked separately and do not satisfy license-text coverage on their own.",
+              "- Debian /usr/share/common-licenses files are bundled as shared reference texts. Their presence does not prove that a particular package or installed file is governed by that license; correlate each reference with the package copyright file and source-file stanza.",
               "- Legal files outside the scanned directories or with non-standard names may not be detected.",
               "- Debian source-package names are read from dpkg status metadata; Alpine source origins and aports Git commit IDs are read from the APK installed database. A commit ID pins the source-recipe repository snapshot, not the license of each installed binary or notice coverage; shared-source notice candidates still require file-level source mapping.",
               "- Installed-file mappings are sourced from dpkg .list files or the Alpine installed database. They are package-manager records, not proof of source-file licensing or notice coverage.",
