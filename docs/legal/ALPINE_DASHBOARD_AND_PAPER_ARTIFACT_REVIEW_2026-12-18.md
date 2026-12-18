@@ -218,3 +218,34 @@ The Dashboard artifact from Container Build run `50284541323` was inspected afte
 This closes the byte-level provenance check for these five COPYRIGHT files against the pinned pkg-oss release tag. It does not prove that the official NGINX APK binaries were built from this Git tag, and it does not resolve the five custom NGINX `LicenseRef` expressions in the SBOM. Keep those metadata records flagged until the exact official APK source/build provenance and a defensible extracted-license representation are established.
 
 The same Dashboard artifact confirms the separate libwebp, njs, QuickJS, and tzdata notice files remain present with their previously recorded hashes. The audit still reports 6 packages without usable license expressions (five NGINX packages plus tzdata), 9 unresolved LicenseRef terms, and 41 packages flagged for manual review.
+
+
+
+## Exact-head Dashboard audit refresh · 2026-12-18
+
+The Dashboard runtime audit bundle from Container Build run `50292345831` was downloaded and inspected. It belongs to PR #15 exact head `471058bcd41940c78ec4dcdf225ce492f39bf973c1829e2bbeba99695bbafb0c`. Artifact: `orvex-container-audit-dashboard`, ID `17224817033`.
+
+| Metric | Latest artifact |
+|---|---:|
+| Runtime APK packages | 68 |
+| SPDX package records | 69, including image subject |
+| Packages with declared license expression | 68 |
+| Unresolved LicenseRef terms | 9 |
+| Packages without usable license expression | 6 |
+| Packages flagged for manual review | 41 |
+| Runtime legal-text files extracted | 12 |
+| Direct installed-path notice matches | 5 |
+| Shared-source notice candidates | 11 |
+| Packages without direct/shared notice match | 53 |
+| Packages mapped to license/copying texts | 11 |
+| Packages mapped to patent notices | 1 |
+| Packages mapped to copyright notices | 5 |
+| APK packages with exact aports recipe commits | 63 of 68 |
+
+The 12 extracted runtime legal-text files include the libwebp COPYING notice, njs 0.8.10 LICENSE, QuickJS 2024.07.24 LICENSE, tzdata public-domain LICENSE, tzdata's strftime BSD notice, and all five NGINX COPYRIGHT files. The exact hashes in the artifact match the current external notice manifest for the njs, QuickJS, libwebp and tzdata entries.
+
+The six packages without a usable expression remain the five NGINX package records and tzdata. The five NGINX records still use the custom unresolved expression `LicenseRef-2-clause AND LicenseRef-BSD-like AND LicenseRef-license`. The tzdata record still uses `LicenseRef-Public-Domain`, despite the public-domain and strftime notice files now being present. The notice additions improve delivery evidence; they do not automatically normalize SPDX declarations or establish legal clearance.
+
+The latest artifact reduces packages without direct/shared-source notice candidates from 54 to 53 and increases extracted legal-text files to 12. The broader manual-review count remains 41. No package was marked cleared, and no SPDX expression was rewritten.
+
+All four CI workflows and the staging stack passed on this exact head. This audit snapshot is evidence for the current image build only. The container-image distribution review remains open, including NGINX source/build provenance, dependency/file scope, and manual review of mixed-license packages. This is a technical evidence record, not legal advice or release approval.
