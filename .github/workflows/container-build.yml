@@ -484,6 +484,66 @@ jobs:
           chmod 600 "${RUNNER_TEMP}/aws-credentials"
           export AWS_SHARED_CREDENTIALS_FILE="${RUNNER_TEMP}/aws-credentials"
 
+          ln -s "${RUNNER_TEMP}/aws-credentials" "${RUNNER_TEMP}/aws-credentials-link"
+          if AWS_SHARED_CREDENTIALS_FILE="${RUNNER_TEMP}/aws-credentials-link" bash deploy/backup/backup.sh; then
+            echo "Backup unexpectedly accepted an AWS credentials symlink."
+            exit 1
+          fi
+          if AWS_SHARED_CREDENTIALS_FILE="${RUNNER_TEMP}/aws-credentials-link" bash deploy/backup/restore.sh deadbeef; then
+            echo "Restore unexpectedly accepted an AWS credentials symlink."
+            exit 1
+          fi
+          if AWS_SHARED_CREDENTIALS_FILE="${RUNNER_TEMP}/aws-credentials-link" bash deploy/backup/verify-repository.sh; then
+            echo "Repository verification unexpectedly accepted an AWS credentials symlink."
+            exit 1
+          fi
+          rm "${RUNNER_TEMP}/aws-credentials-link"
+
+          sudo chown 65534:65534 "${RUNNER_TEMP}/aws-credentials"
+          if bash deploy/backup/backup.sh; then
+            echo "Backup unexpectedly accepted AWS credentials owned by another user."
+            exit 1
+          fi
+          if bash deploy/backup/restore.sh deadbeef; then
+            echo "Restore unexpectedly accepted AWS credentials owned by another user."
+            exit 1
+          fi
+          if bash deploy/backup/verify-repository.sh; then
+            echo "Repository verification unexpectedly accepted AWS credentials owned by another user."
+            exit 1
+          fi
+          sudo chown "$(id -u):$(id -g)" "${RUNNER_TEMP}/aws-credentials"
+
+          ln -s "${RESTIC_PASSWORD_FILE}" "${RUNNER_TEMP}/restic-password-link"
+          if RESTIC_PASSWORD_FILE="${RUNNER_TEMP}/restic-password-link" bash deploy/backup/backup.sh; then
+            echo "Backup unexpectedly accepted a Restic password symlink."
+            exit 1
+          fi
+          if RESTIC_PASSWORD_FILE="${RUNNER_TEMP}/restic-password-link" bash deploy/backup/restore.sh deadbeef; then
+            echo "Restore unexpectedly accepted a Restic password symlink."
+            exit 1
+          fi
+          if RESTIC_PASSWORD_FILE="${RUNNER_TEMP}/restic-password-link" bash deploy/backup/verify-repository.sh; then
+            echo "Repository verification unexpectedly accepted a Restic password symlink."
+            exit 1
+          fi
+          rm "${RUNNER_TEMP}/restic-password-link"
+
+          sudo chown 65534:65534 "${RESTIC_PASSWORD_FILE}"
+          if bash deploy/backup/backup.sh; then
+            echo "Backup unexpectedly accepted a Restic password owned by another user."
+            exit 1
+          fi
+          if bash deploy/backup/restore.sh deadbeef; then
+            echo "Restore unexpectedly accepted a Restic password owned by another user."
+            exit 1
+          fi
+          if bash deploy/backup/verify-repository.sh; then
+            echo "Repository verification unexpectedly accepted a Restic password owned by another user."
+            exit 1
+          fi
+          sudo chown "$(id -u):$(id -g)" "${RESTIC_PASSWORD_FILE}"
+
           restic init
 
           psql "service=${ORVEX_DATABASE_SERVICE}" --set ON_ERROR_STOP=1 <<'SQL'
