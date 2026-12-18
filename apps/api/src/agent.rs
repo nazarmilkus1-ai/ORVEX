@@ -984,6 +984,7 @@ async fn reserve_moderation_action_rate_limit(
     Ok(reserved.unwrap_or(false))
 }
 
+#[allow(clippy::too_many_lines)]
 async fn create_moderation_action(
     State(state): State<AgentState>,
     axum::Extension(claims): axum::Extension<AuthClaims>,
@@ -4245,6 +4246,7 @@ mod tests {
         .expect("command audit count should be readable");
         assert_eq!(audit_count, i64::from(SERVER_COMMAND_MAX_PER_MINUTE));
     }
+    #[allow(clippy::too_many_lines)]
     #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
     async fn moderation_action_admission_enforces_concurrent_rate_and_pending_limits(pool: PgPool) {
         let user_id = Uuid::new_v4();
