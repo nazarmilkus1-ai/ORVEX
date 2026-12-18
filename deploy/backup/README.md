@@ -8,6 +8,7 @@ The backup contains the ORVEX database schema and data. It does not back up the 
 
 - PostgreSQL client tools. Use pg_dump/pg_restore from the same major version as the server or a newer supported client.
 - Restic.
+- jq, used to capture the exact snapshot ID emitted by Restic after each backup.
 - flock and standard Linux utilities.
 - A dedicated PostgreSQL backup account with the privileges required to read all application tables and sequences.
 - A protected libpq service file and a mode-0600 password file.
