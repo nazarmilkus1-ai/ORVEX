@@ -34,6 +34,8 @@ COPY docs/legal/external-runtime-notice-map.tsv /usr/share/doc/ORVEX/external-ru
 COPY docs/legal/licenses/NJS-0.8.10-LICENSE /usr/share/licenses/ORVEX/nginx-njs-0.8.10/LICENSE
 COPY docs/legal/licenses/QUICKJS-2024.07.24-LICENSE /usr/share/licenses/ORVEX/quickjs-2024.07.24/LICENSE
 COPY docs/legal/licenses/NGINX-1.27.5-LICENSE /usr/share/licenses/ORVEX/nginx-1.27.5/LICENSE
+COPY docs/legal/licenses/XZ-5.6.3-COPYING /usr/share/nginx/html/licenses/XZ-5.6.3-COPYING
+COPY docs/legal/licenses/XZ-5.6.3-COPYING-0BSD /usr/share/nginx/html/licenses/XZ-5.6.3-COPYING-0BSD
 COPY docs/legal/licenses/XZ-5.6.3-COPYING /usr/share/licenses/ORVEX/xz-5.6.3/COPYING
 COPY docs/legal/licenses/XZ-5.6.3-COPYING-0BSD /usr/share/licenses/ORVEX/xz-5.6.3/COPYING.0BSD
 COPY docs/legal/licenses/NJS-0.8.10-LICENSE /usr/share/nginx/html/licenses/NJS-0.8.10-LICENSE
