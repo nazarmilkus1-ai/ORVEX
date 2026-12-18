@@ -78,6 +78,47 @@ def parse_dpkg_status(content):
         result[package] = source_package
     return result
 
+def parse_dpkg_source_metadata(content):
+    """Return installed Debian binary -> exact source package/version evidence."""
+    result = {}
+    for paragraph in re.split(r"\n\s*\n", content):
+        fields = {}
+        for line in paragraph.splitlines():
+            if not line or line[0].isspace() or ": " not in line:
+                continue
+            key, value = line.split(": ", 1)
+            fields[key] = value
+        package = fields.get("Package")
+        status = fields.get("Status", "")
+        binary_version = fields.get("Version", "")
+        if not package or not status.endswith(" installed"):
+            continue
+        source_value = fields.get("Source", package).strip()
+        match = re.fullmatch(r"([^\s(]+)(?:\s+\(([^()]+)\))?", source_value)
+        if not match:
+            result[package] = (source_value, binary_version, "SOURCE_FIELD_UNPARSED")
+            continue
+        source_package = match.group(1)
+        source_version = match.group(2) or binary_version
+        evidence = "SOURCE_FIELD_VERSION" if match.group(2) else "BINARY_VERSION_EQUALS_SOURCE_VERSION"
+        result[package] = (source_package, source_version, evidence)
+    return result
+
+
+def build_debian_source_rows(packages, source_metadata):
+    """Build Debian binary-to-source version rows from installed dpkg metadata."""
+    rows = []
+    for package in packages:
+        if not package_purl(package).startswith("pkg:deb/"):
+            continue
+        name = package.get("name", "UNKNOWN")
+        version = package.get("versionInfo", "")
+        source_package, source_version, evidence = source_metadata.get(
+            name, ("", "", "SOURCE_METADATA_MISSING")
+        )
+        rows.append((name, version, source_package, source_version, evidence))
+    return sorted(rows, key=lambda row: (row[2], row[0], row[1]))
+
 
 def filter_installed_paths(rows, image_paths):
     """Keep only package-list paths that exist as files or links in the image tar."""
@@ -483,6 +524,14 @@ def main():
         writer = csv.writer(handle)
         writer.writerow(["package", "version", "source_package", "source_commit", "source_commit_url"])
         writer.writerows(package_source_rows)
+    debian_source_rows = build_debian_source_rows(
+        [p for p in packages if package_purl(p).startswith("pkg:deb/")],
+        parse_dpkg_source_metadata(dpkg_status or ""),
+    )
+    with (args.output_dir / "debian-source-map.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["binary_package", "binary_version", "source_package", "source_version", "version_evidence"])
+        writer.writerows(debian_source_rows)
     with (args.output_dir / "package-files.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["package", "version", "ecosystem", "installed_path", "evidence_source"])
