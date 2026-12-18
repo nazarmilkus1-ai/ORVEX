@@ -752,13 +752,8 @@ async fn create_server_command(
         }
     }
 
-    match reserve_server_command_rate_limit(
-        &mut transaction,
-        claims.account_id,
-        server_id,
-        user_id,
-    )
-    .await
+    match reserve_server_command_rate_limit(&mut transaction, claims.account_id, server_id, user_id)
+        .await
     {
         Ok(true) => {}
         Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
@@ -4165,6 +4160,4 @@ mod tests {
         .expect("command audit count should be readable");
         assert_eq!(audit_count, i64::from(SERVER_COMMAND_MAX_PER_MINUTE));
     }
-
-
 }
