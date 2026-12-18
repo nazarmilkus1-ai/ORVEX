@@ -121,3 +121,19 @@ A closer check of the exact artifact's `package-inventory.csv` and `package-sour
 - The official Alpine v3.21 package index independently reports `libwebp 1.4.0-r0` with `BSD-3-Clause` metadata and identifies the same aports commit. See [Alpine package metadata](https://pkgs.alpinelinux.org/package/v3.21/main/x86/libwebp).
 
 Therefore the license declaration is known from package metadata, but runtime notice coverage remains incomplete in the extracted artifact. The patent notice is supplemental and must not be treated as the BSD-3-Clause copyright notice. Keep both package rows under review until the exact license text is included and its source-to-runtime relationship is documented.
+
+
+## Addendum · libwebp COPYING notice mapped to runtime packages
+
+The exact Alpine aports recipe at commit `9e9632efda29b66bba6f82b0010a94660831760e` identifies source origin `libwebp`, version `1.4.0-r0`, and `BSD-3-Clause`. Its `package()` function installs the upstream `PATENTS` and `README.md` files but does not install the upstream `COPYING` file into the runtime package. The recipe defines `libsharpyuv` as a subpackage from the same source.
+
+The upstream libwebp v1.4.0 source tag resolves to commit `845d5476a866141ba35ac133f856fa62f0b7445f`. The authoritative license text is the source-tree `COPYING` file. Its SHA-256 is `74f2f210f57ec2ccd823d0d0cbcd39d8e11fb939c71df447ededd5f9790d8a3d` (1,495 bytes).
+
+PR #15 now:
+- Adds the exact upstream `COPYING` text at `docs/legal/licenses/LIBWEBP-1.4.0-COPYING`.
+- Copies it into the final Dashboard image under `/usr/share/licenses/ORVEX/libwebp-1.4.0/COPYING`.
+- Publishes a copy under the Dashboard's `/licenses/` path.
+- Maps both `libwebp 1.4.0-r0` and `libsharpyuv 1.4.0-r0` to this source notice through an external notice manifest pinned to the upstream tag commit and exact Alpine recipe commit.
+- Extends parser tests to require exact package/version, source and recipe commits, path, license kind, and byte hash.
+
+The existing PATENTS file remains separately preserved. It is not substituted for the BSD-3-Clause copyright notice. This closes the identified notice-file gap for these two source packages in the reviewed image configuration, subject to successful rebuild and artifact verification.
