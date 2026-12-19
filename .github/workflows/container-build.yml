@@ -73,6 +73,7 @@ jobs:
           set -euo pipefail
           bash -n deploy/backup/notify-failure.sh
           bash -n deploy/backup/backup.sh
+          bash -n deploy/backup/check-freshness.sh
 
   compose-config:
     name: Validate staging Compose configuration
