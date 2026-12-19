@@ -18,7 +18,6 @@ on:
       - "scripts/audit_container_image.py"
       - "scripts/collect_apk_doc_notices.sh"
       - "scripts/install_apk_doc_packages.sh"
-      - "tests/**"
       - "docs/legal/**"
       - "apps/paper-plugin/**"
       - ".github/workflows/paper-plugin.yml"
@@ -43,6 +42,8 @@ on:
       - "apps/paper-plugin/**"
       - ".github/workflows/paper-plugin.yml"
       - ".github/workflows/container-build.yml"
+      - ".github/workflows/release-images.yml"
+      - "tests/**"
 
 permissions:
   contents: read
