@@ -4,7 +4,7 @@ set -euo pipefail
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 checksums_file="${project_dir}/gradle/paper-api-checksums.sha256"
 gradle_home="${GRADLE_USER_HOME:-${HOME}/.gradle}"
-cache_dir="${gradle_home}/caches/modules-2/files-2.1/io.papermc.paper/paper-api/1.21.4-R0.1-SNAPSHOT"
+cache_dir="${gradle_home}/caches/modules-2/files-2.1/io.papermc.paper/paper-api/26.3.build.277-stable"
 
 if [[ ! -d "${cache_dir}" ]]; then
   echo "Paper API dependency cache not found: ${cache_dir}" >&2

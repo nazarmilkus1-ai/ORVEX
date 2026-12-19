@@ -1,6 +1,7 @@
 mod agent;
 mod auth;
 mod config;
+mod dead_letters;
 mod error;
 mod identity;
 mod observability;
@@ -70,6 +71,8 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         config.totp_encryption_key,
         config.social_providers.clone(),
     );
+    let protected_dead_letter_routes =
+        build_protected_dead_letter_routes(database.pool().clone(), auth_state.clone());
     let agent_state = AgentState::new(database.pool().clone());
     let public_agent_routes = agent::public_routes().with_state(agent_state.clone());
     let protected_agent_routes = agent::protected_routes()
@@ -120,6 +123,7 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         .merge(protected_identity_routes)
         .merge(public_agent_routes)
         .merge(protected_agent_routes)
+        .merge(protected_dead_letter_routes)
         .merge(protected_routes)
         .fallback(|| async { ApiError::not_found().into_response() })
         .with_state(state.clone())
@@ -143,6 +147,16 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     state.database.close().await;
     result?;
     Ok(())
+}
+
+fn build_protected_dead_letter_routes(
+    pool: sqlx::PgPool,
+    auth_state: AuthState,
+) -> Router<AppState> {
+    let dead_letter_state = dead_letters::DeadLetterState::new(pool);
+    dead_letters::protected_routes()
+        .route_layer(middleware::from_fn_with_state(auth_state, authenticate))
+        .with_state(dead_letter_state)
 }
 
 async fn liveness() -> Json<HealthResponse> {

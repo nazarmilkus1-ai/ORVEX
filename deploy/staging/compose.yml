@@ -1,19 +1,19 @@
 services:
   postgres:
     image: postgres:17
-    restart: unless-stopped
+    profiles: ["ci"]
     environment:
-      POSTGRES_DB: orvex
       POSTGRES_USER: orvex
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    volumes:
-      - orvex-postgres:/var/lib/postgresql/data
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: orvex
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U orvex -d orvex"]
       interval: 5s
       timeout: 5s
-      retries: 12
-    networks: [orvex-internal]
+      retries: 20
+    networks:
+      shared-db:
+        aliases: [shared-postgres]
 
   api:
     build:
@@ -24,7 +24,7 @@ services:
       ORVEX_BIND: 0.0.0.0
       ORVEX_PORT: 8080
       ORVEX_LOG: ${ORVEX_LOG:-info}
-      ORVEX_DATABASE_URL: postgres://orvex:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/orvex
+      ORVEX_DATABASE_URL: postgres://orvex:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@shared-postgres:5432/orvex
       ORVEX_DB_MAX_CONNECTIONS: ${ORVEX_DB_MAX_CONNECTIONS:-10}
       ORVEX_DB_ACQUIRE_TIMEOUT_SECONDS: ${ORVEX_DB_ACQUIRE_TIMEOUT_SECONDS:-5}
       ORVEX_JWT_SECRET: ${ORVEX_JWT_SECRET:?Set ORVEX_JWT_SECRET}
@@ -44,16 +44,13 @@ services:
       ORVEX_TELEGRAM_REDIRECT_URI: ${ORVEX_TELEGRAM_REDIRECT_URI:-}
     ports:
       - "127.0.0.1:18080:8080"
-    depends_on:
-      postgres:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 20s
-    networks: [orvex-internal]
+    networks: [orvex-internal, shared-db]
 
   dashboard:
     build:
@@ -76,7 +73,7 @@ services:
       dockerfile: apps/worker/Dockerfile
     restart: unless-stopped
     environment:
-      ORVEX_DATABASE_URL: postgres://orvex:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/orvex
+      ORVEX_DATABASE_URL: postgres://orvex:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@shared-postgres:5432/orvex
       ORVEX_LOG: ${ORVEX_LOG:-info}
       ORVEX_WORKER_ID: ${ORVEX_WORKER_ID:-email-worker-1}
       ORVEX_WORKER_POLL_MS: ${ORVEX_WORKER_POLL_MS:-1000}
@@ -86,16 +83,13 @@ services:
       ORVEX_SMTP_PASSWORD: ${ORVEX_SMTP_PASSWORD:-disabled}
       ORVEX_EMAIL_FROM: ${ORVEX_EMAIL_FROM:-ORVEX <no-reply@invalid.invalid>}
       ORVEX_PUBLIC_BASE_URL: ${ORVEX_PUBLIC_BASE_URL:?Set HTTPS ORVEX_PUBLIC_BASE_URL}
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks: [orvex-internal]
-
-volumes:
-  orvex-postgres:
+    networks: [orvex-internal, shared-db]
 
 networks:
   orvex-internal:
     ipam:
       config:
         - subnet: ${ORVEX_STAGING_SUBNET:-172.30.0.0/24}
+  shared-db:
+    external: true
+    name: shared-db

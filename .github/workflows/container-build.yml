@@ -13,6 +13,7 @@ on:
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
+      - "deploy/production/**"
       - "deploy/backup/**"
       - "scripts/audit_container_image.py"
       - "scripts/collect_apk_doc_notices.sh"
@@ -32,6 +33,7 @@ on:
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
+      - "deploy/production/**"
       - "deploy/backup/**"
       - "scripts/audit_container_image.py"
       - "scripts/collect_apk_doc_notices.sh"
@@ -81,14 +83,25 @@ jobs:
         run: |
           cp deploy/staging/.env.example deploy/staging/.env
           docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml config --quiet
+          docker compose --env-file deploy/staging/.env -f deploy/staging/compose.upstream.yml config --quiet
       - name: Validate staging preflight and functional smoke scripts
         run: |
+          set -euo pipefail
           bash -n deploy/staging/preflight.sh
           bash -n deploy/staging/smoke-test.sh
           if bash deploy/staging/preflight.sh; then
             echo "Preflight unexpectedly accepted the example environment."
             exit 1
           fi
+          sed -i \
+            -e "s#^POSTGRES_PASSWORD=.*#POSTGRES_PASSWORD=$(openssl rand -hex 32)#" \
+            -e "s#^ORVEX_JWT_SECRET=.*#ORVEX_JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')#" \
+            -e "s#^ORVEX_TOTP_ENCRYPTION_KEY=.*#ORVEX_TOTP_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n')#" \
+            -e 's#^ORVEX_CORS_ALLOWED_ORIGINS=.*#ORVEX_CORS_ALLOWED_ORIGINS=https://staging.invalid#' \
+            -e 's#^ORVEX_PUBLIC_BASE_URL=.*#ORVEX_PUBLIC_BASE_URL=https://staging.invalid#' \
+            deploy/staging/.env
+          bash deploy/staging/preflight.sh
+          ORVEX_COMPOSE_FILE=compose.upstream.yml bash deploy/staging/preflight.sh
           rm -f deploy/staging/.env
       - name: Verify environment files are ignored
         run: |
@@ -100,6 +113,137 @@ jobs:
             exit 1
           fi
 
+  production-config:
+    name: Validate production Compose and secret-file contract
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            | tar -xz --strip-components=1
+      - name: Create disposable production configuration
+        working-directory: deploy/production
+        run: |
+          set -euo pipefail
+          umask 077
+          cp .env.example .env
+          sed -i \
+            -e 's#ORVEX_DOMAIN=.*#ORVEX_DOMAIN=ci.invalid#' \
+            -e 's#ACME_EMAIL=.*#ACME_EMAIL=ci@invalid.example#' \
+            -e 's#CADDY_IMAGE=.*#CADDY_IMAGE=caddy:2@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#POSTGRES_IMAGE=.*#POSTGRES_IMAGE=postgres:17@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#PROMETHEUS_IMAGE=.*#PROMETHEUS_IMAGE=prom/prometheus:v3.9.1@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#GRAFANA_IMAGE=.*#GRAFANA_IMAGE=grafana/grafana:12.3.1@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#ALERTMANAGER_IMAGE=.*#ALERTMANAGER_IMAGE=prom/alertmanager:v0.28.1@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#ORVEX_API_IMAGE=.*#ORVEX_API_IMAGE=ghcr.io/nazarmilkus1-ai/orvex-api:0.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#ORVEX_WORKER_IMAGE=.*#ORVEX_WORKER_IMAGE=ghcr.io/nazarmilkus1-ai/orvex-worker:0.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            -e 's#ORVEX_DASHBOARD_IMAGE=.*#ORVEX_DASHBOARD_IMAGE=ghcr.io/nazarmilkus1-ai/orvex-dashboard:0.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000#' \
+            .env
+          mkdir -p secrets
+          chmod 700 secrets
+          printf 'ci-db-password\n' > secrets/postgres_password
+          printf 'postgres://orvex:ci-db-password@postgres:5432/orvex\n' > secrets/api_database_url
+          printf 'ci-jwt-secret-with-at-least-32-bytes\n' > secrets/jwt_secret
+          openssl rand -base64 32 | tr -d '\n' > secrets/totp_encryption_key
+          : > secrets/smtp_password
+          : > secrets/google_client_secret
+          : > secrets/discord_client_secret
+          : > secrets/telegram_client_secret
+          printf 'ci-grafana-password\n' > secrets/grafana_admin_password
+          printf 'https://alerts.ci.invalid/webhook\n' > secrets/alertmanager_webhook_url
+          sudo chown root:10001 secrets
+          sudo chmod 710 secrets
+          sudo chown root:0 secrets/postgres_password
+          sudo chmod 400 secrets/postgres_password
+          sudo chown root:10001 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret secrets/grafana_admin_password secrets/alertmanager_webhook_url
+          sudo chmod 440 secrets/api_database_url secrets/jwt_secret secrets/totp_encryption_key secrets/smtp_password secrets/google_client_secret secrets/discord_client_secret secrets/telegram_client_secret secrets/grafana_admin_password secrets/alertmanager_webhook_url
+          sudo chown root:root .env
+          sudo chmod 600 .env
+      - name: Validate Dashboard security headers
+        run: |
+          set -euo pipefail
+          grep -Fq "Content-Security-Policy" apps/dashboard/nginx.conf
+          grep -Fq "script-src 'self'" apps/dashboard/nginx.conf
+          grep -Fq "connect-src 'self'" apps/dashboard/nginx.conf
+          grep -Fq "https://fonts.googleapis.com" apps/dashboard/nginx.conf
+          grep -Fq "https://fonts.gstatic.com" apps/dashboard/nginx.conf
+          if grep -Eq "script-src[^;]*unsafe-inline|script-src[^;]*unsafe-eval" apps/dashboard/nginx.conf; then
+            echo "Dashboard CSP must not allow inline or evaluated scripts."
+            exit 1
+          fi
+      - name: Validate production preflight
+        working-directory: deploy/production
+        run: |
+          bash -n preflight.sh
+          sudo bash preflight.sh
+          sudo chmod 640 .env
+          if sudo bash preflight.sh; then
+            echo "Preflight unexpectedly accepted a group-readable environment file."
+            exit 1
+          fi
+          sudo chmod 600 .env
+          sudo cp -a secrets secrets-alt
+          sudo sed -i 's#^ORVEX_SECRETS_DIR=.*#ORVEX_SECRETS_DIR=./secrets-alt#' .env
+          sudo bash preflight.sh
+          sudo sed -i 's#^ORVEX_SECRETS_DIR=.*#ORVEX_SECRETS_DIR=./secrets#' .env
+          sudo rm -rf secrets-alt
+          if sudo bash preflight.sh --email; then
+            echo "Email preflight unexpectedly accepted an empty SMTP password."
+            exit 1
+          fi
+          sudo sed -i \
+            -e 's#ORVEX_SMTP_RELAY=.*#ORVEX_SMTP_RELAY=smtp.ci.invalid#' \
+            -e 's#ORVEX_SMTP_USERNAME=.*#ORVEX_SMTP_USERNAME=ci-user#' \
+            -e 's#ORVEX_EMAIL_FROM=.*#ORVEX_EMAIL_FROM=ORVEX <ci@invalid.example>#' \
+            .env
+          printf 'ci-smtp-password\n' | sudo tee secrets/smtp_password >/dev/null
+          sudo chown root:10001 secrets/smtp_password
+          sudo chmod 440 secrets/smtp_password
+          sudo bash preflight.sh --email
+          sudo bash preflight.sh --monitoring
+          printf 'http://insecure.ci.invalid/webhook\n' | sudo tee secrets/alertmanager_webhook_url >/dev/null
+          if sudo bash preflight.sh --monitoring; then
+            echo "Monitoring preflight unexpectedly accepted a non-HTTPS webhook."
+            exit 1
+          fi
+          printf 'https://alerts.ci.invalid/webhook\n' | sudo tee secrets/alertmanager_webhook_url >/dev/null
+          sudo bash preflight.sh --monitoring
+          printf 'ORVEX_DOMAIN=attacker.invalid\n' | sudo tee -a .env >/dev/null
+          if sudo bash preflight.sh; then
+            echo "Preflight unexpectedly accepted a duplicate environment key."
+            exit 1
+          fi
+      - name: Validate Prometheus and Alertmanager configuration
+        working-directory: deploy/production
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint=promtool \
+            -v "$PWD/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+            -v "$PWD/monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro" \
+            prom/prometheus:v3.9.1 check config /etc/prometheus/prometheus.yml
+          docker run --rm --entrypoint=promtool \
+            -v "$PWD/monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro" \
+            prom/prometheus:v3.9.1 check rules /etc/prometheus/alert_rules.yml
+          docker run --rm --entrypoint=amtool \
+            -v "$PWD/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" \
+            -v "$PWD/secrets/alertmanager_webhook_url:/run/secrets/alertmanager_webhook_url:ro" \
+            prom/alertmanager:v0.28.1 check-config /etc/alertmanager/alertmanager.yml
+      - name: Verify secret material stays ignored
+        run: |
+          git init -q
+          git check-ignore -q --no-index deploy/production/.env
+          sudo git -c safe.directory="$GITHUB_WORKSPACE" check-ignore -q --no-index deploy/production/secrets/postgres_password
+          if git check-ignore -q --no-index deploy/production/.env.example; then
+            echo "The production environment example must remain trackable."
+            exit 1
+          fi
+          rm -f deploy/production/.env
+          sudo rm -rf deploy/production/secrets
   build-images:
     name: Build ${{ matrix.image }} image
     runs-on: ubuntu-latest
@@ -174,22 +318,41 @@ jobs:
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
-          gradle-version: "8.10.2"
+          gradle-version: "9.9.4"
       - name: Build ORVEX Paper plugin
-        run: gradle -p apps/paper-plugin clean build shadowJar
-      - name: Download Paper 1.21.4 server
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            log_file="${RUNNER_TEMP}/paper-gradle-${attempt}.log"
+            if gradle -p apps/paper-plugin clean build shadowJar 2>&1 | tee "${log_file}"; then
+              exit 0
+            fi
+            if ! grep -Eqi 'HTTP 429|status code 429|Too Many Requests|HTTP 502|status code 502|Bad Gateway' "${log_file}"; then
+              echo "Gradle failed for a reason other than Maven rate limiting; not retrying."
+              exit 1
+            fi
+            if [ "${attempt}" -eq 6 ]; then
+              echo "Maven Central rate limiting persisted after six Gradle attempts."
+              exit 1
+            fi
+            delay=$((attempt * 30))
+            echo "Maven Central returned HTTP 429. Retrying Gradle in ${delay}s (attempt ${attempt}/6)."
+            sleep "${delay}"
+          done
+      - name: Download Paper 26.3 server
         run: |
           builds="$(curl --fail --silent --show-error \
             --header "User-Agent: ORVEX-CI/1.0 (+https://github.com/nazarmilkus1-ai/ORVEX)" \
             --header "Accept: application/json" \
-            https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds)"
-          download="$(jq -cer 'first(.[] | select(.channel == "STABLE") | .downloads."server:default")' <<< "$builds")"
+            https://fill.papermc.io/v3/projects/paper/versions/26.3/builds)"
+          download="$(jq -cer 'first(.[] | select(.id == 277 and .channel == "STABLE") | .downloads."server:default")' <<< "$builds")"
           paper_url="$(jq -er '.url' <<< "$download")"
           paper_sha256="$(jq -er '.checksums.sha256' <<< "$download")"
-          paper_jar="${RUNNER_TEMP}/paper-1.21.4.jar"
+          paper_jar="${RUNNER_TEMP}/paper-26.3.jar"
           curl --fail --location --silent --show-error "$paper_url" --output "$paper_jar"
           echo "$paper_sha256  $paper_jar" | sha256sum --check --status
       - name: Create disposable staging secrets
@@ -209,9 +372,22 @@ jobs:
       - name: Validate staging configuration
         working-directory: deploy/staging
         run: bash preflight.sh
-      - name: Build and start staging stack
+      - name: Start disposable CI PostgreSQL and staging stack
         working-directory: deploy/staging
-        run: docker compose --env-file .env -f compose.yml up --build -d
+        run: |
+          set -euo pipefail
+          docker network create shared-db
+          docker compose --profile ci --env-file .env -f compose.yml up -d postgres
+          ready=false
+          for attempt in $(seq 1 60); do
+            if docker compose --profile ci --env-file .env -f compose.yml exec -T postgres pg_isready -U orvex -d orvex; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+          docker compose --profile ci --env-file .env -f compose.yml up --build -d api dashboard
       - name: Verify API readiness through Dashboard
         run: |
           ready=false
@@ -234,7 +410,7 @@ jobs:
       - name: Exercise identity and server lifecycle
         working-directory: deploy/staging
         env:
-          ORVEX_PAPER_JAR: ${{ runner.temp }}/paper-1.21.4.jar
+          ORVEX_PAPER_JAR: ${{ runner.temp }}/paper-26.3.jar
           ORVEX_PLUGIN_JAR: ${{ github.workspace }}/apps/paper-plugin/build/libs/orvex-paper-plugin-0.1.0.jar
           ORVEX_SMOKE_ORIGIN: https://staging.invalid
         run: bash smoke-test.sh
@@ -242,7 +418,8 @@ jobs:
         if: always()
         run: |
           if [ -f deploy/staging/.env ]; then
-            docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml down --volumes --remove-orphans
+            docker compose --profile ci --env-file deploy/staging/.env -f deploy/staging/compose.yml down --volumes --remove-orphans
+            docker network rm shared-db >/dev/null 2>&1 || true
             rm -f deploy/staging/.env
           fi
 
