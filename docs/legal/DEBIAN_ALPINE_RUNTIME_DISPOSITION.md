@@ -71,15 +71,17 @@ That is not yet a complete binary-to-source license conclusion. The highest-effo
 
 ### tzdata 2025b-r0
 
-Evidence in the exact artifact:
+Evidence in the exact artifact and pinned Alpine recipe:
 
 - Runtime package inventory records `tzdata 2025b-r0` with `license_declared=LicenseRef-Public-Domain`, `license_concluded=NOASSERTION`.
-- Installed APK database maps the package to Alpine aports commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`.
-- The exact image contains the upstream tzdata `LICENSE` text and the separate BSD 3-Clause notice for the strftime-derived files in the curated ORVEX notice bundle.
-- The LICENSE says the tz code and data are public domain unless otherwise specified, and identifies the strftime-derived files as BSD 3-Clause.
-- The package notice map still reports no package-owned direct notice path. The curated notice is included in the final image, but it is not a file owned by the APK package.
+- Installed APK database maps the package to Alpine aports commit [`c4a545b4457088daf2edfe933fecbaa8eeb774a4`](https://github.com/alpinelinux/aports/commit/c4a545b4457088daf2edfe933fecbaa8eeb774a4).
+- The exact `main/tzdata/APKBUILD` at that commit declares `license="Public-Domain"`, pins the IANA tzcode/tzdata 2025b source archives by SHA-512, and splits `tzdata-utils` from the main package.
+- Its `package()` installs generated timezone data under `/usr/share/zoneinfo` and the zone tables. Its `utils()` moves `/usr/bin` and `/usr/sbin` into the separate utils package.
+- The exact runtime artifact's `package-files.csv` lists 603 installed paths for tzdata, all under `usr/share/zoneinfo/`. No `date.c`, `newstrftime.3`, `strftime.c`, `zic`, `zdump` or other utility executable appears in the tzdata runtime package file list.
+- The curated ORVEX notice bundle contains the upstream tzdata `LICENSE` and separate BSD 3-Clause notice. The LICENSE says tz code and data are public domain unless otherwise specified, and identifies the strftime-derived files as BSD 3-Clause.
+- The package notice map reports no package-owned direct notice path. The curated notice is nevertheless present in the final image.
 
-**Disposition:** The prior missing-license-text gap is materially improved. The source recipe is pinned and the license text plus separate BSD notice are delivered in the image. The package remains unresolved because the artifact's file inventory has not yet been correlated against the source exception list to prove whether any strftime-derived files are included in the installed runtime package. Do not replace `LicenseRef-Public-Domain` or change `license_concluded` in this pass.
+**Disposition:** The source recipe, package split, exact runtime file inventory and delivered license/exception texts now establish that this runtime package consists of timezone data files, not the separately licensed tzcode utilities or strftime source files. The previous source-exception file correlation blocker is closed at the package-content level. The scanner's `LicenseRef-Public-Domain` remains a custom reference and `license_concluded` remains `NOASSERTION`. Keep both SBOM values unchanged until the project's SPDX representation policy is reviewed and tested. This is technical evidence, not legal clearance.
 
 ### NGINX and four modules
 
