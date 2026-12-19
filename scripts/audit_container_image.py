@@ -441,6 +441,45 @@ def debian_copyright_license_references(document):
 
 
 
+
+def classify_debian_copyright(content):
+    """Classify DEP-5 versus legacy/unstructured Debian copyright documents."""
+    document = parse_debian_copyright(content)
+    format_uri = document["header"]["fields"].get("format", "") if document.get("header") else ""
+    if format_uri.rstrip("/").endswith("copyright-format/1.0") or document["file_stanzas"]:
+        status = "DEP5_FORMAT"
+    else:
+        status = "LEGACY_UNSTRUCTURED"
+    return {
+        "status": status,
+        "format_uri": format_uri,
+        "paragraph_count": document["paragraph_count"],
+        "line_count": len(content.splitlines()),
+        "byte_count": len(content.encode("utf-8")),
+        "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+    }
+
+
+def build_debian_copyright_document_rows(package_notice_rows, notice_files):
+    """Record format/status and immutable digest for every mapped Debian copyright document."""
+    rows = []
+    seen = set()
+    for package, version, ecosystem, source_package, notice_path, mapping_status, notice_kind in package_notice_rows:
+        if ecosystem != "deb" or not notice_path or notice_kind != "COPYRIGHT_NOTICE":
+            continue
+        key = (package, version, notice_path)
+        if key in seen or notice_path not in notice_files:
+            continue
+        seen.add(key)
+        metadata = classify_debian_copyright(notice_files[notice_path])
+        rows.append((
+            package, version, source_package, notice_path, mapping_status,
+            metadata["status"], metadata["format_uri"], metadata["paragraph_count"],
+            metadata["line_count"], metadata["byte_count"], metadata["sha256"],
+        ))
+    return rows
+
+
 def build_debian_copyright_stanza_rows(package_notice_rows, notice_files):
     """Expand mapped Debian copyright documents into auditable DEP-5 rows."""
     rows = []
@@ -624,6 +663,17 @@ def main():
         path: (notices_dir / filename).read_text(encoding="utf-8", errors="replace")
         for path, filename, _size, _digest in notice_rows
     }
+    debian_document_rows = build_debian_copyright_document_rows(
+        package_notice_rows, notice_file_contents
+    )
+    with (args.output_dir / "debian-copyright-document-status.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow([
+            "binary_package", "binary_version", "source_package", "notice_path",
+            "mapping_status", "document_format_status", "format_uri", "paragraph_count",
+            "line_count", "byte_count", "notice_sha256",
+        ])
+        writer.writerows(debian_document_rows)
     debian_copyright_rows = build_debian_copyright_stanza_rows(
         package_notice_rows, notice_file_contents
     )
@@ -726,6 +776,7 @@ def main():
               "- Debian /usr/share/common-licenses files are bundled as shared reference texts. Their presence does not prove that a particular package or installed file is governed by that license; correlate each reference with the package copyright file and source-file stanza.",
               "- Legal files outside the scanned directories or with non-standard names may not be detected.",
               "- Debian source-package names are read from dpkg status metadata; Alpine source origins and aports Git commit IDs are read from the APK installed database. A commit ID pins the source-recipe repository snapshot, not the license of each installed binary or notice coverage; shared-source notice candidates still require file-level source mapping.",
+              "- debian-copyright-document-status.csv classifies mapped Debian copyright documents as DEP5_FORMAT or LEGACY_UNSTRUCTURED. Legacy documents are preserved in the extracted notices bundle and are not converted into inferred file/license stanzas. Their presence is not a license-compatibility conclusion.",
               "- Installed-file mappings are sourced from dpkg .list files or the Alpine installed database. They are package-manager records, not proof of source-file licensing or notice coverage.",
               "- Alpine documentation notices are sourced from exact-version -doc subpackages selected for runtime source origins. The docs meta package supplies the baseline, and matching source-version packages are added separately. Only legal-named files are bundled; unrelated manuals and documentation stay outside the runtime image.",
               "- The image build toolchain and intermediate builder-stage packages are excluded because they are not part of this final runtime image.",
