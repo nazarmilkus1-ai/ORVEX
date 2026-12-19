@@ -252,3 +252,10 @@ Dashboard artifact `17303770874` from Container Build run `50472118513` records 
 Upstream 3.0.4 LICENSE.md assigns the libjpeg API to IJG, the TurboJPEG API/programs to Modified BSD-3-Clause, and states that zlib terms for SIMD code are subsumed by IJG in the libjpeg API context. The exact-version shared target definition assembles `jpeg` from `JPEG_SOURCES` and SIMD objects. This supports an IJG candidate for the two installed runtime paths. The complete upstream LICENSE.md, including the binary-distribution IJG attribution wording, is present in the generated Alpine notice bundle.
 
 The original package-level SBOM expression `BSD-3-Clause AND IJG AND Zlib` remains unchanged. The evidence does not reconstruct ELF object provenance and is not legal clearance. Detailed source and package evidence: [ALPINE_LIBJPEG_TURBO_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_LIBJPEG_TURBO_RUNTIME_SOURCE_EVIDENCE.md).
+
+
+### Exact-head AOM runtime artifact correlation — PR #7 HEAD a36c28c, 19 Dec 2026
+
+Container Build run `50474393855` completed the Dashboard image build and uploaded artifact `17303728651` (ZIP digest `sha256:0c4f866095c8efad565d5d14af4fe82a141a06f4e567c7ed445dc7f888c9c8c3`). The artifact identifies `aom-libs 3.11.0-r0` in Alpine 3.21.3 and records exactly two installed runtime paths: `usr/lib/libaom.so.3` and `usr/lib/libaom.so.3.11.0`. Its notice map has separate license-text and patent-notice entries for source package `aom`.
+
+The inventory retains `LicenseRef-AND AND BSD-2-Clause AND LicenseRef-custom`, with `NOASSERTION` and unresolved `LicenseRef-AND` / `LicenseRef-custom`. Exact version-pinned Alpine and upstream source evidence, including the separate AOM Patent License 1.0, is recorded in [ALPINE_AOM_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_AOM_RUNTIME_SOURCE_EVIDENCE.md). This correlation does not resolve the custom identifiers or establish ELF object-to-source provenance. No SPDX expression was changed and no legal clearance is claimed.
