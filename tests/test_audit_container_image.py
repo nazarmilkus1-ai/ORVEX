@@ -49,6 +49,41 @@ Version: 1.0
             "libgcc-s1": "gcc-12",
         })
 
+    def test_records_exact_source_version_and_binary_version_fallback(self):
+        status = """Package: gcc-12-base
+Status: install ok installed
+Version: 12.2.0-14+deb12u1
+
+Package: libgcc-s1
+Status: install ok installed
+Version: 12.2.0-14+deb12u1
+Source: gcc-12 (12.2.0-14+deb12u1)
+
+Package: renamed-source
+Status: install ok installed
+Version: 1:2.0-3
+Source: source-name
+"""
+        self.assertEqual(AUDIT.parse_dpkg_source_metadata(status), {
+            "gcc-12-base": ("gcc-12-base", "12.2.0-14+deb12u1", "BINARY_VERSION_EQUALS_SOURCE_VERSION"),
+            "libgcc-s1": ("gcc-12", "12.2.0-14+deb12u1", "SOURCE_FIELD_VERSION"),
+            "renamed-source": ("source-name", "1:2.0-3", "BINARY_VERSION_EQUALS_SOURCE_VERSION"),
+        })
+
+    def test_builds_debian_source_rows_and_keeps_missing_metadata_visible(self):
+        packages = [
+            {"name": "libgcc-s1", "versionInfo": "12.2.0-14+deb12u1",
+             "externalRefs": [{"referenceLocator": "pkg:deb/debian/libgcc-s1@12.2.0-14+deb12u1"}]},
+            {"name": "unknown", "versionInfo": "1.0",
+             "externalRefs": [{"referenceLocator": "pkg:deb/debian/unknown@1.0"}]},
+        ]
+        self.assertEqual(AUDIT.build_debian_source_rows(packages, {
+            "libgcc-s1": ("gcc-12", "12.2.0-14+deb12u1", "SOURCE_FIELD_VERSION")
+        }), [
+            ("unknown", "1.0", "", "", "SOURCE_METADATA_MISSING"),
+            ("libgcc-s1", "12.2.0-14+deb12u1", "gcc-12", "12.2.0-14+deb12u1", "SOURCE_FIELD_VERSION"),
+        ])
+
 
 class InstalledPathFilteringTests(unittest.TestCase):
     def test_filters_directory_entries_and_uninstalled_paths(self):
@@ -358,6 +393,8 @@ R:UTC
         self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/PATENTS"), "PATENT_NOTICE")
         self.assertEqual(AUDIT.notice_kind_from_path("usr/share/doc/aom/copyrights.txt"), "COPYRIGHT_NOTICE")
         self.assertEqual(AUDIT.notice_kind_from_path("usr/share/licenses/nginx/COPYRIGHT"), "COPYRIGHT_NOTICE")
+        self.assertEqual(AUDIT.notice_kind_from_path("usr/share/common-licenses/GPL-2"), "LICENSE_TEXT")
+        self.assertEqual(AUDIT.notice_kind_from_path("usr/share/common-licenses/LGPL-2.1"), "LICENSE_TEXT")
 
     def test_patent_only_shared_source_candidate_is_not_a_license_text(self):
         package = {
@@ -379,3 +416,139 @@ R:UTC
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DebianCopyrightFormatTests(unittest.TestCase):
+    def test_parses_header_multiple_file_patterns_and_multiline_fields(self):
+        content = """Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Demo
+
+Files: src/*.c debian/*
+Copyright: 2024 Example Authors
+           2025 Example Contributors
+License: GPL-2+
+
+Files: third_party/lib/*
+Copyright: Upstream Authors
+License: MIT
+
+License: GPL-2+
+ This program is free software.
+ .
+ You may redistribute it under the terms of GPL version 2 or later.
+
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining a copy.
+"""
+        document = AUDIT.parse_debian_copyright(content)
+        self.assertEqual(document["header"]["fields"]["format"],
+                         "https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/")
+        self.assertEqual(document["file_stanzas"][0]["file_patterns"], ["src/*.c", "debian/*"])
+        self.assertEqual(
+            document["file_stanzas"][0]["copyright"],
+            "2024 Example Authors\n2025 Example Contributors",
+        )
+        self.assertEqual(document["file_stanzas"][0]["license_expression"], "GPL-2+")
+        self.assertEqual(document["file_stanzas"][1]["file_patterns"], ["third_party/lib/*"])
+        self.assertEqual(len(document["license_paragraphs"]), 2)
+
+    def test_preserves_license_text_and_dot_continuation_lines(self):
+        content = """Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+
+Files: *
+Copyright: Example
+License: Expat
+
+License: Expat
+ Permission is hereby granted.
+ .
+ THE SOFTWARE IS PROVIDED AS IS.
+"""
+        document = AUDIT.parse_debian_copyright(content)
+        license = document["license_paragraphs"][0]["fields"]["license"]
+        self.assertIn("\n.\n", license)
+        self.assertIn("THE SOFTWARE IS PROVIDED AS IS.", license)
+
+    def test_does_not_treat_paragraph_without_files_as_file_scope(self):
+        content = """Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+
+Comment: Global project note
+ This paragraph is descriptive only.
+"""
+        document = AUDIT.parse_debian_copyright(content)
+        self.assertEqual(document["file_stanzas"], [])
+        self.assertEqual(document["license_paragraphs"], [])
+
+
+
+
+class DebianCopyrightStanzaEvidenceTests(unittest.TestCase):
+    def test_expands_package_notice_map_into_file_and_license_reference_rows(self):
+        content = """Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n\nFiles: src/*.c debian/*\nCopyright: Example Authors\nLicense: GPL-2+\n\nLicense: GPL-2+\n This program is free software.\n .\n License terms follow.\n"""
+        notice_path = "usr/share/doc/demo/copyright"
+        package_rows = [("demo", "1.0", "deb", "demo", notice_path, "DIRECT_PACKAGE_PATH_MATCH", "COPYRIGHT_NOTICE")]
+        rows = AUDIT.build_debian_copyright_stanza_rows(package_rows, {notice_path: content})
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][5:9], ("FILES", 3, "src/*.c debian/*", "GPL-2+"))
+        self.assertEqual(rows[1][5], "LICENSE_REFERENCE")
+        self.assertIn("License terms follow.", rows[1][10])
+        self.assertEqual(len(rows[0][12]), 64)
+
+    def test_ignores_non_debian_and_non_copyright_notice_rows(self):
+        package_rows = [
+            ("demo", "1", "apk", "demo", "notice", "DIRECT_PACKAGE_PATH_MATCH", "COPYRIGHT_NOTICE"),
+            ("demo", "1", "deb", "demo", "notice", "DIRECT_PACKAGE_PATH_MATCH", "LICENSE_TEXT"),
+            ("demo", "1", "deb", "demo", "", "NO_DIRECT_MATCH", "NONE"),
+        ]
+        self.assertEqual(AUDIT.build_debian_copyright_stanza_rows(package_rows, {"notice": "Files: *\\nLicense: MIT\\n"}), [])
+
+class DebianLegacyCopyrightFormatTests(unittest.TestCase):
+    def test_classifies_legacy_document_without_inventing_file_scope(self):
+        content = """This package was debianized by Example.
+Copyright 2001-2024 Example Authors.
+
+The GCC runtime libraries are covered by their respective upstream
+license terms. This document is retained as legacy copyright text.
+"""
+        metadata = AUDIT.classify_debian_copyright(content)
+        self.assertEqual(metadata["status"], "LEGACY_UNSTRUCTURED")
+        self.assertEqual(metadata["format_uri"], "")
+        self.assertEqual(metadata["line_count"], 5)
+        self.assertEqual(metadata["byte_count"], len(content.encode("utf-8")))
+        self.assertEqual(len(metadata["sha256"]), 64)
+        document = AUDIT.parse_debian_copyright(content)
+        self.assertEqual(document["file_stanzas"], [])
+        self.assertEqual(document["license_paragraphs"], [])
+
+    def test_classifies_dep5_even_when_file_stanzas_are_empty(self):
+        content = """Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+
+Comment: No package-specific file stanza is declared.
+"""
+        metadata = AUDIT.classify_debian_copyright(content)
+        self.assertEqual(metadata["status"], "DEP5_FORMAT")
+        self.assertTrue(metadata["format_uri"].endswith("copyright-format/1.0/"))
+
+    def test_builds_status_rows_for_legacy_documents_without_claiming_license_mapping(self):
+        notice_path = "usr/share/doc/gcc-12-base/copyright"
+        content = "Legacy copyright text." + chr(10) + "Copyright 2024 Example." + chr(10)
+        package_rows = [
+            ("gcc-12-base", "12.2.0", "deb", "gcc-12", notice_path,
+             "DIRECT_PACKAGE_PATH_MATCH", "COPYRIGHT_NOTICE"),
+            ("libgcc-s1", "12.2.0", "deb", "gcc-12", notice_path,
+             "SHARED_SOURCE_PACKAGE_CANDIDATE", "COPYRIGHT_NOTICE"),
+        ]
+        rows = AUDIT.build_debian_copyright_document_rows(
+            package_rows, {notice_path: content}
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][5], "LEGACY_UNSTRUCTURED")
+        self.assertEqual(rows[1][4], "SHARED_SOURCE_PACKAGE_CANDIDATE")
+        self.assertEqual(rows[0][10], rows[1][10])
+
+    def test_ignores_non_copyright_notice_kinds(self):
+        rows = AUDIT.build_debian_copyright_document_rows(
+            [("demo", "1", "deb", "demo", "license", "DIRECT_PACKAGE_PATH_MATCH", "LICENSE_TEXT")],
+            {"license": "License text"},
+        )
+        self.assertEqual(rows, [])
