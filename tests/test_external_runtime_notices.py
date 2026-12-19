@@ -25,7 +25,7 @@ SOURCE_FILES = {
 class ExternalRuntimeNoticeTests(unittest.TestCase):
     def test_manifest_rows_are_versioned_and_notice_bytes_match(self):
         with MANIFEST.open(newline="", encoding="utf-8") as handle:
-            rows = list(csv.DictReader(handle, delimiter="\\t"))
+            rows = list(csv.DictReader(handle, delimiter="\t"))
 
         self.assertEqual(len(rows), 12)
         self.assertEqual(
@@ -54,7 +54,7 @@ class ExternalRuntimeNoticeTests(unittest.TestCase):
 
     def test_dashboard_image_copies_every_unique_external_notice_and_manifest(self):
         with MANIFEST.open(newline="", encoding="utf-8") as handle:
-            rows = list(csv.DictReader(handle, delimiter="\\t"))
+            rows = list(csv.DictReader(handle, delimiter="\t"))
         dockerfile = DOCKERFILE.read_text(encoding="utf-8")
 
         for source_name in set(SOURCE_FILES.values()):
