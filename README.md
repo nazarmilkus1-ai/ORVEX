@@ -120,7 +120,7 @@ The latest completed full staging verification on PR #16 exercised a disposable 
 
 This proves the tested CI scenario on its recorded commit. It does not prove production readiness.
 
-The README update passed all 11 checks on exact PR #16 HEAD 42855edb90169eaca92e0c099a3140c05a2b80de3375ddf2279894c9cd851a64, including the full disposable Paper 26.3 / Java 25 staging smoke. This is CI validation of that commit, not production approval. See the [Container Build run](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50396264106).
+The latest full staging verification passed on PR #16 commit `5f8f48cda10b8956472b4bf52491e261cb95c9a22b27c81cdb256472fc97d31d`. All four exact-head workflows passed: Rust CI, Paper Plugin CI, Dashboard CI, and Container Build. Container Build completed all 8 jobs, including production Compose and secret-file checks, encrypted PostgreSQL backup/retention/restore, three container image builds with SPDX SBOM/runtime audit bundles, and disposable Paper 26.3 staging with API readiness, migrations, Identity and server lifecycle checks. This verifies the recorded CI scenario, not production readiness. See the [Container Build run](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50502557535).
 
 ## ✦ Capabilities
 
