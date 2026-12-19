@@ -653,6 +653,8 @@ async fn verify_email(
 #[allow(clippy::too_many_lines)]
 async fn request_email_change(
     State(state): State<IdentityState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Extension(claims): Extension<AuthClaims>,
     Json(input): Json<EmailChangeRequest>,
 ) -> Response {
@@ -666,6 +668,17 @@ async fn request_email_change(
     if !valid_email(&new_email) || input.current_password.is_empty() {
         return ApiError::invalid_input().into_response();
     }
+
+    let client_ip = resolve_client_ip(peer.ip(), &headers, &state.trusted_proxy_ips);
+    match reserve_email_source(&state.pool, &state.rate_limit_key, client_ip).await {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "email change source throttle failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
     match reserve_email_request(&state.pool, "email_change", &new_email).await {
         Ok(true) => {}
         Ok(false) => return email_request_accepted(),
