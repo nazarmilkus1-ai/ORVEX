@@ -85,16 +85,18 @@ Install the systemd units and adjust /opt/orvex to the checked-out release direc
 sudo install -m 0644 deploy/backup/orvex-postgres-backup.service /etc/systemd/system/
 sudo install -m 0644 deploy/backup/orvex-postgres-backup.timer /etc/systemd/system/
 sudo install -m 0644 deploy/backup/orvex-postgres-backup-alert@.service /etc/systemd/system/
+sudo install -m 0644 deploy/backup/orvex-postgres-backup-watchdog.service /etc/systemd/system/
+sudo install -m 0644 deploy/backup/orvex-postgres-backup-watchdog.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now orvex-postgres-backup.timer
+sudo systemctl enable --now orvex-postgres-backup.timer orvex-postgres-backup-watchdog.timer
 sudo systemctl start orvex-postgres-backup.service
 sudo systemctl status orvex-postgres-backup.service
-sudo systemctl list-timers orvex-postgres-backup.timer
+sudo systemctl list-timers orvex-postgres-backup.timer orvex-postgres-backup-watchdog.timer
 ```
 
 The default schedule runs daily at 02:30 UTC with up to 15 minutes of randomized delay. The default retention keeps 7 daily, 4 weekly and 12 monthly snapshots. Review these values against the recovery-point and storage-cost requirements.
 
-The service runs as a dedicated non-root account with systemd filesystem and privilege restrictions. Ensure that the service account can reach PostgreSQL and the object-storage endpoint.
+The backup and watchdog services run as a dedicated non-root account with systemd filesystem and privilege restrictions. Ensure that the service account can reach PostgreSQL and the object-storage endpoint. Set `ORVEX_BACKUP_MAX_AGE_HOURS` in backup.env. The default example uses 26 hours, allowing for the daily schedule and its randomized delay.
 
 ## Verify backups
 
@@ -111,7 +113,7 @@ Run a full repository data verification regularly. It reads all stored pack data
 sudo -u orvex-backup bash -c 'set -a; . /etc/orvex/backup.env; set +a; restic check --read-data'
 ```
 
-Failed backup service runs trigger `orvex-postgres-backup-alert@.service` through the backup service's `OnFailure=` directive. Install this template unit alongside `orvex-postgres-backup.service` and `orvex-postgres-backup.timer` before enabling the schedule. The alert unit runs `deploy/backup/notify-failure.sh` as the `orvex-backup` account and posts a sanitized Alertmanager-compatible firing payload to the HTTPS webhook in /etc/orvex/backup-alert-webhook. The URL is a credential: keep the file owned by orvex-backup with mode 0600. The notification contains only the systemd unit and result, never command output or secret values. Test delivery with a controlled failure before production. A missed schedule while the host is powered off is caught up by the persistent timer; this does not replace a separate stale-backup watchdog or alert on a disabled timer. Monitor the timer and last successful run as part of host operations.
+Failed backup service and stale-snapshot watchdog runs trigger `orvex-postgres-backup-alert@.service` through the backup service's `OnFailure=` directive. Install this template unit alongside `orvex-postgres-backup.service` and `orvex-postgres-backup.timer` before enabling the schedule. The alert unit runs `deploy/backup/notify-failure.sh` as the `orvex-backup` account and posts a sanitized Alertmanager-compatible firing payload to the HTTPS webhook in /etc/orvex/backup-alert-webhook. The URL is a credential: keep the file owned by orvex-backup with mode 0600. The notification contains only the systemd unit and result, never command output or secret values. Test delivery with a controlled failure before production. A separate watchdog runs every 30 minutes. It reads the newest Restic snapshot timestamp and fails if its age exceeds `ORVEX_BACKUP_MAX_AGE_HOURS`; its `OnFailure=` hook sends the same sanitized alert. A missed backup while the host is powered off is caught up by the persistent backup timer. The watchdog cannot alert if its own timer is disabled or the host is offline, so monitor both timers from an independent external monitor.
 
 ## Restore drill
 
