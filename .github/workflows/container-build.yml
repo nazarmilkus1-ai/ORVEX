@@ -479,6 +479,7 @@ jobs:
           export ORVEX_BACKUP_KEEP_DAILY=1
           export ORVEX_BACKUP_KEEP_WEEKLY=1
           export ORVEX_BACKUP_KEEP_MONTHLY=1
+          export ORVEX_BACKUP_MAX_AGE_HOURS=26
 
           printf 'ci-restic-password\\n' > "${RESTIC_PASSWORD_FILE}"
           chmod 600 "${RESTIC_PASSWORD_FILE}"
@@ -528,3 +529,4 @@ jobs:
           test "${restored_value}" = "${source_value}"
 
           bash deploy/backup/verify-repository.sh
+          bash deploy/backup/check-freshness.sh
