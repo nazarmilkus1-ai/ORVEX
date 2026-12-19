@@ -68,6 +68,11 @@ jobs:
             | tar -xz --strip-components=1
       - name: Run parser unit tests
         run: python -m unittest discover -s tests -p 'test_*.py'
+      - name: Validate backup notification shell syntax
+        run: |
+          set -euo pipefail
+          bash -n deploy/backup/notify-failure.sh
+          bash -n deploy/backup/backup.sh
 
   compose-config:
     name: Validate staging Compose configuration
