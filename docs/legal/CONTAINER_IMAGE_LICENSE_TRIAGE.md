@@ -116,3 +116,10 @@ The latest exact-head audit bundles are reviewed in [DEBIAN_ALPINE_RUNTIME_DISPO
 This pass adds package/source-family triage for Debian GCC, glibc, libxcrypt, libgcrypt, GnuTLS, Kerberos, SELinux, libtasn1, tzdata, librtmp and libssh2; and Alpine tzdata, NGINX and its four modules. Direct copyright/notice evidence is present for the affected package rows. Important remaining gaps are binary-to-source file mapping, mixed-license source scope, Alpine NGINX package provenance (empty source commit fields), and Alpine tzdata exception-file correlation.
 
 No SPDX expression or `license_concluded` value was changed. No package was marked legally cleared. This is technical triage, not distribution clearance.
+
+
+### Alpine tzdata source-scope follow-up — 20 Dec 2026
+
+The exact aports recipe at commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4` was inspected. It declares `Public-Domain`, pins the tzcode/tzdata 2025b source archives, and splits command-line utilities into `tzdata-utils`. The main `tzdata` package installs generated zoneinfo data; its exact final-image package file inventory contains 603 paths, all under `usr/share/zoneinfo/`. The BSD exception source files and utility executables are not in that runtime package. The image includes both the tzdata LICENSE and separate BSD notice.
+
+This closes the source-exception correlation gap for the installed Alpine tzdata data package. The SBOM's custom `LicenseRef-Public-Domain` and `NOASSERTION` conclusion remain unchanged pending an explicit SPDX representation review. Full evidence and source hashes are in [DEBIAN_ALPINE_RUNTIME_DISPOSITION.md](DEBIAN_ALPINE_RUNTIME_DISPOSITION.md).
