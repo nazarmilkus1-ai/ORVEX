@@ -268,3 +268,12 @@ Container Build run `50474784720` uploaded Dashboard audit artifact `17302840687
 The exact Alpine recipe commit is `b7f398fb35c0533ad2b0d3b693c09dcb08eb5974`; it pins upstream v1.6.47 source and applies the version-matched APNG patch. The signed upstream v1.6.47 tag resolves to commit `872555f4ba910252783af1507f9e7fe1653be252`. The upstream shared-library build definition identifies the core source modules and conditional architecture-specific implementations; relevant source headers refer to PNG Reference Library License version 2.
 
 This supports a scoped `Libpng` candidate for the two installed shared-library paths. The package inventory remains unchanged (`license_declared=Libpng`, `license_concluded=NOASSERTION`, manual review). Exact ELF object provenance and complete patch-hunk review remain outside this evidence. See [ALPINE_LIBPNG_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_LIBPNG_RUNTIME_SOURCE_EVIDENCE.md). No legal clearance is claimed.
+
+
+### Exact-head Alpine libbz2 runtime artifact correlation — PR #7 HEAD 9eefe83
+
+Container Build run `50475740031` uploaded Dashboard audit artifact `17305415815` (ZIP SHA-256 `8feaacff93d34f6038c93a4a78d559ef870d53f2bf3d67ffee0a81fb39f169b0`). It records `libbz2 1.0.8-r6` with exactly two installed runtime paths: `usr/lib/libbz2.so.1` and `usr/lib/libbz2.so.1.0.8`.
+
+The exact Alpine aports recipe commit is `33283848034c9885d984c8e8697c645c57324938`. It pins upstream bzip2 1.0.8 source archive SHA-512 `083f5e675d73f3233c7930ebe20425a533feedeaaa9d8cc86831312a6581cefbe6ed0d08d2fa89be81082f2a5abdabca8b3c080bf97218a1bd59dc118a30b9f3`, declares `bzip2-1.0.6`, and creates a separate `libbz2` subpackage containing the versioned shared objects. Upstream bzip2 1.0.8 documentation scopes its license to the associated `libbzip2` library as well as the command-line program and documentation.
+
+The SBOM remains unchanged: `license_declared=bzip2-1.0.6`, `license_concluded=NOASSERTION`, manual review. Exact ELF object provenance and complete patch-effect review remain outstanding. See [ALPINE_LIBBZ2_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_LIBBZ2_RUNTIME_SOURCE_EVIDENCE.md). No legal clearance is claimed.
