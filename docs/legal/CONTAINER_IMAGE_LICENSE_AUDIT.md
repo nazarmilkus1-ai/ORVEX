@@ -126,3 +126,26 @@ The Debian source maps establish source package names and versions, not source a
 ### Disposition
 
 All five workflows, including the disposable staging checks, passed on exact head `cf912e2`. The audit artifacts refresh the evidence inventory only. GCC runtime, glibc, GnuTLS, Kerberos, libxcrypt and other mixed-license Debian source/file scopes remain open. Alpine AOM, libjpeg-turbo, libmd, libpng, TIFF, tzdata, xz-libs, libuuid and five Nginx package expressions still need review. No container image is cleared for proprietary commercial distribution. This is a technical evidence record, not legal advice or release approval.
+
+
+## Exact-head artifact refresh — PR #7 HEAD bcc97b2, 19 Dec 2026
+
+Container Build run [50410326798](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50410326798) completed successfully on exact PR #7 head `bcc97b22f3d300a45cd6875fa5c18cbc88d8ca3a67f76e9b2f702a14aba575df`. All five workflows passed: Container Build `50410326798`, Paper Plugin CI `50410326795`, Rust CI `50410326840`, dependency-lock verification `50410326799`, and Dashboard CI `50410326814`. The Container Build jobs included all three runtime image builds, parser tests, staging Compose validation, and disposable staging readiness/smoke.
+
+Fresh final-runtime audit artifacts downloaded and inspected from this run:
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Extracted Debian common-license texts | Direct notice matches | Shared-source candidates | No direct/shared match |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17276173559` | `274f6904e6d17abb1a7905d92e635a5fcd870e64346d75f03827990a5d033c02` | 106 | 19 | 79 | 21 | 14 | 104 | 2 | 0 |
+| Worker / Debian 12 | `17277282244` | `0c3f76c1a22bd3c9d970d086d7350c08b794036aa64537de488352fe1847551b` | 91 | 14 | 68 | 15 | 14 | 89 | 2 | 0 |
+| Dashboard / Alpine 3.21.3 | `17276344165` | `1e8c713e2ddaadb31ee4a092b154d1dfe1f762060ffb6831817dfae8379d7999` | 68 | 0 | 9 | 6 | 0 | 5 | 9 | 54 |
+
+### Debian common-license extraction verification
+
+- Both API and Worker bundles now contain 14 files from `usr/share/common-licenses/`, including GPL-1/2/3, LGPL-2/2.1/3, Apache-2.0, Artistic, BSD, CC0, GFDL and MPL texts. The audit reports 14 extracted Debian common-license texts in each image.
+- The package-notice maps retain package-specific exact-path matches. The 14 common-license path entries are not copied as a blanket license attribution to every package. Reports explicitly describe them as shared reference texts, not proof that a particular package or installed file is governed by that license.
+- API map: 121 rows, including 104 direct package-path matches and 2 shared-source candidates. Worker map: 106 rows, including 89 direct matches and 2 shared-source candidates. The report's shared-source candidates still require manual mapping.
+- API and Worker still have 21/15 packages without usable license expressions, 79/68 unresolved LicenseRef terms, and 19/14 NOASSERTION packages. These are scanner findings, not counts of incompatible packages.
+- Dashboard remains unchanged in scope: 68 packages, 63 exact Alpine aports recipe commits, 454 indexed files from exact-version -doc packages, 54 packages without a direct/shared notice candidate, 9 unresolved LicenseRef terms and 6 packages without usable expressions.
+
+The extraction fix closes a missing-evidence class in the audit collector. It does not complete package/source-file mapping, resolve SPDX findings, prove license compatibility, or establish commercial distribution clearance. Preserve original SPDX values. Legal review remains required. PR #7 remains Draft/open/unmerged.
