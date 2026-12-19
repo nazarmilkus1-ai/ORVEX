@@ -1,0 +1,124 @@
+# Debian and Alpine runtime license disposition
+
+**Evidence baseline:** PR #16 HEAD `4b41d9a42b76309082b76b643c5a939993e7a97d8945fbef8634ebf8dfc685ee`  
+**Container Build:** [run 50545763732](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50545763732)  
+**Review date:** 2026-12-20
+
+This document records a technical review of the exact final-runtime audit bundles. It does not provide legal advice or distribution clearance. The original SPDX expressions and `license_concluded` values were not changed.
+
+## Artifact integrity
+
+All three GitHub Actions artifacts were downloaded and their local SHA-256 values matched the artifact digests:
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | Manual review | Unresolved license |
+|---|---:|---|---:|---:|---:|
+| API / Debian 12.15 | 17333345761 | `29ab8794528b9863ea2de81063efd5c2fd1a9057598e1c0a0ad3f5ad54a18ee4` | 106 | 82 | 21 |
+| Worker / Debian 12.15 | 17333365665 | `ec597702f2c6038ca1530ab8e3fab2e4d1fcb12d9c4efb557a2fe8f4845e383a` | 91 | 74 | 15 |
+| Dashboard / Alpine 3.21.3 | 17333440178 | `a931db97f8b055114e24a341df2176f663ee045ebb445d2c0373e359547ee695` | 68 | 35 | 6 |
+
+The unresolved count is a scanner disposition, not a count of incompatible packages. All three SBOMs retain `license_concluded=NOASSERTION` for these packages.
+
+## Debian 12.15
+
+### Exact unresolved set
+
+API has 21 unresolved package records; Worker has 15. The common set is:
+
+- `base-files` 12.4+deb12u15
+- `debian-archive-keyring` 2023.3+deb12u2
+- `gcc-12-base`, `libgcc-s1`, `libstdc++6` 12.2.0-14+deb12u1
+- `libc-bin`, `libc6` 2.36-9+deb12u14
+- `libcrypt1` 1:4.4.33-2
+- `libgcrypt20` 1.10.1-3+deb12u1
+- `libgnutls30` 3.7.9-2+deb12u7
+- `libselinux1` 3.4-1+b6
+- `libsemanage-common` 3.4-1 and `libsemanage2` 3.4-1+b5
+- `libtasn1-6` 4.19.0-2+deb12u1
+- `tzdata` 2026f-0+deb12u1
+
+API-only unresolved packages:
+
+- `libgssapi-krb5-2`, `libk5crypto3`, `libkrb5-3`, `libkrb5support0` 1.20.1-2+deb12u5
+- `librtmp1` 2.4+20151223.gitfa8646d.1-2+b2
+- `libssh2-1` 1.10.0-3+deb12u1
+
+The package inventory, exact source map, notice status and extracted copyright documents are included in the API and Worker artifacts. Direct notice presence does not by itself prove which source-file license applies to each installed binary.
+
+### Evidence and disposition by source family
+
+| Source family / binary packages | Exact evidence in artifact | Technical interpretation | Remaining blocker |
+|---|---|---|---|
+| GCC 12: `gcc-12-base`, `libgcc-s1`, `libstdc++6` | Exact binary/source version map to `gcc-12 12.2.0-14+deb12u1`. Direct GCC copyright file is present; its opening sections describe GPL terms and a GCC Runtime Library Exception for runtime libraries. | A runtime exception is explicitly documented. It is incorrect to classify the whole source tree as a single plain GPL expression or to infer the exact exception scope for every shipped object from the package name alone. | Map the installed runtime ELF objects to GCC runtime source components and the exact exception-covered files. Confirm the exception version and required notices for those objects. Keep the three package rows unresolved pending that mapping. |
+| glibc: `libc-bin`, `libc6` | Exact source map to `glibc 2.36-9+deb12u14`. Both package-owned copyright paths contain the same 509-line document, SHA-256 `40c7e1f2118531f038ca22999bd976901254e1bc5cd1b0f0211bdd064c599987`. | The notice describes the main library under LGPL 2.1-or-later and separately lists components with different terms. A package-wide one-license conclusion would lose those distinctions. | Map installed ELF objects and helper binaries to the exact copyright stanzas, including separately licensed components. |
+| libxcrypt: `libcrypt1` | Direct 159-line copyright file, SHA-256 `5a5e7ca0e9f3f9679977e3a3e9ede45ad92885a3297ea78e766979f9866c5a16`. It says the overall library is LGPL 2.1-or-later and enumerates files under other licenses, including BSD and public-domain material. | The source notice is available. The overall statement is not enough to conclude every object or embedded file has the same terms. | Match the installed shared library contents to the source file groups and preserve any additional notices that apply. |
+| libgcrypt: `libgcrypt20` | Direct 634-line copyright document, SHA-256 `95db2f9da663f2bfe2aabe9c72fce9d6c9ae767b912f397d7823f50bd55a1a7d`. It distinguishes LGPLv2.1+ for the library from GPLv2+ for manuals/tools and points to extra contribution notices. | The main library's stated license is identifiable in the source notice, but the artifact does not establish a complete binary-to-source mapping or confirm all contribution notices relevant to the shipped library. | Verify the exact shared-library source-file set and required contribution notices for version 1.10.1. |
+| GnuTLS: `libgnutls30` | Direct DEP5-format copyright file with 78 parsed paragraphs, 1,189 lines and SHA-256 `bb7e5c24b3e27bbba5671dd710d159a0066833bda4caa1d55d8027ffed539337`. Source map identifies `gnutls28 3.7.9-2+deb12u7`. | The document distinguishes the main library (LGPL 2.1+), GnuTLS Extra, tools, bindings and other embedded components. It is better structured than legacy documents, but not a single-license package. | Identify the exact runtime library objects and map their source stanzas. Confirm the notices for any included components and dependencies. |
+| Kerberos: `libgssapi-krb5-2`, `libk5crypto3`, `libkrb5-3`, `libkrb5support0` | All four map to source `krb5 1.20.1-2+deb12u5`; each has a direct package-owned 1,374-line legacy copyright document with the same hash. | The notice includes MIT-style terms and additional separately licensed contributions; documentation terms are distinct. | Parse and map the relevant source stanzas to each runtime library. Do not apply documentation licenses to binary libraries without evidence. |
+| SELinux: `libselinux1`, `libsemanage-common`, `libsemanage2` | Exact source mappings to `libselinux 3.4-1` and `libsemanage 3.4-1`. Direct package copyright files exist. libselinux notice says the library is public domain but also describes separately licensed components; libsemanage notice describes LGPL 2.1-or-later and additional GPL material. | The notice texts provide meaningful candidate scope, but the legacy documents are not reliably machine-parsed. | Establish source-file scope for the installed shared objects and any separately shipped helpers. Keep package-wide conclusions open. |
+| libtasn1: `libtasn1-6` | Direct 83-line legacy copyright document, SHA-256 `572ad60ad184d8f52c6dc66d83a61a68f137db560b3452ce00588c9ecf128a65`. It explicitly says the library is LGPL 2.1+ and build system, tests and command-line tools use GPL terms. | The library-vs-tool distinction is explicit. | Verify the final package file list contains only the library components expected and that any additional binaries are accounted for. Keep SPDX untouched until the mapping is reviewed. |
+| tzdata: `tzdata` | Direct DEP5 copyright file; `Files: *`, copyright IANA, license text says the database is public domain. Package file inventory shows timezone database files under `usr/share/zoneinfo`. | This is strong evidence for the installed timezone data subset. The scanner's `LicenseRef-public-domain` is still a local reference, not an SPDX standard identifier. | Retain the existing SPDX value until a reviewed representation is selected and tested. Preserve the exact notice and scope evidence. |
+| base-files / archive keyring | Direct package-owned copyright files exist, but both are classified `LEGACY_UNSTRUCTURED`; the SPDX conclusion is a hash-derived LicenseRef. | Notice availability is confirmed; the document structure and applicable file scope have not been normalized or reviewed. | Manually identify applicable file/license statements and package-specific obligations. |
+| API-only librtmp: `librtmp1` | Direct copyright document distinguishes GPL-licensed programs from the librtmp library under LGPL 2.1-or-later. | The package source contains distinct program and library scopes. | Prove the installed binary package contains only the library files governed by the LGPL notice; retain the separate program license in the source inventory without attributing it automatically to the runtime library. |
+| API-only libssh2: `libssh2-1` | Direct DEP5 file uses the Debian short identifier `BSD3`; the notice contains three redistribution conditions. | The text is consistent with a three-clause BSD-style license, but the scanner's `LicenseRef-BSD3` is not itself an SPDX license identifier. | Record the reviewed alias-to-SPDX mapping in the audit tooling/tests before changing any SPDX value. |
+
+### Debian conclusion
+
+The audit has moved beyond missing-notice detection for these packages: exact package versions, source package versions and direct copyright files are present for the unresolved set. Several source notices identify likely license families and distinguish runtime libraries from tools, tests, documentation or other contributions.
+
+That is not yet a complete binary-to-source license conclusion. The highest-effort remaining work is GCC runtime exception scope, glibc component scope, and source-file mapping for libxcrypt, libgcrypt, GnuTLS, Kerberos and SELinux. Legacy notice parsing also needs manual review. No Debian package is promoted to cleared by this document.
+
+## Alpine 3.21.3 Dashboard
+
+### tzdata 2025b-r0
+
+Evidence in the exact artifact:
+
+- Runtime package inventory records `tzdata 2025b-r0` with `license_declared=LicenseRef-Public-Domain`, `license_concluded=NOASSERTION`.
+- Installed APK database maps the package to Alpine aports commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`.
+- The exact image contains the upstream tzdata `LICENSE` text and the separate BSD 3-Clause notice for the strftime-derived files in the curated ORVEX notice bundle.
+- The LICENSE says the tz code and data are public domain unless otherwise specified, and identifies the strftime-derived files as BSD 3-Clause.
+- The package notice map still reports no package-owned direct notice path. The curated notice is included in the final image, but it is not a file owned by the APK package.
+
+**Disposition:** The prior missing-license-text gap is materially improved. The source recipe is pinned and the license text plus separate BSD notice are delivered in the image. The package remains unresolved because the artifact's file inventory has not yet been correlated against the source exception list to prove whether any strftime-derived files are included in the installed runtime package. Do not replace `LicenseRef-Public-Domain` or change `license_concluded` in this pass.
+
+### NGINX and four modules
+
+Affected runtime packages:
+
+- `nginx 1.27.5-r1`
+- `nginx-module-geoip 1.27.5-r1`
+- `nginx-module-image-filter 1.27.5-r1`
+- `nginx-module-njs 1.27.5.0.8.10-r1`
+- `nginx-module-xslt 1.27.5-r1`
+
+Evidence in the exact artifact:
+
+- All five packages have installed-path COPYRIGHT notices.
+- The NGINX core curated LICENSE text contains a two-condition redistribution grant and disclaimer.
+- The four module COPYRIGHT files are present; the njs module also has its own curated LICENSE text.
+- The five APK records have empty source commit values in `package-source-map.csv`. The package metadata therefore does not pin an Alpine aports recipe commit for these packages.
+- The unresolved SBOM expression remains `LicenseRef-2-clause AND LicenseRef-BSD-like AND LicenseRef-license` for each package.
+
+**Disposition:** Notice delivery is confirmed, but source provenance and module-to-source mapping are incomplete. The repeated COPYRIGHT file is not enough to conclude the license of every module's compiled contents. Establish the actual package publisher/repository, retrieve the exact source recipes and source archives for all five packages, map each module's compiled objects to source files, and confirm the delivered notices cover all applicable components. Do not infer that all five packages share one license expression from the NGINX core LICENSE alone.
+
+### Alpine conclusion
+
+The Alpine bundle now contains the tzdata license and exception notice, NGINX core license text, njs license text and per-package COPYRIGHT notices. These are concrete notice improvements. The remaining blockers are exact package-source provenance, module/source-file mapping, and tzdata's exception-file correlation. No Alpine package is promoted to cleared.
+
+## Required next work
+
+1. Obtain exact source provenance for the five NGINX APKs. Their current installed metadata has no source commit.
+2. Compare the installed Alpine tzdata file list against the exact pinned tzdata source tree and its BSD exception file list.
+3. Complete object/source mapping for GCC runtime and glibc.
+4. Map the runtime shared-library source stanzas for libxcrypt, libgcrypt, GnuTLS, Kerberos, SELinux and libtasn1.
+5. Manually review legacy Debian copyright documents for base-files, archive-keyring and the remaining mixed-license packages.
+6. Add explicit tested alias mappings for Debian identifiers such as `BSD3` only after the underlying license text is verified.
+7. Regenerate all three exact-head audit bundles after any change to source mapping, notice packaging or SBOM generation.
+
+## Change-control record
+
+- No SPDX expression was modified.
+- No `license_concluded` value was changed.
+- No package was marked legally cleared.
+- No production image was published or deployed.
+- This document is technical evidence and triage, not a legal opinion or release authorization.
