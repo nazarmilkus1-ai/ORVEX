@@ -123,3 +123,19 @@ No SPDX expression or `license_concluded` value was changed. No package was mark
 The exact aports recipe at commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4` was inspected. It declares `Public-Domain`, pins the tzcode/tzdata 2025b source archives, and splits command-line utilities into `tzdata-utils`. The main `tzdata` package installs generated zoneinfo data; its exact final-image package file inventory contains 603 paths, all under `usr/share/zoneinfo/`. The BSD exception source files and utility executables are not in that runtime package. The image includes both the tzdata LICENSE and separate BSD notice.
 
 This closes the source-exception correlation gap for the installed Alpine tzdata data package. The SBOM's custom `LicenseRef-Public-Domain` and `NOASSERTION` conclusion remain unchanged pending an explicit SPDX representation review. Full evidence and source hashes are in [DEBIAN_ALPINE_RUNTIME_DISPOSITION.md](DEBIAN_ALPINE_RUNTIME_DISPOSITION.md).
+
+
+### Debian merged-/usr inventory correction — exact code HEAD 53ad73e
+
+The audit collector previously compared dpkg package paths literally against final image tar paths. On Debian merged-/usr images this omitted files recorded under /lib when the final image stored them under /usr/lib behind a symlink. This caused the old GCC/glibc file inventory to omit libgcc_s.so.1 and core libc6 shared-library paths.
+
+The collector now resolves absolute and relative image symlinks, preserves package-owned symlink entries, caps resolution at 40 hops and rejects cycles. Parser tests passed on exact code HEAD 53ad73e.
+
+The corrected API and Worker audit bundles now include:
+- libgcc-s1: lib/x86_64-linux-gnu/libgcc_s.so.1.
+- libc6: 20 core shared objects and 256 gconv modules, 281 package file records total.
+- libc-bin: 33 package file records including 13 executable paths.
+- libstdc++6: shared library plus Python/GDB helper files.
+- gcc-12-base: only its copyright document appears in the final image package file inventory.
+
+Exact artifact IDs, SHA-256 digests, package file counts and the updated source-family disposition are recorded in [DEBIAN_ALPINE_RUNTIME_DISPOSITION.md](DEBIAN_ALPINE_RUNTIME_DISPOSITION.md). API/Worker/Dashboard audit artifact digests matched GitHub. The legal disposition remains open: GCC helper files and glibc binary-to-source mappings still need review. No SPDX values were changed.
