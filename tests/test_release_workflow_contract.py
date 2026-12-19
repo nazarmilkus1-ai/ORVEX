@@ -20,7 +20,8 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
     def test_all_release_images_have_digest_pinned_spdx_generation(self):
         for component in ("api", "worker", "dashboard"):
             with self.subTest(component=component):
-                block = self._step(f"Generate {component.capitalize()} image SPDX SBOM")
+                label = {"api": "API", "worker": "Worker", "dashboard": "Dashboard"}[component]
+                block = self._step(f"Generate {label} image SPDX SBOM")
                 self.assertRegex(block, r"uses: anchore/sbom-action@[0-9a-f]{40}")
                 self.assertIn(f"image: ${{{{ steps.publish.outputs.{component}_image }}}}@${{{{ steps.publish.outputs.{component}_digest }}}}", block)
                 self.assertIn("format: spdx-json", block)
@@ -30,8 +31,9 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
     def test_all_release_images_have_digest_bound_provenance_and_sbom_attestations(self):
         for component in ("api", "worker", "dashboard"):
             with self.subTest(component=component):
-                provenance = self._step(f"Attest {component.capitalize()} image provenance")
-                sbom = self._step(f"Attest {component.capitalize()} image SPDX SBOM")
+                label = {"api": "API", "worker": "Worker", "dashboard": "Dashboard"}[component]
+                provenance = self._step(f"Attest {label} image provenance")
+                sbom = self._step(f"Attest {label} image SPDX SBOM")
                 for block in (provenance, sbom):
                     self.assertRegex(block, r"uses: actions/attest@[0-9a-f]{40}")
                     self.assertIn(f"subject-name: ${{{{ steps.publish.outputs.{component}_image }}}}", block)
