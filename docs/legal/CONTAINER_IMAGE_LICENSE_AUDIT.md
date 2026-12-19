@@ -259,3 +259,12 @@ The original package-level SBOM expression `BSD-3-Clause AND IJG AND Zlib` remai
 Container Build run `50474393855` completed the Dashboard image build and uploaded artifact `17303728651` (ZIP digest `sha256:0c4f866095c8efad565d5d14af4fe82a141a06f4e567c7ed445dc7f888c9c8c3`). The artifact identifies `aom-libs 3.11.0-r0` in Alpine 3.21.3 and records exactly two installed runtime paths: `usr/lib/libaom.so.3` and `usr/lib/libaom.so.3.11.0`. Its notice map has separate license-text and patent-notice entries for source package `aom`.
 
 The inventory retains `LicenseRef-AND AND BSD-2-Clause AND LicenseRef-custom`, with `NOASSERTION` and unresolved `LicenseRef-AND` / `LicenseRef-custom`. Exact version-pinned Alpine and upstream source evidence, including the separate AOM Patent License 1.0, is recorded in [ALPINE_AOM_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_AOM_RUNTIME_SOURCE_EVIDENCE.md). This correlation does not resolve the custom identifiers or establish ELF object-to-source provenance. No SPDX expression was changed and no legal clearance is claimed.
+
+
+### Exact-head Alpine libpng runtime artifact correlation — PR #7 HEAD 91b4741
+
+Container Build run `50474784720` uploaded Dashboard audit artifact `17302840687` (ZIP SHA-256 `acebf7a69afa01727ea60efac6b9ef79cd864fad1e8861cb6cac614f71cecd33`). It records `libpng 1.6.47-r0` and exactly two installed runtime paths: `usr/lib/libpng16.so.16` and `usr/lib/libpng16.so.16.47.0`.
+
+The exact Alpine recipe commit is `b7f398fb35c0533ad2b0d3b693c09dcb08eb5974`; it pins upstream v1.6.47 source and applies the version-matched APNG patch. The signed upstream v1.6.47 tag resolves to commit `872555f4ba910252783af1507f9e7fe1653be252`. The upstream shared-library build definition identifies the core source modules and conditional architecture-specific implementations; relevant source headers refer to PNG Reference Library License version 2.
+
+This supports a scoped `Libpng` candidate for the two installed shared-library paths. The package inventory remains unchanged (`license_declared=Libpng`, `license_concluded=NOASSERTION`, manual review). Exact ELF object provenance and complete patch-hunk review remain outside this evidence. See [ALPINE_LIBPNG_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_LIBPNG_RUNTIME_SOURCE_EVIDENCE.md). No legal clearance is claimed.
