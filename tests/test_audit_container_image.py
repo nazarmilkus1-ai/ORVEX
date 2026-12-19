@@ -108,11 +108,11 @@ class InstalledPathFilteringTests(unittest.TestCase):
 
     def test_resolves_relative_nested_symlinks(self):
         row = ("demo", "1", "deb", "lib/x86_64-linux-gnu/demo.so", "dpkg-info-list")
-        image_paths = {"lib", "usr/lib", "usr/lib/x86_64-linux-gnu/demo.so"}
+        image_paths = {"lib", "usr/lib", "usr/lib/x86_64-linux-gnu/demo.so.1"}
         symlink_targets = {"lib": "usr/lib", "usr/lib/x86_64-linux-gnu/demo.so": "demo.so.1"}
         self.assertEqual(
             AUDIT.resolve_image_path(row[3], image_paths, symlink_targets),
-            None,
+            "usr/lib/x86_64-linux-gnu/demo.so.1",
         )
 
     def test_rejects_symlink_cycles(self):
