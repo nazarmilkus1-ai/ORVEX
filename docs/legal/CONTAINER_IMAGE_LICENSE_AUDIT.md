@@ -215,3 +215,26 @@ The corrected DEP-5 parser generated 2,082 Debian copyright-stanza rows for API 
 The staging smoke test verified registration, email verification, duplicate rejection, login, permissions, server creation, Paper 1.21.4 startup, plugin pairing, authenticated WebSocket, heartbeat/status, telemetry, logs/history, command execution and deduplication, output capture, moderation, monitoring and credential revocation. The disposable stack was cleaned up.
 
 All counts and mappings remain technical evidence, not legal conclusions. Preserve original SPDX expressions. No image is cleared for proprietary commercial distribution, and independent security/legal review remains separate work. PR #7 remains Draft/open/unmerged.
+
+
+## Exact-head artifact refresh — PR #7 HEAD d2b1692, 19 Dec 2026
+
+Container Build run [50468183321](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50468183321) completed successfully on exact PR #7 head `d2b1692b2ce2ded8a08d9417cc75d02dd361321b9b235fe63ff0ec591eec1e59`. All 6/6 jobs passed, including final-runtime image builds, SPDX generation, parser tests, staging Compose validation, and the disposable staging integration job. The staging job verified API readiness through Dashboard, Dashboard/database migrations, identity and server lifecycle, then stopped the stack successfully.
+
+Fresh final-runtime audit artifacts:
+
+| Image | Artifact ID | Artifact ZIP SHA-256 | Runtime packages | Extracted legal files |
+|---|---:|---|---:|---:|
+| API / Debian 12 | `17301459996` | `20fdd49dba3e93e8bb0d33a6e2a7f683bbe294110bbfce1f9bc377297b5b18cf` | 106 | see artifact |
+| Worker / Debian 12 | `17302126212` | `874adc8165d62f75a9b94990660ac32e2f651b791c3b9d3d2a0d062b7f2478be` | 91 | see artifact |
+| Dashboard / Alpine 3.21.3 | `17301773202` | `b67c4c5f09bcad9d8b385a54545e4638f7aeef68e4e3c282bc178c4aaec5ccde` | 68 | 8 |
+
+Dashboard exact-head findings:
+- 68 APK source-origin rows are present in `package-source-map.csv`. The five Nginx package rows have no Alpine aports commit because they originate from the official NGINX package repository; that provenance is documented separately in `NGINX_PACKAGE_SOURCE_EVIDENCE.md`.
+- Nine exact-version documentation notice records were harvested from seven Alpine source origins: AOM, GD, libjpeg-turbo, libmd, libwebp, libX11, and libXau.
+- AOM now has its exact-version BSD-style LICENSE and separate AOM Patent License 1.0 evidence.
+- libmd and libjpeg-turbo now have exact-version composite/source-file license documents. File-level scope remains open.
+- tzdata 2025b-r0 now has exact source recipe evidence at Alpine aports commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`, with package metadata declaring Public-Domain. The separate posixtz source archive and installed-file correlation remain open.
+- The original SPDX `LicenseRef` and `NOASSERTION` values have not been rewritten.
+
+The artifacts are technical inventories and evidence bundles, not a legal opinion, independent security audit, or distribution clearance. PR #7 remains Draft/open/unmerged.
