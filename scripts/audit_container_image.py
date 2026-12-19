@@ -440,6 +440,25 @@ def debian_copyright_license_references(document):
     return references
 
 
+
+def build_debian_copyright_stanza_rows(package_notice_rows, notice_files):
+    """Expand mapped Debian copyright documents into auditable DEP-5 rows."""
+    rows = []
+    for package, version, ecosystem, source_package, notice_path, mapping_status, notice_kind in package_notice_rows:
+        if ecosystem != "deb" or not notice_path or notice_kind != "COPYRIGHT_NOTICE":
+            continue
+        content = notice_files.get(notice_path)
+        if content is None:
+            continue
+        document = parse_debian_copyright(content)
+        format_uri = document["header"]["fields"].get("format", "") if document.get("header") else ""
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        for stanza in document["file_stanzas"]:
+            rows.append((package, version, source_package, notice_path, mapping_status, "FILES", stanza["line_start"], " ".join(stanza["file_patterns"]), stanza["license_expression"], stanza["copyright"], "", format_uri, digest))
+        for paragraph in document["license_paragraphs"]:
+            rows.append((package, version, source_package, notice_path, mapping_status, "LICENSE_REFERENCE", paragraph["line_start"], "", paragraph["license_expression"], "", paragraph["fields"].get("license", ""), format_uri, digest))
+    return rows
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sbom", type=Path, required=True)
