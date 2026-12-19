@@ -284,3 +284,8 @@ The SBOM remains unchanged: `license_declared=bzip2-1.0.6`, `license_concluded=N
 The exact Dashboard package inventory and grouped remaining work are recorded in [CONTAINER_IMAGE_REVIEW_DISPOSITION.md](CONTAINER_IMAGE_REVIEW_DISPOSITION.md). Baseline: artifact `17305415815` from Container Build run `50475740031`, ZIP SHA-256 `8feaacff93d34f6038c93a4a78d559ef870d53f2bf3d67ffee0a81fb39f169b0`, generated on PR #7 commit `9eefe83f29ae81dff96fc80de97eaf0a1f86502bcc112dea7ce7f42bea0e4fe6`.
 
 The register groups the 35 `MANUAL REVIEW` rows into six with existing scoped evidence and 29 grouped follow-ups; keeps all six `UNRESOLVED LICENSE` rows unchanged; and records 27 `Metadata review` rows without claiming legal clearance. This is a workflow consolidation only. Original SPDX data remains unchanged, and commercial container redistribution remains uncleared.
+
+
+## External runtime notice carry-forward — 19 Dec 2026
+
+Historical PR #15 notice research was reconciled against current PR #16 runtime artifacts. The external provenance map and eight source license/notice texts are restored to the active Dashboard build and copied into the runtime image. Exact source pins, package versions, SHA-256 values, current artifact baselines and unresolved boundaries are recorded in [EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md](EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md). The bundle improves notice delivery only; it does not change SBOM expressions, resolve LicenseRef values, or establish package-wide legal clearance. Rebuild and inspect the exact updated Dashboard artifact before claiming the files are present in the image.
