@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Audit final runtime filesystem and SPDX SBOM of one ORVEX container image."""
 from __future__ import annotations
-import argparse, csv, hashlib, io, json, re, shutil, sys, tarfile
+import argparse, csv, hashlib, io, json, posixpath, re, shutil, sys, tarfile
 from collections import Counter
 from pathlib import Path
 
@@ -121,9 +121,46 @@ def build_debian_source_rows(packages, source_metadata):
     return sorted(rows, key=lambda row: (row[2], row[0], row[1]))
 
 
-def filter_installed_paths(rows, image_paths):
-    """Keep only package-list paths that exist as files or links in the image tar."""
-    return [row for row in rows if row[3] in image_paths]
+def resolve_image_path(path, image_paths, symlink_targets=None, max_hops=40):
+    """Resolve an installed package path through image symlinks to its tar path."""
+    symlink_targets = symlink_targets or {}
+    pending = path.strip("/")
+    seen = set()
+    for _ in range(max_hops):
+        parts = pending.split("/") if pending else []
+        replaced = False
+        for index in range(len(parts)):
+            prefix = "/".join(parts[:index + 1])
+            target = symlink_targets.get(prefix)
+            if target is None:
+                continue
+            if target.startswith("/"):
+                base = target.lstrip("/")
+            else:
+                base = posixpath.normpath(
+                    posixpath.join("/".join(parts[:index]), target)
+                ).lstrip("/")
+            pending = posixpath.normpath(
+                posixpath.join(base, *parts[index + 1:])
+            ).lstrip("/")
+            if not pending or pending == "." or pending.startswith("../") or pending in seen:
+                return None
+            seen.add(pending)
+            replaced = True
+            break
+        if not replaced:
+            return pending if pending in image_paths else None
+    return None
+
+
+def filter_installed_paths(rows, image_paths, symlink_targets=None):
+    """Keep package-list paths present directly or through merged-/usr symlinks."""
+    filtered = []
+    for row in rows:
+        resolved = resolve_image_path(row[3], image_paths, symlink_targets)
+        if resolved is not None:
+            filtered.append(row)
+    return filtered
 
 
 def package_type_from_purl(purl):
@@ -515,7 +552,7 @@ def main():
     shutil.copy2(args.sbom, args.output_dir / "sbom.spdx.json")
     distro, notice_rows = "Not identified", []
     dpkg_lists, apk_database, dpkg_status = {}, None, None
-    apk_doc_notice_manifest, apk_doc_file_inventory, curated_notice_manifest, image_paths = None, None, None, set()
+    apk_doc_notice_manifest, apk_doc_file_inventory, curated_notice_manifest, image_paths, image_symlinks = None, None, None, set(), {}
     with tarfile.open(fileobj=sys.stdin.buffer if args.rootfs_tar == "-" else None,
                       name=None if args.rootfs_tar == "-" else args.rootfs_tar,
                       mode="r|*" if args.rootfs_tar == "-" else "r:*") as archive:
@@ -523,6 +560,10 @@ def main():
             path = member.name.removeprefix("./").lstrip("/")
             if member.isfile() or member.issym() or member.islnk():
                 image_paths.add(path)
+            if member.issym():
+                image_symlinks[path] = member.linkname
+            elif member.islnk():
+                image_symlinks[path] = member.linkname.lstrip("./")
             if member.isfile() and path.startswith("var/lib/dpkg/info/") and path.endswith(".list"):
                 package_name = path.rsplit("/", 1)[-1][:-5]
                 source = archive.extractfile(member)
@@ -619,7 +660,7 @@ def main():
             installed_rows.extend(parse_dpkg_list(content, package.get("name", normalized_name), package.get("versionInfo", "")))
     if apk_database is not None:
         installed_rows.extend(parse_apk_installed(apk_database))
-    installed_rows = filter_installed_paths(installed_rows, image_paths)
+    installed_rows = filter_installed_paths(installed_rows, image_paths, image_symlinks)
     notice_paths = {path for path, _filename, _size, _digest in notice_rows}
     package_sources = parse_dpkg_status(dpkg_status or "")
     package_source_commits = {}
