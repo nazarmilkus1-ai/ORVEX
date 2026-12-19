@@ -3,7 +3,7 @@
 Date: 2026-12-19  
 Repository: `nazarmilkus1-ai/ORVEX`  
 Scope: final-runtime Dashboard image, Alpine 3.21.3  
-Evidence baseline: Dashboard audit artifact `17305415815`, produced by Container Build run `50475740031` on PR #7 commit `9eefe83f29ae81dff96fc80de97eaf0a1f86502bcc112dea7ce7f42bea0e4fe6`. ZIP SHA-256: `8feaacff93d34f6038c93a4a78d559ef870d53f2bf3d67ffee0a81fb39f169b0`.
+Historical baseline: Dashboard audit artifact `17305415815`, produced by Container Build run `50475740031` on PR #7 commit `9eefe83f29ae81dff96fc80de97eaf0a1f86502bcc112dea7ce7f42bea0e4fe6`. Current exact-head baseline: Dashboard artifact `17330077458` from PR #16 Container Build run `50538376486`, HEAD `29c1a2ddd6782588919682600dafda2c457ffc19351681626589c5befadba1d7`, ZIP SHA-256 `80ff06fe8231c456922a3afd43b024320d8e171f54de229a702231c756a77784`.
 
 ## Decision
 
@@ -77,3 +77,10 @@ This is the scanner's inventory classification, not a statement that these packa
 5. Do not hold the reproducible-build and staging work hostage to a claim of legal clearance that this engineering audit cannot provide.
 
 No production deployment or PR merge is performed by this document.
+
+
+## Current exact-head confirmation — PR #16 HEAD 29c1a2d, 20 Dec 2026
+
+The Dashboard artifact from Container Build run [50538376486](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50538376486) confirms the same 68-package inventory shape as the historical baseline: 35 MANUAL REVIEW, 6 UNRESOLVED LICENSE, and 27 Metadata review. The exact current artifact is `17330077458`, ZIP SHA-256 `80ff06fe8231c456922a3afd43b024320d8e171f54de229a702231c756a77784`.
+
+The eight external runtime notice texts and 12-row manifest are present in the artifact. Their presence does not change the 54 NO_DIRECT_MATCH classification, resolve the five NGINX package LicenseRef expressions or Alpine tzdata LicenseRef, and does not establish package-to-binary source scope. Keep the current exact-head artifact as the baseline for this Dashboard-only register. The broader three-image counts and Debian unresolved package families are recorded in `CONTAINER_IMAGE_LICENSE_TRIAGE.md`.
