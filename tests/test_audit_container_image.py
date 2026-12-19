@@ -480,3 +480,24 @@ Comment: Global project note
         self.assertEqual(document["license_paragraphs"], [])
 
 
+
+
+class DebianCopyrightStanzaEvidenceTests(unittest.TestCase):
+    def test_expands_package_notice_map_into_file_and_license_reference_rows(self):
+        content = """Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n\nFiles: src/*.c debian/*\nCopyright: Example Authors\nLicense: GPL-2+\n\nLicense: GPL-2+\n This program is free software.\n .\n License terms follow.\n"""
+        notice_path = "usr/share/doc/demo/copyright"
+        package_rows = [("demo", "1.0", "deb", "demo", notice_path, "DIRECT_PACKAGE_PATH_MATCH", "COPYRIGHT_NOTICE")]
+        rows = AUDIT.build_debian_copyright_stanza_rows(package_rows, {notice_path: content})
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][5:9], ("FILES", 3, "src/*.c debian/*", "GPL-2+"))
+        self.assertEqual(rows[1][5], "LICENSE_REFERENCE")
+        self.assertIn("License terms follow.", rows[1][10])
+        self.assertEqual(len(rows[0][12]), 64)
+
+    def test_ignores_non_debian_and_non_copyright_notice_rows(self):
+        package_rows = [
+            ("demo", "1", "apk", "demo", "notice", "DIRECT_PACKAGE_PATH_MATCH", "COPYRIGHT_NOTICE"),
+            ("demo", "1", "deb", "demo", "notice", "DIRECT_PACKAGE_PATH_MATCH", "LICENSE_TEXT"),
+            ("demo", "1", "deb", "demo", "", "NO_DIRECT_MATCH", "NONE"),
+        ]
+        self.assertEqual(AUDIT.build_debian_copyright_stanza_rows(package_rows, {"notice": "Files: *\\nLicense: MIT\\n"}), [])
