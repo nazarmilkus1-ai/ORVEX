@@ -18,6 +18,33 @@ All three GitHub Actions artifacts were downloaded and their local SHA-256 value
 
 The unresolved count is a scanner disposition, not a count of incompatible packages. All three SBOMs retain `license_concluded=NOASSERTION` for these packages.
 
+## Audit collector correction: Debian merged-/usr paths
+
+A review of the downloaded API and Worker audit bundles found an inventory defect that affects the earlier GCC/glibc file-scope conclusions:
+
+- Debian package lists record runtime paths under `/lib/...`.
+- The final image stores those files under `/usr/lib/...` and exposes `/lib` as a symlink.
+- The previous `filter_installed_paths()` compared package-list paths with image tar paths literally. It retained the `lib` symlink entry but discarded files reachable through it.
+- In the prior Worker bundle, `libgcc-s1` therefore showed only `lib` and its documentation directory, not the expected `libgcc_s.so.1`. The `libc6` list contained 260 paths but omitted core shared-library paths under the merged-/usr alias. The prior package file inventory is not sufficient evidence for a complete GCC/glibc runtime file set.
+
+### Fix applied
+
+- `scripts/audit_container_image.py` now records symlink targets from the final image tar and resolves package-list paths through absolute and relative symlink components before filtering.
+- Resolution has a 40-hop cap and rejects cycles / paths that do not exist in the image.
+- Added tests for Debian merged-/usr `/lib` resolution, relative nested symlinks and symlink cycles.
+- Parser unit-test job passed in Container Build run [50549264189](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50549264189).
+- The code and test commits are `1f73f3b3ae35a7f292fcb05cd54c2d7db31c68da0c4e41c22482932ea9842521`, `7661229f4c46b7e0b37afd2931b90d214e54572f2d6f43bc45bf2576ab5f857b`, and `fc69778425159df8c7279c875b23dd84b1aa552d522c24e8b12671dedab03b13`.
+
+### Exact-source evidence already confirmed
+
+- GCC 12 source package `12.2.0-14+deb12u1`: [Debian copyright](https://sources.debian.org/src/gcc-12/12.2.0-14%2Bdeb12u1/debian/copyright) explicitly lists `libgcc` and `libstdc++-v3` among runtime libraries covered by GPLv3-or-later with GCC Runtime Library Exception 3.1. [Debian control](https://sources.debian.org/src/gcc-12/12.2.0-14%2Bdeb12u1/debian/control) describes `libstdc++6` as GNU Standard C++ Library v3. [libgcc symbol map](https://sources.debian.org/src/gcc-12/12.2.0-14%2Bdeb12u1/debian/libgcc-s.symbols) identifies the `libgcc_s.so.1` runtime library.
+- The prior Worker bundle records `libstdc++6` paths `usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30` and the `libstdc++-v3` Python/GDB helper files. The shared library has a clear source-family match to the exception list. The Python/GDB helper files need separate file-header/scope confirmation before treating the whole binary package as one license expression.
+- `gcc-12-base` had only its package copyright file in the prior inventory, no runtime code path. Keep its package-level scanner result unresolved until the corrected bundle and package metadata are reconciled.
+- glibc `2.36-9+deb12u14`: [exact Debian source package](https://sources.debian.org/src/glibc/2.36-9%2Bdeb12u14) and [package source details](https://packages.debian.org/en/bookworm/devel/glibc-source). Its copyright notice says most library code is LGPL-2.1-or-later, while utilities are GPL-2 and separately enumerates BSD, ISC, DEC, Oracle/Sun RPC, CMU, Intel, Inner Net and other file-specific notices.
+- The prior bundle's `libc-bin` inventory includes utilities such as `getconf`, `getent`, `iconv`, `ld.so`, `ldd`, `locale`, `localedef`, `pldd`, `zic` and `zdump`. The `libc6` inventory includes a large set of gconv modules. These package contents require separate review; the glibc copyright document's first/main LGPL paragraph is not enough to conclude every file in both binary packages.
+
+**Important:** the corrected Container Build run is still building the API and Worker images. Do not use the old GCC/glibc path inventory as final evidence. A fresh artifact is required before closing any of these package rows. No SPDX or `license_concluded` values were changed.
+ 
 ## Debian 12.15
 
 ### Exact unresolved set
