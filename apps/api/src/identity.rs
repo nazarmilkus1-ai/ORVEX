@@ -50,6 +50,7 @@ const SOURCE_LOGIN_MAX_FAILURES: i32 = 60;
 const SOURCE_LOGIN_WINDOW_MINUTES: i32 = 15;
 const SOURCE_LOGIN_BLOCK_MINUTES: i32 = 15;
 const REGISTRATION_SOURCE_MAX_REQUESTS: i32 = 10;
+const EMAIL_SOURCE_MAX_REQUESTS: i32 = 20;
 
 #[derive(Clone)]
 pub struct IdentityState {
@@ -945,8 +946,19 @@ async fn confirm_email_change(
 
 async fn resend_verification(
     State(state): State<IdentityState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(input): Json<EmailRequest>,
 ) -> Response {
+    let client_ip = resolve_client_ip(peer.ip(), &headers, &state.trusted_proxy_ips);
+    match reserve_email_source(&state.pool, &state.rate_limit_key, client_ip).await {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "verification source throttle failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
     let email = input.email.trim().to_lowercase();
     if !valid_email(&email) {
         return ApiError::invalid_input().into_response();
@@ -1033,8 +1045,19 @@ async fn resend_verification(
 
 async fn request_password_reset(
     State(state): State<IdentityState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(input): Json<EmailRequest>,
 ) -> Response {
+    let client_ip = resolve_client_ip(peer.ip(), &headers, &state.trusted_proxy_ips);
+    match reserve_email_source(&state.pool, &state.rate_limit_key, client_ip).await {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "password reset source throttle failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
     let email = input.email.trim().to_lowercase();
     if !valid_email(&email) {
         return ApiError::invalid_input().into_response();
@@ -1350,6 +1373,40 @@ async fn reserve_registration_source(
     .fetch_optional(pool)
     .await?;
 
+    Ok(reserved.unwrap_or(false))
+}
+
+async fn reserve_email_source(
+    pool: &PgPool,
+    secret: &[u8],
+    ip: IpAddr,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM identity_email_source_limits
+         WHERE updated_at < NOW() - INTERVAL '1 day'",
+    )
+    .execute(pool)
+    .await?;
+    let reserved = sqlx::query_scalar::<_, bool>(
+        "INSERT INTO identity_email_source_limits
+             (source_hash, window_started_at, request_count, updated_at)
+         VALUES ($1, NOW(), 1, NOW())
+         ON CONFLICT (source_hash) DO UPDATE SET
+             window_started_at = CASE
+                 WHEN identity_email_source_limits.window_started_at <= NOW() - INTERVAL '1 hour'
+                 THEN NOW() ELSE identity_email_source_limits.window_started_at END,
+             request_count = CASE
+                 WHEN identity_email_source_limits.window_started_at <= NOW() - INTERVAL '1 hour'
+                 THEN 1 ELSE identity_email_source_limits.request_count + 1 END,
+             updated_at = NOW()
+         WHERE identity_email_source_limits.window_started_at <= NOW() - INTERVAL '1 hour'
+            OR identity_email_source_limits.request_count < $2
+         RETURNING TRUE",
+    )
+    .bind(source_ip_hash(secret, ip))
+    .bind(EMAIL_SOURCE_MAX_REQUESTS)
+    .fetch_optional(pool)
+    .await?;
     Ok(reserved.unwrap_or(false))
 }
 
@@ -5322,6 +5379,30 @@ mod tests {
         .await
         .expect("replay audit event should be readable");
         assert_eq!(audit_count, 1);
+    }
+
+    #[tokio::test]
+    async fn email_source_throttle_limits_all_public_email_actions_per_ip() {
+        let Some(pool) = test_pool().await else { return; };
+        let secret = b"orvex-email-source-test-secret";
+        let ip: IpAddr = "203.0.113.77".parse().expect("test IP");
+        let source_hash = source_ip_hash(secret, ip);
+        for _ in 0..EMAIL_SOURCE_MAX_REQUESTS {
+            assert!(reserve_email_source(&pool, secret, ip).await.expect("quota lookup"));
+        }
+        assert!(!reserve_email_source(&pool, secret, ip).await.expect("quota rejection"));
+        sqlx::query(
+            "UPDATE identity_email_source_limits
+             SET window_started_at = NOW() - INTERVAL '1 hour 1 second'
+             WHERE source_hash = $1",
+        ).bind(&source_hash).execute(&pool).await.expect("expire quota window");
+        assert!(reserve_email_source(&pool, secret, ip).await.expect("new window"));
+        let count = sqlx::query_scalar::<_, i32>(
+            "SELECT request_count FROM identity_email_source_limits WHERE source_hash = $1",
+        ).bind(&source_hash).fetch_one(&pool).await.expect("read quota");
+        assert_eq!(count, 1);
+        sqlx::query("DELETE FROM identity_email_source_limits WHERE source_hash = $1")
+            .bind(source_hash).execute(&pool).await.expect("cleanup");
     }
 
     #[tokio::test]
