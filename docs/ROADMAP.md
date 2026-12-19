@@ -297,6 +297,19 @@ All four CI workflows passed on PR #16 HEAD 4b41d9a42b76309082b76b643c5a939993e7
 
 The PRs remain unmerged. Do not merge out of order. Recheck GitHub before acting because branch state can change.
 
+## Active acceptance issues
+
+The following GitHub issues turn the highest-priority release gates into independently trackable work:
+
+| Issue | Release gate | Purpose |
+|---|---|---|
+| [#17 Live Paper acceptance](https://github.com/nazarmilkus1-ai/ORVEX/issues/17) | Integration | Verify pairing, telemetry, moderation and revocation with a real connected client on Paper 26.3 / Java 25. |
+| [#18 External PostgreSQL recovery drill](https://github.com/nazarmilkus1-ai/ORVEX/issues/18) | Recovery | Restore an exact encrypted off-host snapshot on a separate isolated host and measure RPO/RTO. |
+| [#19 SMTP and OAuth acceptance](https://github.com/nazarmilkus1-ai/ORVEX/issues/19) | Providers | Verify real email delivery and browser-based OAuth flows using dedicated test identities. |
+| [#20 Runtime container license review](https://github.com/nazarmilkus1-ai/ORVEX/issues/20) | Legal | Review Debian and Alpine runtime packages, notice obligations and unresolved SPDX identifiers. |
+
+These issues are open work items, not completed capabilities. Close each only after its acceptance criteria and evidence are recorded.
+
 ## How to use this roadmap
 
 - Open an issue for a concrete task with an owner and acceptance criteria.
