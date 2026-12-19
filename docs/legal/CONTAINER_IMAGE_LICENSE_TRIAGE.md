@@ -819,3 +819,12 @@ Disposition: Public-Domain is now an evidence-backed Alpine package metadata can
 - `tzdata 2025b-r0`: exact source recipe and package metadata now support a Public-Domain candidate; the separate posixtz archive and file-level mapping remain open.
 - `aom-libs`, `libmd`, and `libjpeg-turbo`: exact-version source documentation is now present, but custom/mixed-license file scopes remain open.
 - Other manual-review entries without exact-version documentation evidence remain open. Do not infer coverage from a shared notice bundle alone.
+
+
+### Exact-version xz-libs file-scope mapping — Dashboard artifact 17301773202
+
+The installed package is `xz-libs 5.6.3-r1`, with source origin `xz` pinned to Alpine aports commit `0e019d9722d6d8e51ef4658074b2bc736f60b4dc`. The exact APKBUILD pins upstream XZ Utils v5.6.3 and declares the aggregate source-package expression `GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later`.
+
+The artifact's installed-file inventory maps this binary package to only `usr/lib/liblzma.so.5` and `usr/lib/liblzma.so.5.6.3`. The upstream v5.6.3 `COPYING` file explicitly assigns 0BSD to liblzma and distinguishes the CLI tools, scripts, optional getopt_long code, docs and build system under other terms.
+
+**Candidate mapping:** 0BSD for the two installed liblzma runtime paths. The aggregate source-package SPDX expression remains unchanged in the SBOM; the mapping is scoped to the exact runtime library files, not the full xz source tree. Evidence: [ALPINE_XZ_LIBS_SOURCE_EVIDENCE.md](ALPINE_XZ_LIBS_SOURCE_EVIDENCE.md). This is not independent legal clearance.
