@@ -23,6 +23,8 @@ on:
       - "apps/paper-plugin/**"
       - ".github/workflows/paper-plugin.yml"
       - ".github/workflows/container-build.yml"
+      - ".github/workflows/release-images.yml"
+      - "tests/**"
   pull_request:
     paths:
       - "apps/api/**"
