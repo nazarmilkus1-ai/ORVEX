@@ -466,7 +466,7 @@ License: Expat
 """
         document = AUDIT.parse_debian_copyright(content)
         license = document["license_paragraphs"][0]["fields"]["license"]
-        self.assertIn("\\n.\\n", license)
+        self.assertIn("\n.\n", license)
         self.assertIn("THE SOFTWARE IS PROVIDED AS IS.", license)
 
     def test_does_not_treat_paragraph_without_files_as_file_scope(self):
