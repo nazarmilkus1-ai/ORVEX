@@ -416,3 +416,67 @@ R:UTC
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DebianCopyrightFormatTests(unittest.TestCase):
+    def test_parses_header_multiple_file_patterns_and_multiline_fields(self):
+        content = """Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Demo
+
+Files: src/*.c debian/*
+Copyright: 2024 Example Authors
+           2025 Example Contributors
+License: GPL-2+
+
+Files: third_party/lib/*
+Copyright: Upstream Authors
+License: MIT
+
+License: GPL-2+
+ This program is free software.
+ .
+ You may redistribute it under the terms of GPL version 2 or later.
+
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining a copy.
+"""
+        document = AUDIT.parse_debian_copyright(content)
+        self.assertEqual(document["header"]["fields"]["format"],
+                         "https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/")
+        self.assertEqual(document["file_stanzas"][0]["file_patterns"], ["src/*.c", "debian/*"])
+        self.assertEqual(
+            document["file_stanzas"][0]["copyright"],
+            "2024 Example Authors\n2025 Example Contributors",
+        )
+        self.assertEqual(document["file_stanzas"][0]["license_expression"], "GPL-2+")
+        self.assertEqual(document["file_stanzas"][1]["file_patterns"], ["third_party/lib/*"])
+        self.assertEqual(len(document["license_paragraphs"]), 2)
+
+    def test_preserves_license_text_and_dot_continuation_lines(self):
+        content = """Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+
+Files: *
+Copyright: Example
+License: Expat
+
+License: Expat
+ Permission is hereby granted.
+ .
+ THE SOFTWARE IS PROVIDED AS IS.
+"""
+        document = AUDIT.parse_debian_copyright(content)
+        license = document["license_paragraphs"][0]["fields"]["license"]
+        self.assertIn("\\n.\\n", license)
+        self.assertIn("THE SOFTWARE IS PROVIDED AS IS.", license)
+
+    def test_does_not_treat_paragraph_without_files_as_file_scope(self):
+        content = """Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+
+Comment: Global project note
+ This paragraph is descriptive only.
+"""
+        document = AUDIT.parse_debian_copyright(content)
+        self.assertEqual(document["file_stanzas"], [])
+        self.assertEqual(document["license_paragraphs"], [])
+
+
