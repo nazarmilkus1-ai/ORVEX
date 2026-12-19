@@ -531,7 +531,7 @@ Comment: No package-specific file stanza is declared.
 
     def test_builds_status_rows_for_legacy_documents_without_claiming_license_mapping(self):
         notice_path = "usr/share/doc/gcc-12-base/copyright"
-        content = "Legacy copyright text.\\nCopyright 2024 Example.\\n"
+        content = "Legacy copyright text." + chr(10) + "Copyright 2024 Example." + chr(10)
         package_rows = [
             ("gcc-12-base", "12.2.0", "deb", "gcc-12", notice_path,
              "DIRECT_PACKAGE_PATH_MATCH", "COPYRIGHT_NOTICE"),
