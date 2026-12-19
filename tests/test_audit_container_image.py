@@ -122,6 +122,17 @@ class InstalledPathFilteringTests(unittest.TestCase):
             })
         )
 
+    def test_preserves_package_owned_symlink_when_it_is_listed_in_image(self):
+        path = "usr/lib/x86_64-linux-gnu/libc.so.6"
+        self.assertEqual(
+            AUDIT.resolve_image_path(
+                path,
+                {path, "usr/lib/x86_64-linux-gnu/libc-2.36.so"},
+                {path: "libc-2.36.so"},
+            ),
+            path,
+        )
+
 
 class PackageNoticeMapTests(unittest.TestCase):
     def test_counts_distinct_packages_not_multiple_notice_paths(self):
