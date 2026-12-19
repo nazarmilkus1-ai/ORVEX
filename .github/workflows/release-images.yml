@@ -109,6 +109,7 @@ jobs:
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GITHUB_TOKEN }}
           format: spdx-json
+          syft-version: v1.42.1
           output-file: release-image-lock/api.spdx.json
           upload-artifact: false
           upload-release-assets: false
@@ -120,6 +121,7 @@ jobs:
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GITHUB_TOKEN }}
           format: spdx-json
+          syft-version: v1.42.1
           output-file: release-image-lock/worker.spdx.json
           upload-artifact: false
           upload-release-assets: false
@@ -131,6 +133,7 @@ jobs:
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GITHUB_TOKEN }}
           format: spdx-json
+          syft-version: v1.42.1
           output-file: release-image-lock/dashboard.spdx.json
           upload-artifact: false
           upload-release-assets: false
