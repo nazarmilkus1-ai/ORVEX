@@ -40,3 +40,14 @@ The APKBUILD compiles the timezone utilities from `tzcode`, installs zoneinfo ge
 Record `Public-Domain` as an evidence-backed Alpine package metadata candidate for `tzdata 2025b-r0`, not as independent legal clearance. Keep the original SPDX `LicenseRef-Public-Domain` and `NOASSERTION` unchanged. Before closing the package-level review, preserve the exact `posixtz-0.5` source license evidence and correlate installed files with the three exact source inputs.
 
 This is technical provenance evidence, not legal advice or release approval.
+
+
+## Exact-head installed-file correlation — PR #7 HEAD 88e13c8, 19 Dec 2026
+
+The Dashboard final-runtime audit artifact from Container Build run `50469548588` was generated from exact head `88e13c82f1f3c3be0cd9f26e736f44ba6191d1b80aab63c032ffe45c79937e2c`. Its `package-inventory.csv` contains `tzdata 2025b-r0` and does not contain `tzdata-utils`. Its `package-files.csv` records exactly 603 files owned by `tzdata 2025b-r0`; all 603 paths are under `usr/share/zoneinfo/`. No installed path belongs to `/usr/bin`, `/usr/sbin`, or a `posixtz` executable.
+
+The exact Alpine aports APKBUILD shows why: the recipe builds `posixtz` from the separate `posixtz-0.5.tar.xz` archive, installs it under `usr/bin` in the main package function, then the `utils()` subpackage function moves `usr/bin` into `tzdata-utils`. The audited final image contains only `tzdata 2025b-r0`, not `tzdata-utils`. Therefore the separately licensed `posixtz` utility is not part of the audited runtime package or image and is outside this runtime distribution's tzdata file scope.
+
+For this exact runtime image, the installed-file inventory is consistent with timezone database data only. Keep the package's original `LicenseRef-Public-Domain` and scanner `NOASSERTION` unchanged. The exact APKBUILD's `Public-Domain` declaration and IANA public-domain statement remain evidence-backed candidates, not independent legal clearance. The separate `posixtz` source archive does not need to be treated as a shipped runtime component unless `tzdata-utils` is added to a future image.
+
+Artifact: `orvex-container-audit-dashboard`, ID `17302840687`, ZIP digest `sha256:acebf7a69afa01727ea60efac6b9ef79cd864fad1e8861cb6cac614f71cecd33`. Source map row pins `tzdata 2025b-r0` to Alpine aports commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`.
