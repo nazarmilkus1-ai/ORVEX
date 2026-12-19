@@ -39,7 +39,7 @@ The source documents were compared with the extracted runtime documents. The fou
 
 ## Disposition and limits
 
-- The five missing Alpine-a​​ports commit values are explained by a different package publisher and repository. Do not invent or backfill Alpine aports commits for these packages.
+- The five missing Alpine aports commit values are explained by a different package publisher and repository. Do not invent or backfill Alpine aports commits for these packages.
 - Record this evidence as an external package-source mapping, separate from `package-source-map.csv`, whose contract remains exact Alpine aports commit metadata from the installed APK database.
 - The copyright documents establish the package notices present in the runtime image and their matching packaging-source documents. They do not establish that every linked or bundled upstream component in each binary is covered by the same terms.
 - The SBOM's unresolved `LicenseRef` expression remains unchanged. No package-wide SPDX conclusion or commercial distribution clearance is claimed.
