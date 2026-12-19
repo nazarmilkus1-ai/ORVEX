@@ -107,3 +107,12 @@ These are notice and source-version correlations, not a concluded license mappin
 ### Disposition
 
 The latest exact-head artifacts confirm notice files and package/source correlations, while all package review labels and SBOM license conclusions remain conservative. No package was promoted to cleared, no SPDX expression was rewritten, and no commercial container redistribution clearance is established. Use these exact artifacts as the current baseline instead of older PR #7 / PR #16 snapshots above. The three ZIP artifacts were downloaded and their local SHA-256 values matched GitHub's artifact digests.
+
+
+## Exact-head Debian and Alpine disposition — PR #16 HEAD 4b41d9a, 20 Dec 2026
+
+The latest exact-head audit bundles are reviewed in [DEBIAN_ALPINE_RUNTIME_DISPOSITION.md](DEBIAN_ALPINE_RUNTIME_DISPOSITION.md). Evidence is from Container Build run [50545763732](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50545763732); all three downloaded artifact ZIP SHA-256 values were checked locally against GitHub.
+
+This pass adds package/source-family triage for Debian GCC, glibc, libxcrypt, libgcrypt, GnuTLS, Kerberos, SELinux, libtasn1, tzdata, librtmp and libssh2; and Alpine tzdata, NGINX and its four modules. Direct copyright/notice evidence is present for the affected package rows. Important remaining gaps are binary-to-source file mapping, mixed-license source scope, Alpine NGINX package provenance (empty source commit fields), and Alpine tzdata exception-file correlation.
+
+No SPDX expression or `license_concluded` value was changed. No package was marked legally cleared. This is technical triage, not distribution clearance.
