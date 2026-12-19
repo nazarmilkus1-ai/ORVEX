@@ -149,3 +149,44 @@ Fresh final-runtime audit artifacts downloaded and inspected from this run:
 - Dashboard remains unchanged in scope: 68 packages, 63 exact Alpine aports recipe commits, 454 indexed files from exact-version -doc packages, 54 packages without a direct/shared notice candidate, 9 unresolved LicenseRef terms and 6 packages without usable expressions.
 
 The extraction fix closes a missing-evidence class in the audit collector. It does not complete package/source-file mapping, resolve SPDX findings, prove license compatibility, or establish commercial distribution clearance. Preserve original SPDX values. Legal review remains required. PR #7 remains Draft/open/unmerged.
+
+
+## Exact-head artifact refresh — PR #7 HEAD 991c3b0, 19 Dec 2026
+
+Container Build run [50463947454](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50463947454) completed successfully on exact PR #7 head `991c3b0ba1a204dea2be1e7be0627d21219734529beecaa1ae5ed10c892df7d4`. All five PR workflows passed on this exact head: Container Build `50463947454`, Dashboard CI `50463947475`, Paper Plugin CI `50463947465`, Rust CI `50463947457`, and dependency-lock verification `50463947461`.
+
+The three final-runtime audit artifacts were downloaded and inspected directly:
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17300351065` | `60df330cb08d56d3edd46815be2cf854aee3047e3c2b0394bfe2cb895bfd70ff` | 106 | 19 | 79 | 21 | 103 | 120 |
+| Worker / Debian 12 | `17300011913` | `2d663e5fae345cd24f9b4085f00f66bebad0bc67684893c54b39db6d16de8049` | 91 | 14 | 68 | 15 | 89 | 105 |
+| Dashboard / Alpine 3.21.3 | `17300316167` | `7eb3777dba554409aad8a2fd514adefa55433b45590502d5164f3a2e633b4d63` | 68 | 0 | 9 | 6 | 41 | 8 |
+
+These counts are scanner findings, not counts of incompatible packages. The manual-review flags are heuristics, not legal conclusions.
+
+### Debian: source identity is recorded, file-level scope is not
+
+- The API and Worker artifacts contain exact installed Debian source package/version rows for all 106 and 91 runtime packages respectively. No source version is blank.
+- The installed-file inventories contain 3,204 API rows and 3,153 Worker rows. These identify installed paths and owning binary packages.
+- API notice map: 104 direct package-path matches and 2 shared-source candidates. Worker: 89 direct matches and 2 shared-source candidates. The package notice maps still classify these matches as copyright notices; the 14 extracted `/usr/share/common-licenses/` files are shared reference texts and are not blanket-attributed to packages.
+- The source-version rows and installed-file ownership rows are separate evidence sets. They do not yet correlate installed binaries to exact source-tree files or Debian copyright `Files:` stanzas.
+- Priority families remain GCC 12 (`gcc-12-base`, `libgcc-s1`, `libstdc++6`), glibc (`libc6`, `libc-bin`), GnuTLS (`libgnutls30`), Kerberos (`libgssapi-krb5-2`, `libk5crypto3`, `libkrb5-3`, `libkrb5support0`), and libxcrypt (`libcrypt1`). Mixed-license source notices must not be reduced to one package-wide expression without file-level evidence.
+
+### Alpine: source commits improved, five Nginx rows remain unpinned
+
+- Dashboard contains 68 runtime packages; 63 have exact Alpine aports recipe commits, representing 47 distinct commits.
+- Five Nginx-related package rows have no exact source commit: `nginx`, `nginx-module-geoip`, `nginx-module-image-filter`, `nginx-module-njs`, and `nginx-module-xslt`.
+- The exact-version `-doc` inventory contains 454 files across 7 source origins. The notice map records 7 license-text mappings, 3 patent-notice mappings, and 5 copyright-notice mappings. These are overlapping evidence categories, not unique cleared-package counts.
+- 54 packages still have no direct/shared notice candidate. The SPDX inventory retains 9 unresolved `LicenseRef` terms and 6 packages without usable license expressions.
+- The five Nginx copyright files are present, but their source commits and exact module-to-source-file scope remain open. AOM, libjpeg-turbo, libmd, libpng, TIFF, tzdata, xz-libs, and libuuid also require source/file-level review.
+
+### Next technical work, in order
+
+1. For Debian, resolve each recorded source package/version to the exact signed source archive and record the `.dsc` and source-file SHA-256 values. Keep this provenance separate from binary package metadata.
+2. Parse each exact source package's Debian copyright file using its declared format. Preserve every `Files:` pattern and associated `License:` stanza. Add parser fixtures for wildcards, multi-line fields, and multiple license paragraphs.
+3. Build a reviewed mapping from distributed runtime files/binaries to source build outputs and then to source-file stanzas. Do not match installed filesystem paths directly against source-tree glob patterns; those path namespaces differ.
+4. For Alpine, resolve the five Nginx package rows to the exact aports revision matching the installed package build. Verify the module sources and bundled copyright scope.
+5. Generate a per-artifact compliance matrix that separates source provenance, installed-file ownership, license text, copyright notice, patent notice, and unresolved scope. Keep original SPDX `LicenseRef` and `NOASSERTION` values unchanged until evidence supports a correction.
+
+The exact-head artifacts improve source identity and installed-file inventories, but they do not complete source-file correlation or establish license compatibility. No container image is cleared for proprietary commercial distribution. External legal review remains required. PR #7 remains Draft/open/unmerged.
