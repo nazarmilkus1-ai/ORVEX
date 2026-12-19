@@ -762,3 +762,16 @@ The fresh API and Worker bundles still contain only copyright-notice mappings. T
 The Dashboard bundle improves evidence with 63 exact Alpine recipe commits and 454 files indexed from exact-version `-doc` packages, but 5 Nginx package rows still lack exact source commits and 54 packages have no direct/shared notice candidate. The AOM, libjpeg-turbo, libmd, libpng, TIFF, tzdata, xz-libs and libuuid source/file scope remains unresolved. Patent-only evidence is not a substitute for license text.
 
 All five workflows passed on exact head `cf912e2`. No SPDX expressions were normalized, and no candidate mapping was promoted to a legal conclusion. This remains a technical triage record, not legal advice or distribution clearance. PR #7 remains Draft/open/unmerged.
+
+
+## Exact-head triage refresh — PR #7 HEAD bcc97b2, 19 Dec 2026
+
+The latest Container Build run `50410326798` passed on exact head `bcc97b22f3d300a45cd6875fa5c18cbc88d8ca3a67f76e9b2f702a14aba575df`. The five PR workflows all passed, including the disposable staging checks.
+
+The new API artifact `17276173559` (SHA-256 `274f6904e6d17abb1a7905d92e635a5fcd870e64346d75f03827990a5d033c02`) and Worker artifact `17277282244` (SHA-256 `0c3f76c1a22bd3c9d970d086d7350c08b794036aa64537de488352fe1847551b`) each include 14 extracted Debian `/usr/share/common-licenses/` reference texts. The generated reports count these separately and explicitly state that their presence does not attribute a license to every package or installed file.
+
+The maps remain package-specific. API has 104 direct notice-path matches and 2 shared-source candidates; Worker has 89 direct matches and 2 shared-source candidates. The shared common-license files are retained as reference evidence and are not automatically assigned across the package inventory. The existing package copyright files and their source-file stanzas still need correlation before any file-level conclusion.
+
+The API/Worker SPDX inventory remains open: 19/14 NOASSERTION packages, 79/68 unresolved LicenseRef terms, and 21/15 packages without usable expressions. Dashboard artifact `17276344165` remains at 68 packages, 63 exact recipe commits, 454 indexed -doc files, 54 packages without direct/shared notice candidates, 9 unresolved LicenseRef terms and 6 packages without usable expressions.
+
+This fixes collection of Debian shared reference texts, not the legal review itself. GCC runtime exception scope, glibc, GnuTLS, Kerberos, libxcrypt and other mixed-license packages still require installed-file-to-source-stanza mapping. Dashboard AOM, libjpeg-turbo, libmd, libpng, TIFF, tzdata, xz-libs, libuuid and Nginx source/file scope remain open. No SPDX values were normalized and no candidate was promoted to legal clearance. This remains technical triage, not legal advice or release approval. PR #7 remains Draft/open/unmerged.
