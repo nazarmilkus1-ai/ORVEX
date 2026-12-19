@@ -620,6 +620,22 @@ def main():
         writer = csv.writer(handle)
         writer.writerow(["package", "version", "source_package", "source_commit", "source_commit_url"])
         writer.writerows(package_source_rows)
+    notice_file_contents = {
+        path: (notices_dir / filename).read_text(encoding="utf-8", errors="replace")
+        for path, filename, _size, _digest in notice_rows
+    }
+    debian_copyright_rows = build_debian_copyright_stanza_rows(
+        package_notice_rows, notice_file_contents
+    )
+    with (args.output_dir / "debian-copyright-stanzas.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow([
+            "binary_package", "binary_version", "source_package", "notice_path",
+            "mapping_status", "stanza_type", "line_start", "file_patterns",
+            "license_expression", "copyright", "license_text", "format_uri",
+            "notice_sha256",
+        ])
+        writer.writerows(debian_copyright_rows)
     debian_source_rows = build_debian_source_rows(
         [p for p in packages if package_purl(p).startswith("pkg:deb/")],
         parse_dpkg_source_metadata(dpkg_status or ""),
