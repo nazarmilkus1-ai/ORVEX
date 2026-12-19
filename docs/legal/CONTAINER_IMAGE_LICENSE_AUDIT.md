@@ -243,3 +243,12 @@ The artifacts are technical inventories and evidence bundles, not a legal opinio
 ### Alpine xz-libs runtime file mapping — 19 Dec 2026
 
 Exact Dashboard artifact `17301773202` maps `xz-libs 5.6.3-r1` to only `usr/lib/liblzma.so.5` and `usr/lib/liblzma.so.5.6.3`. The APK source origin is `xz`, pinned to aports commit `0e019d9722d6d8e51ef4658074b2bc736f60b4dc`. Upstream XZ Utils v5.6.3 `COPYING` states that liblzma is 0BSD, while other parts of the larger source package use separate terms. The candidate mapping is scoped to these two installed library paths; the original aggregate SPDX expression is preserved. See `docs/legal/ALPINE_XZ_LIBS_SOURCE_EVIDENCE.md`.
+
+
+### Exact-head libjpeg-turbo runtime scope — PR #7 HEAD 8225222, 19 Dec 2026
+
+Dashboard artifact `17303770874` from Container Build run `50472118513` records two installed paths for `libjpeg-turbo 3.0.4-r0`: `usr/lib/libjpeg.so.8` and `usr/lib/libjpeg.so.8.3.2`. Exact Alpine aports recipe commit `30b4b4d47dba66db916d78a58ea7a4639447a04f` builds the shared `jpeg` target and moves `libturbojpeg.so.*` into a separate `libturbojpeg` subpackage; no TurboJPEG shared-library path is present in this audited main-package runtime file set.
+
+Upstream 3.0.4 LICENSE.md assigns the libjpeg API to IJG, the TurboJPEG API/programs to Modified BSD-3-Clause, and states that zlib terms for SIMD code are subsumed by IJG in the libjpeg API context. The exact-version shared target definition assembles `jpeg` from `JPEG_SOURCES` and SIMD objects. This supports an IJG candidate for the two installed runtime paths. The complete upstream LICENSE.md, including the binary-distribution IJG attribution wording, is present in the generated Alpine notice bundle.
+
+The original package-level SBOM expression `BSD-3-Clause AND IJG AND Zlib` remains unchanged. The evidence does not reconstruct ELF object provenance and is not legal clearance. Detailed source and package evidence: [ALPINE_LIBJPEG_TURBO_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_LIBJPEG_TURBO_RUNTIME_SOURCE_EVIDENCE.md).
