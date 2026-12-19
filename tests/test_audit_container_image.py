@@ -97,6 +97,31 @@ class InstalledPathFilteringTests(unittest.TestCase):
             [rows[0], rows[2]],
         )
 
+    def test_resolves_merged_usr_lib_symlink_for_debian_package_files(self):
+        row = ("libgcc-s1", "12.2.0", "deb", "lib/x86_64-linux-gnu/libgcc_s.so.1", "dpkg-info-list")
+        image_paths = {"lib", "usr/lib/x86_64-linux-gnu/libgcc_s.so.1"}
+        symlink_targets = {"lib": "usr/lib"}
+        self.assertEqual(
+            AUDIT.filter_installed_paths([row], image_paths, symlink_targets),
+            [row],
+        )
+
+    def test_resolves_relative_nested_symlinks(self):
+        row = ("demo", "1", "deb", "lib/x86_64-linux-gnu/demo.so", "dpkg-info-list")
+        image_paths = {"lib", "usr/lib", "usr/lib/x86_64-linux-gnu/demo.so"}
+        symlink_targets = {"lib": "usr/lib", "usr/lib/x86_64-linux-gnu/demo.so": "demo.so.1"}
+        self.assertEqual(
+            AUDIT.resolve_image_path(row[3], image_paths, symlink_targets),
+            None,
+        )
+
+    def test_rejects_symlink_cycles(self):
+        self.assertIsNone(
+            AUDIT.resolve_image_path("lib/demo.so", {"lib", "usr/lib"}, {
+                "lib": "usr/lib", "usr/lib": "../lib"
+            })
+        )
+
 
 class PackageNoticeMapTests(unittest.TestCase):
     def test_counts_distinct_packages_not_multiple_notice_paths(self):
