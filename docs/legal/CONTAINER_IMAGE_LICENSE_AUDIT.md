@@ -190,3 +190,28 @@ These counts are scanner findings, not counts of incompatible packages. The manu
 5. Generate a per-artifact compliance matrix that separates source provenance, installed-file ownership, license text, copyright notice, patent notice, and unresolved scope. Keep original SPDX `LicenseRef` and `NOASSERTION` values unchanged until evidence supports a correction.
 
 The exact-head artifacts improve source identity and installed-file inventories, but they do not complete source-file correlation or establish license compatibility. No container image is cleared for proprietary commercial distribution. External legal review remains required. PR #7 remains Draft/open/unmerged.
+
+
+## Exact-head audit refresh — PR #7 HEAD 3f5d8c3, 19 Dec 2026
+
+Container Build run [50466113173](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50466113173), attempt 2, completed successfully on exact PR #7 head `3f5d8c32dbc5de56e09aa1191e418c82de1dfd27e0a70dbc6510547d6ee3e15`. The retry passed after the first staging attempt encountered Maven Central HTTP 429. All six jobs in the successful attempt passed, including all three final-image builds/audits, parser tests, Compose validation and the full disposable Paper staging smoke test.
+
+Fresh final-runtime audit artifacts:
+
+| Image | Artifact ID | Artifact SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Legal files extracted |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17300464320` | `sha256:536cf8b995672f1afc25445bf45a3774f0543ee69bd711f190976d4afc581cdd` | 106 | 19 | 79 | 21 | 103 | 120 |
+| Worker / Debian 12 | `17300977407` | `sha256:ed091634e57dce78beaf3087833eeff54f2849a20b9234c0eaba8877430e5757` | 91 | 14 | 68 | 15 | 89 | 105 |
+| Dashboard / Alpine 3.21.3 | `17301445387` | `sha256:5407065ca4b505c29e1c5f9ba416df055b0bdd8b5ce77bd25c07827f6af14c64` | 68 | 0 | 9 | 6 | 41 | 8 |
+
+Dashboard source evidence:
+- 63/68 APK binary package rows have exact Alpine aports recipe commits (47 distinct commits); five NGINX package rows do not, because they originate from NGINX's own package repository rather than Alpine aports.
+- The five runtime NGINX COPYRIGHT documents correlate with the exact `nginx/pkg-oss` tag `1.27.5-1`, commit `45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa`. See [NGINX_PACKAGE_SOURCE_EVIDENCE.md](NGINX_PACKAGE_SOURCE_EVIDENCE.md). This closes the repository identity gap for those packaging notices, not the complete upstream component/license review.
+- The exact-version Alpine `-doc` inventory contains 454 files across 7 source origins. The notice map has 7 license-text mappings, 3 patent-notice mappings and 5 copyright-notice mappings; these categories overlap. Fifty-four packages still have no direct/shared notice candidate.
+- The Dashboard still has 9 unresolved LicenseRef terms, 6 packages without usable expressions and 41 heuristic manual-review flags. These are scanner findings, not counts of incompatible packages.
+
+The corrected DEP-5 parser generated 2,082 Debian copyright-stanza rows for API (1,691 FILES and 391 LICENSE_REFERENCE) and 1,676 for Worker (1,385 FILES and 291 LICENSE_REFERENCE). These rows preserve source notice evidence; they do not yet correlate every installed binary to an exact source-tree file and applicable stanza.
+
+The staging smoke test verified registration, email verification, duplicate rejection, login, permissions, server creation, Paper 1.21.4 startup, plugin pairing, authenticated WebSocket, heartbeat/status, telemetry, logs/history, command execution and deduplication, output capture, moderation, monitoring and credential revocation. The disposable stack was cleaned up.
+
+All counts and mappings remain technical evidence, not legal conclusions. Preserve original SPDX expressions. No image is cleared for proprietary commercial distribution, and independent security/legal review remains separate work. PR #7 remains Draft/open/unmerged.
