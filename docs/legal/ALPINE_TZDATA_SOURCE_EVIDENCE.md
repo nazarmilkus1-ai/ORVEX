@@ -37,7 +37,7 @@ The APKBUILD compiles the timezone utilities from `tzcode`, installs zoneinfo ge
 
 ## Disposition
 
-Record `Public-Domain` as an evidence-backed Alpine package metadata candidate for `tzdata 2025b-r0`, not as independent legal clearance. Keep the original SPDX `LicenseRef-Public-Domain` and `NOASSERTION` unchanged. Before closing the package-level review, preserve the exact `posixtz-0.5` source license evidence and correlate installed files with the three exact source inputs.
+Record `Public-Domain` as an evidence-backed Alpine package metadata candidate for `tzdata 2025b-r0`, not as independent legal clearance. Keep the original SPDX `LicenseRef-Public-Domain` and `NOASSERTION` unchanged. The exact-head runtime package/file correlation is now documented below. Keep the `Public-Domain` interpretation as a metadata-backed candidate, not independent legal clearance.
 
 This is technical provenance evidence, not legal advice or release approval.
 
