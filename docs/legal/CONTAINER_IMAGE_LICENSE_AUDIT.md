@@ -234,7 +234,7 @@ Dashboard exact-head findings:
 - Nine exact-version documentation notice records were harvested from seven Alpine source origins: AOM, GD, libjpeg-turbo, libmd, libwebp, libX11, and libXau.
 - AOM now has its exact-version BSD-style LICENSE and separate AOM Patent License 1.0 evidence.
 - libmd and libjpeg-turbo now have exact-version composite/source-file license documents. File-level scope remains open.
-- tzdata 2025b-r0 now has exact source recipe evidence at Alpine aports commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`, with package metadata declaring Public-Domain. The separate posixtz source archive and installed-file correlation remain open.
+- tzdata 2025b-r0 has exact source recipe evidence at Alpine aports commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`, with package metadata declaring Public-Domain. Exact-head artifact `17302840687` records 603 installed tzdata files, all under `usr/share/zoneinfo/`; it contains neither `tzdata-utils` nor an installed `posixtz` executable. The recipe moves `usr/bin` into the `tzdata-utils` subpackage, so the separate posixtz source archive is not part of this audited runtime image. See `ALPINE_TZDATA_SOURCE_EVIDENCE.md`. Preserve the original SPDX expression; this is a candidate mapping, not legal clearance.
 - The original SPDX `LicenseRef` and `NOASSERTION` values have not been rewritten.
 
 The artifacts are technical inventories and evidence bundles, not a legal opinion, independent security audit, or distribution clearance. PR #7 remains Draft/open/unmerged.
