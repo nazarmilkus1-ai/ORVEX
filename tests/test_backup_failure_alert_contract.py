@@ -24,7 +24,7 @@ class BackupFailureAlertContractTests(unittest.TestCase):
     def test_notifier_uses_protected_https_file_and_sanitized_payload(self):
         script = NOTIFIER.read_text(encoding="utf-8")
         self.assertIn("/etc/orvex/backup-alert-webhook", script)
-        self.assertRegex(script, r"\^https://\[\^\\s\]\+\$")
+        self.assertIn("^https://[^[:space:]]+$", script)
         self.assertIn("stat -c '%u:%a'", script)
         self.assertIn("Content-Type: application/json", script)
         self.assertIn("OrvexPostgresBackupFailed", script)
