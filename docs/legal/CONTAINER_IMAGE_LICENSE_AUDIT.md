@@ -330,3 +330,25 @@ All three runtime images are technically inventoried. License review remains ope
 ## External runtime notice carry-forward — 19 Dec 2026
 
 PR #7 exact HEAD `19880e5e7837d2aadcd0fd93e34c4ab8b85c7ef876e18f31952ce3408145dfee` adds eight version-pinned external runtime license/notice texts and a 12-row package-to-notice manifest. The PR #16 Dashboard Dockerfile retains its non-root runtime and writable `/tmp` PID hardening while copying those texts and the manifest into the final image. The evidence and SHA-256 checks are recorded in [EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md](EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md). This is notice-delivery evidence only; no SPDX conclusion or legal clearance changes. Exact-head container artifact verification must be repeated after this integration.
+
+
+## Latest exact-head audit — PR #16 HEAD 29c1a2d, 20 Dec 2026
+
+Container Build run [50538376486](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50538376486) completed successfully. The three final-runtime audit artifacts were downloaded, inspected, and their SHA-256 digests matched GitHub's artifact digests.
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17330231837` | `3a08094a77fc67d1e66f0725eb08fe84f2874a21a9a96e8cbd826d7482c57cca` | 106 | 19 | 79 | 21 | 103 | 120 |
+| Worker / Debian 12 | `17329813328` | `4cf7437b0c5e6e21035ba5d6be8d8c64d8b305e57cb349533a2f71e20e7fa869` | 91 | 14 | 68 | 15 | 89 | 105 |
+| Dashboard / Alpine 3.21.3 | `17330077458` | `80ff06fe8231c456922a3afd43b024320d8e171f54de229a702231c756a77784` | 68 | 0 | 9 | 6 | 41 | 17 |
+
+### Current interpretation
+
+- Dashboard package counts and unresolved rows are unchanged from the previously consolidated 68-package register. The latest image includes the eight external runtime license/notice texts and 12-row provenance manifest. Five NGINX package expressions and Alpine tzdata remain unresolved.
+- API and Worker retain their separate Debian inventories. Exact-version source mappings and copyright documents exist for GCC runtime packages and glibc, but source/copyright evidence does not establish the full license scope of the installed binaries. Their `LicenseRef` and `NOASSERTION` values remain unchanged.
+- API has an additional `libssh2-1 1.10.0-3+deb12u1` row with direct DEP5 notice evidence and source mapping; the SBOM still records `LicenseRef-BSD3`. This requires explicit identifier validation, not an automatic conversion.
+- Debian tzdata has a direct DEP5 notice declaring the database public domain, but the SBOM keeps `LicenseRef-public-domain`. Preserve this unresolved state pending a reviewed SPDX representation.
+
+Detailed package/version findings, artifact digests, and per-family disposition are in [CONTAINER_IMAGE_LICENSE_TRIAGE.md](CONTAINER_IMAGE_LICENSE_TRIAGE.md). Dashboard-specific grouped work remains in [CONTAINER_IMAGE_REVIEW_DISPOSITION.md](CONTAINER_IMAGE_REVIEW_DISPOSITION.md).
+
+The successful image build and artifact audit confirm inventory and notice extraction only. They do not establish legal compatibility or commercial redistribution clearance. No SBOM expression was changed and no package was marked cleared.
