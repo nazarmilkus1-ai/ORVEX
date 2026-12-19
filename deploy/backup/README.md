@@ -110,7 +110,7 @@ Run a full repository data verification regularly. It reads all stored pack data
 sudo -u orvex-backup bash -c 'set -a; . /etc/orvex/backup.env; set +a; restic check --read-data'
 ```
 
-Monitor the systemd service result and alert on missed or failed backups. A successful command alone is not an operational alerting system.
+Failed backup service runs trigger the dedicated OnFailure unit, which posts a sanitized Alertmanager-compatible firing payload to the HTTPS webhook in /etc/orvex/backup-alert-webhook. The URL is a credential: keep the file owned by orvex-backup with mode 0600. The notification contains only the systemd unit and result, never command output or secret values. Test delivery with a controlled failure before production. A missed schedule while the host is powered off is caught up by the persistent timer; this does not replace a separate stale-backup watchdog or alert on a disabled timer. Monitor the timer and last successful run as part of host operations.
 
 ## Restore drill
 
