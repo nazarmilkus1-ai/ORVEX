@@ -186,6 +186,50 @@ Evidence in the exact artifact:
 
 The Alpine bundle now contains the tzdata license and exception notice, NGINX core license text, njs license text and per-package COPYRIGHT notices. These are concrete notice improvements. The remaining blockers are exact package-source provenance, module/source-file mapping, and tzdata's exception-file correlation. No Alpine package is promoted to cleared.
 
+## glibc executable and core-library source-header triage
+
+The corrected libc-bin inventory contains these command paths. The source headers in the upstream glibc 2.36 tree show that the Debian legacy copyright document's broad "utilities" paragraph is not sufficient to assign one license to every path:
+
+| Installed path | Upstream source path | Header-level license evidence |
+|---|---|---|
+| usr/bin/getconf | posix/getconf.c | GPL-2.0-or-later |
+| usr/bin/getent | nss/getent.c | LGPL-2.1-or-later |
+| usr/bin/iconv | iconv/iconv_prog.c | GPL-2.0-or-later |
+| usr/sbin/iconvconfig | iconv/iconvconfig.c | GPL-2.0-or-later |
+| usr/bin/locale | locale/programs/locale.c | GPL-2.0-or-later |
+| usr/bin/localedef | locale/programs/localedef.c | GPL-2.0-or-later |
+| sbin/ldconfig | elf/ldconfig.c | GPL-2.0-or-later |
+| usr/bin/pldd | elf/pldd.c | LGPL-2.1-or-later |
+| usr/bin/ldd | elf/ldd.bash.in | LGPL-2.1-or-later |
+| usr/bin/zic | timezone/zic.c | Public domain |
+| usr/bin/zdump | timezone/zdump.c | Public domain |
+| usr/bin/tzselect | timezone/tzselect.ksh | Public domain |
+| usr/bin/ld.so | package path present; target/type not established by this inventory | Needs symlink/target verification |
+
+The source headers were inspected in the upstream glibc 2.36 tag. The exact Debian source package is glibc 2.36-9+deb12u14 and applies Debian patches; the final legal disposition must reconcile these source headers with the patch-applied Debian source and binary package build manifest. The mixed header results above are triage evidence, not a final legal conclusion.
+
+Relevant upstream source references:
+- [getconf.c](https://github.com/bminor/glibc/blob/glibc-2.36/posix/getconf.c)
+- [getent.c](https://github.com/bminor/glibc/blob/glibc-2.36/nss/getent.c)
+- [iconv_prog.c](https://github.com/bminor/glibc/blob/glibc-2.36/iconv/iconv_prog.c)
+- [iconvconfig.c](https://github.com/bminor/glibc/blob/glibc-2.36/iconv/iconvconfig.c)
+- [locale.c](https://github.com/bminor/glibc/blob/glibc-2.36/locale/programs/locale.c)
+- [localedef.c](https://github.com/bminor/glibc/blob/glibc-2.36/locale/programs/localedef.c)
+- [ldconfig.c](https://github.com/bminor/glibc/blob/glibc-2.36/elf/ldconfig.c)
+- [pldd.c](https://github.com/bminor/glibc/blob/glibc-2.36/elf/pldd.c)
+- [ldd.bash.in](https://github.com/bminor/glibc/blob/glibc-2.36/elf/ldd.bash.in)
+- [zic.c](https://github.com/bminor/glibc/blob/glibc-2.36/timezone/zic.c)
+- [zdump.c](https://github.com/bminor/glibc/blob/glibc-2.36/timezone/zdump.c)
+- [tzselect.ksh](https://github.com/bminor/glibc/blob/glibc-2.36/timezone/tzselect.ksh)
+
+The libc6 inventory also includes these core objects with identifiable mixed source families:
+- libnsl.so.1 includes Sun RPC source components. The glibc copyright file gives Oracle America, Inc. terms for the Sun RPC support; upstream sunrpc/clnt_udp.c carries the corresponding three-condition BSD-style notice.
+- libc.so.6 includes inet/getnameinfo.c and sysdeps/posix/getaddrinfo.c, which carry the Inner Net License notice in addition to the main GNU C Library LGPL notice.
+- libm.so.6 includes Sun fdlibm code, whose source notice grants use with preservation of the notice, and long-double math functions attributed to Stephen L. Moshier under LGPL-2.1-or-later.
+- The 256 installed gconv modules remain to be correlated against their exact iconvdata source files and any embedded third-party notices.
+
+This confirms that libc-bin and libc6 are mixed-scope packages. The broad Debian copyright summary cannot be copied into one package-wide SPDX expression without source-file analysis.
+
 ## Required next work
 
 1. Obtain exact source provenance for the five NGINX APKs. Their current installed metadata has no source commit.
