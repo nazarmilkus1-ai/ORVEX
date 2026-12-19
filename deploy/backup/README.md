@@ -8,11 +8,12 @@ The backup contains the ORVEX database schema and data. It does not back up the 
 
 - PostgreSQL client tools. Use pg_dump/pg_restore from the same major version as the server or a newer supported client.
 - Restic.
+- jq, used to capture the exact snapshot ID emitted by Restic after each backup.
 - flock and standard Linux utilities.
 - A dedicated PostgreSQL backup account with the privileges required to read all application tables and sequences.
 - A protected libpq service file and a mode-0600 password file.
 - A Restic repository and a password file.
-- S3 credentials with access limited to the selected backup bucket/prefix. Restic repository encryption is enabled by default.
+- S3 credentials with access limited to the selected backup bucket/prefix, stored in a separate mode-0600 AWS shared credentials file. An instance role is preferred when available. Restic repository encryption is enabled by default.
 
 ## Configure
 
@@ -36,16 +37,31 @@ The backup contains the ORVEX database schema and data. It does not back up the 
    sudoedit /etc/orvex/pgpass
    ```
 
-   Add one password-file entry per database using `host:port:database:user:password`. Escape colons and backslashes in passwords with a backslash. Keep the password file owned by the backup service account with mode 0600. Configure both `orvex-backup` and `orvex-restore` services. Neither file belongs in source control.
+   Add one password-file entry per database using `host:port:database:user:password`. Escape colons and backslashes in passwords with a backslash. Keep the password file owned by the backup service account with mode 0600. Configure both `orvex-backup` and `orvex-restore` services. Neither file belongs in source control. Do not set `PGPASSWORD` or put database passwords in process arguments.
 
-3. Copy backup.env.example to /etc/orvex/backup.env. Set the service names, file paths, Restic repository, S3 credentials and retention values. Protect it:
+3. Create an AWS shared credentials file when the host does not use an instance role. Use the standard INI format. Keep it owned by the backup service account with mode 0600. Do not put static AWS credentials in environment variables or backup.env:
+
+   ```ini
+   [default]
+   aws_access_key_id = REPLACE_WITH_ACCESS_KEY
+   aws_secret_access_key = REPLACE_WITH_SECRET_KEY
+   ```
+
+   ```bash
+   sudo install -o orvex-backup -g orvex-backup -m 0600 /dev/null /etc/orvex/aws-credentials
+   sudoedit /etc/orvex/aws-credentials
+   ```
+
+   Restrict the credentials to the required bucket/prefix. Set `AWS_SHARED_CREDENTIALS_FILE` in backup.env, or omit it when using an instance role. The scripts reject AWS secret environment variables. AWS credentials and Restic password files must be regular files, not symlinks, owned by the backup service account, and set to mode 0600. The scripts enforce all three checks before accessing the repository.
+
+4. Copy backup.env.example to /etc/orvex/backup.env. Set the service names, file paths, Restic repository and retention values. Protect it:
 
    ```bash
    sudo chown root:orvex-backup /etc/orvex/backup.env
    sudo chmod 0640 /etc/orvex/backup.env
    ```
 
-4. Create a strong Restic repository password file. Keep a separate recovery copy in an approved password vault or offline secure store. Losing this password makes the encrypted backups unrecoverable.
+5. Create a strong Restic repository password file. Keep a separate recovery copy in an approved password vault or offline secure store. The file must be a regular, non-symlink file owned by the backup service account with mode 0600. Losing this password makes the encrypted backups unrecoverable.
 
    ```bash
    openssl rand -base64 48 | sudo tee /etc/orvex/restic-password >/dev/null
@@ -53,7 +69,7 @@ The backup contains the ORVEX database schema and data. It does not back up the 
    sudo chmod 0600 /etc/orvex/restic-password
    ```
 
-5. Initialize the repository exactly once. Run as the backup service account with the protected environment:
+6. Initialize the repository exactly once. Run as the backup service account with the protected environment:
 
    ```bash
    sudo -u orvex-backup bash -c 'set -a; . /etc/orvex/backup.env; set +a; restic init'
@@ -68,16 +84,19 @@ Install the systemd units and adjust /opt/orvex to the checked-out release direc
 ```bash
 sudo install -m 0644 deploy/backup/orvex-postgres-backup.service /etc/systemd/system/
 sudo install -m 0644 deploy/backup/orvex-postgres-backup.timer /etc/systemd/system/
+sudo install -m 0644 deploy/backup/orvex-postgres-backup-alert@.service /etc/systemd/system/
+sudo install -m 0644 deploy/backup/orvex-postgres-backup-watchdog.service /etc/systemd/system/
+sudo install -m 0644 deploy/backup/orvex-postgres-backup-watchdog.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now orvex-postgres-backup.timer
+sudo systemctl enable --now orvex-postgres-backup.timer orvex-postgres-backup-watchdog.timer
 sudo systemctl start orvex-postgres-backup.service
 sudo systemctl status orvex-postgres-backup.service
-sudo systemctl list-timers orvex-postgres-backup.timer
+sudo systemctl list-timers orvex-postgres-backup.timer orvex-postgres-backup-watchdog.timer
 ```
 
 The default schedule runs daily at 02:30 UTC with up to 15 minutes of randomized delay. The default retention keeps 7 daily, 4 weekly and 12 monthly snapshots. Review these values against the recovery-point and storage-cost requirements.
 
-The service runs as a dedicated non-root account with systemd filesystem and privilege restrictions. Ensure that the service account can reach PostgreSQL and the object-storage endpoint.
+The backup and watchdog services run as a dedicated non-root account with systemd filesystem and privilege restrictions. Ensure that the service account can reach PostgreSQL and the object-storage endpoint. Set `ORVEX_BACKUP_MAX_AGE_HOURS` in backup.env. The default example uses 26 hours, allowing for the daily schedule and its randomized delay.
 
 ## Verify backups
 
@@ -94,7 +113,7 @@ Run a full repository data verification regularly. It reads all stored pack data
 sudo -u orvex-backup bash -c 'set -a; . /etc/orvex/backup.env; set +a; restic check --read-data'
 ```
 
-Monitor the systemd service result and alert on missed or failed backups. A successful command alone is not an operational alerting system.
+Failed backup service and stale-snapshot watchdog runs trigger `orvex-postgres-backup-alert@.service` through the backup service's `OnFailure=` directive. Install this template unit alongside `orvex-postgres-backup.service` and `orvex-postgres-backup.timer` before enabling the schedule. The alert unit runs `deploy/backup/notify-failure.sh` as the `orvex-backup` account and posts a sanitized Alertmanager-compatible firing payload to the HTTPS webhook in /etc/orvex/backup-alert-webhook. The URL is a credential: keep the file owned by orvex-backup with mode 0600. The notification contains only the systemd unit and result, never command output or secret values. Test delivery with a controlled failure before production. A separate watchdog runs every 30 minutes. It reads the newest Restic snapshot timestamp and fails if its age exceeds `ORVEX_BACKUP_MAX_AGE_HOURS`; its `OnFailure=` hook sends the same sanitized alert. A missed backup while the host is powered off is caught up by the persistent backup timer. The watchdog cannot alert if its own timer is disabled or the host is offline, so monitor both timers from an independent external monitor.
 
 ## Restore drill
 

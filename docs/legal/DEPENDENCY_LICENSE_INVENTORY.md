@@ -495,29 +495,24 @@ License metadata counts:
 
 ## Gradle runtime
 
-Packages: 8. Entries without declared license metadata: 0.
+Packages: 2. Entries without declared license metadata: 0.
 
 | Package | Resolved version | License metadata |
 |---|---:|---|
-| adventure-api | 4.17.0 | MIT |
-| adventure-bom | 4.17.0 | MIT |
-| adventure-key | 4.17.0 | MIT |
-| adventure-text-serializer-plain | 4.17.0 | MIT |
 | error_prone_annotations | 2.27.0 | Apache-2.0 |
-| examination-api | 1.3.0 | MIT |
-| examination-string | 1.3.0 | MIT |
 | gson | 2.11.0 | Apache-2.0 |
 
 License metadata counts:
 
 - Apache-2.0: 2
-- MIT: 6
+
+The inventory was regenerated from the Paper Plugin CI CycloneDX direct runtime SBOM for commit `efa1b2eae0c4454668f37d9fcd84a659e93a4abe4d5b7b05d6fc2aba375d99d7`. The artifact is retained in [Paper Plugin CI](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/49920833947).
 
 ## Lockfile and component inventory digests
 
 - Cargo.lock SHA-256: `327119a3586ea68790fc75041a1374862b0121f480d49e626f6b553d75dcea94`
 - Dashboard package-lock.json SHA-256: `ca048416a9a35f033399bcf1c568f5c2d69ac61d9eb58a393b2a19acbf8c36b0`
-- Paper runtime component inventory SHA-256: `86d10e50a399dbf9c50b5c711e2eceedf65d091aed29bbe1a658f40b84c9d7f4`
+- Paper runtime CycloneDX direct SBOM SHA-256: `6e547c41642e3540941478c357bcd316c6f9bdbbe8fe5a472bf2427792bce298`
 
 ## Scope and limitations
 

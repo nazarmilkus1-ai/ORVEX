@@ -26,6 +26,10 @@ const PROTOCOL_VERSION: u16 = 1;
 const PAIRING_TOKEN_TTL_MINUTES: i64 = 10;
 const HEARTBEAT_TIMEOUT_SECONDS: u64 = 45;
 const MAX_AGENT_MESSAGE_BYTES: usize = 64 * 1024;
+const SERVER_COMMAND_MAX_PER_MINUTE: i32 = 30;
+const SERVER_COMMAND_MAX_PENDING: i64 = 50;
+const MODERATION_ACTION_MAX_PER_MINUTE: i32 = 20;
+const MODERATION_ACTION_MAX_PENDING: i64 = 100;
 const SECRET_HEX: &[u8; 16] = b"0123456789abcdef";
 
 #[derive(Clone)]
@@ -541,6 +545,52 @@ fn valid_server_command(command: &str) -> Option<String> {
     Some(normalized.to_owned())
 }
 
+async fn reserve_server_command_rate_limit(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    server_id: Uuid,
+    actor_user_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM server_command_rate_limits
+         WHERE updated_at < NOW() - INTERVAL '1 day'",
+    )
+    .execute(&mut **transaction)
+    .await?;
+
+    let reserved = sqlx::query_scalar::<_, bool>(
+        "INSERT INTO server_command_rate_limits
+             (account_id, server_id, actor_user_id, window_started_at, request_count, updated_at)
+         VALUES ($1, $2, $3, NOW(), 1, NOW())
+         ON CONFLICT (account_id, server_id, actor_user_id) DO UPDATE SET
+             window_started_at = CASE
+                 WHEN server_command_rate_limits.window_started_at
+                      <= NOW() - INTERVAL '1 minute'
+                 THEN NOW()
+                 ELSE server_command_rate_limits.window_started_at
+             END,
+             request_count = CASE
+                 WHEN server_command_rate_limits.window_started_at
+                      <= NOW() - INTERVAL '1 minute'
+                 THEN 1
+                 ELSE server_command_rate_limits.request_count + 1
+             END,
+             updated_at = NOW()
+         WHERE server_command_rate_limits.window_started_at
+                   <= NOW() - INTERVAL '1 minute'
+            OR server_command_rate_limits.request_count < $4
+         RETURNING TRUE",
+    )
+    .bind(account_id)
+    .bind(server_id)
+    .bind(actor_user_id)
+    .bind(SERVER_COMMAND_MAX_PER_MINUTE)
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    Ok(reserved.unwrap_or(false))
+}
+
 fn valid_command_output(output: &str) -> bool {
     output.len() <= 8192
         && output.lines().count() <= 100
@@ -652,28 +702,6 @@ async fn create_server_command(
         return ApiError::invalid_input().into_response();
     };
 
-    let online = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (
-            SELECT 1 FROM servers
-            WHERE id = $1 AND account_id = $2
-              AND connection_state = 'online'
-              AND last_seen_at >= NOW() - INTERVAL '45 seconds'
-        )",
-    )
-    .bind(server_id)
-    .bind(claims.account_id)
-    .fetch_one(&state.pool)
-    .await;
-
-    match online {
-        Ok(true) => {}
-        Ok(false) => return ApiError::not_found().into_response(),
-        Err(error) => {
-            tracing::error!(error = %error, server_id = %server_id, "server command availability could not be checked");
-            return ApiError::service_unavailable().into_response();
-        }
-    }
-
     let mut transaction = match state.pool.begin().await {
         Ok(transaction) => transaction,
         Err(error) => {
@@ -681,6 +709,61 @@ async fn create_server_command(
             return ApiError::service_unavailable().into_response();
         }
     };
+
+    // Serialize admission for this server so concurrent requests cannot exceed
+    // the pending queue cap between counting and inserting.
+    let online = sqlx::query_scalar::<_, bool>(
+        "SELECT connection_state = 'online'
+                AND last_seen_at >= NOW() - INTERVAL '45 seconds'
+         FROM servers
+         WHERE id = $1 AND account_id = $2
+         FOR UPDATE",
+    )
+    .bind(server_id)
+    .bind(claims.account_id)
+    .fetch_optional(&mut *transaction)
+    .await;
+
+    match online {
+        Ok(Some(true)) => {}
+        Ok(Some(false) | None) => return ApiError::not_found().into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server command availability could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let pending_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*)
+         FROM server_commands
+         WHERE account_id = $1 AND server_id = $2
+           AND status IN ('queued', 'sent', 'running')
+           AND expires_at > NOW()",
+    )
+    .bind(claims.account_id)
+    .bind(server_id)
+    .fetch_one(&mut *transaction)
+    .await;
+
+    match pending_count {
+        Ok(count) if count < SERVER_COMMAND_MAX_PENDING => {}
+        Ok(_) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server command queue capacity could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    match reserve_server_command_rate_limit(&mut transaction, claims.account_id, server_id, user_id)
+        .await
+    {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "server command rate limit reservation failed");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
 
     let command_id = Uuid::new_v4();
     let created = sqlx::query_as::<_, ServerCommand>(
@@ -855,6 +938,53 @@ fn valid_moderation_request(
     ))
 }
 
+async fn reserve_moderation_action_rate_limit(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account_id: Uuid,
+    server_id: Uuid,
+    actor_user_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM moderation_action_rate_limits
+         WHERE updated_at < NOW() - INTERVAL '1 day'",
+    )
+    .execute(&mut **transaction)
+    .await?;
+
+    let reserved = sqlx::query_scalar::<_, bool>(
+        "INSERT INTO moderation_action_rate_limits
+             (account_id, server_id, actor_user_id, window_started_at, request_count, updated_at)
+         VALUES ($1, $2, $3, NOW(), 1, NOW())
+         ON CONFLICT (account_id, server_id, actor_user_id) DO UPDATE SET
+             window_started_at = CASE
+                 WHEN moderation_action_rate_limits.window_started_at
+                      <= NOW() - INTERVAL '1 minute'
+                 THEN NOW()
+                 ELSE moderation_action_rate_limits.window_started_at
+             END,
+             request_count = CASE
+                 WHEN moderation_action_rate_limits.window_started_at
+                      <= NOW() - INTERVAL '1 minute'
+                 THEN 1
+                 ELSE moderation_action_rate_limits.request_count + 1
+             END,
+             updated_at = NOW()
+         WHERE moderation_action_rate_limits.window_started_at
+                   <= NOW() - INTERVAL '1 minute'
+            OR moderation_action_rate_limits.request_count < $4
+         RETURNING TRUE",
+    )
+    .bind(account_id)
+    .bind(server_id)
+    .bind(actor_user_id)
+    .bind(MODERATION_ACTION_MAX_PER_MINUTE)
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    Ok(reserved.unwrap_or(false))
+}
+
+#[allow(clippy::too_many_lines)]
 async fn create_moderation_action(
     State(state): State<AgentState>,
     axum::Extension(claims): axum::Extension<AuthClaims>,
@@ -896,6 +1026,43 @@ async fn create_moderation_action(
         Ok(Some(false) | None) => return ApiError::not_found().into_response(),
         Err(error) => {
             tracing::error!(error = %error, server_id = %server_id, "moderation server availability could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    let pending_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*)
+         FROM moderation_actions
+         WHERE account_id = $1 AND server_id = $2
+           AND status IN ('queued', 'sent', 'running')
+           AND delivery_expires_at > NOW()",
+    )
+    .bind(claims.account_id)
+    .bind(server_id)
+    .fetch_one(&mut *transaction)
+    .await;
+
+    match pending_count {
+        Ok(count) if count < MODERATION_ACTION_MAX_PENDING => {}
+        Ok(_) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "moderation queue capacity could not be checked");
+            return ApiError::service_unavailable().into_response();
+        }
+    }
+
+    match reserve_moderation_action_rate_limit(
+        &mut transaction,
+        claims.account_id,
+        server_id,
+        user_id,
+    )
+    .await
+    {
+        Ok(true) => {}
+        Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, server_id = %server_id, "moderation rate limit reservation failed");
             return ApiError::service_unavailable().into_response();
         }
     }
@@ -1816,6 +1983,23 @@ async fn save_agent_status(
     Ok(true)
 }
 
+async fn lock_active_agent_connection(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    server_id: Uuid,
+    connection_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let active_connection = sqlx::query_scalar::<_, Uuid>(
+        "SELECT agent_connection_id FROM servers
+         WHERE id = $1 AND agent_connection_id = $2 AND connection_state = 'online'
+         FOR UPDATE",
+    )
+    .bind(server_id)
+    .bind(connection_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    Ok(active_connection.is_some())
+}
+
 async fn dispatch_pending_commands(
     state: &AgentState,
     socket: &mut WebSocket,
@@ -1827,6 +2011,19 @@ async fn dispatch_pending_commands(
         .begin()
         .await
         .map_err(|error| error.to_string())?;
+
+    let active_connection =
+        lock_active_agent_connection(&mut transaction, server_id, connection_id)
+            .await
+            .map_err(|error| error.to_string())?;
+
+    if !active_connection {
+        transaction
+            .commit()
+            .await
+            .map_err(|error| error.to_string())?;
+        return Ok(());
+    }
 
     sqlx::query(
         "UPDATE server_commands SET status = 'expired',
@@ -1881,19 +2078,25 @@ async fn dispatch_pending_commands(
         .map_err(|error| error.to_string())?;
     }
 
+    let send_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    for command in commands {
+        tokio::time::timeout_at(
+            send_deadline,
+            send_agent_message(
+                socket,
+                "command.execute",
+                Some(command.id),
+                json!({"command_id": command.id, "command": command.command}),
+            ),
+        )
+        .await
+        .map_err(|_| "agent command dispatch timed out".to_owned())??;
+    }
+
     transaction
         .commit()
         .await
         .map_err(|error| error.to_string())?;
-    for command in commands {
-        send_agent_message(
-            socket,
-            "command.execute",
-            Some(command.id),
-            json!({"command_id": command.id, "command": command.command}),
-        )
-        .await?;
-    }
     Ok(())
 }
 
@@ -1909,6 +2112,19 @@ async fn dispatch_pending_moderation_actions(
         .begin()
         .await
         .map_err(|error| error.to_string())?;
+
+    let active_connection =
+        lock_active_agent_connection(&mut transaction, server_id, connection_id)
+            .await
+            .map_err(|error| error.to_string())?;
+
+    if !active_connection {
+        transaction
+            .commit()
+            .await
+            .map_err(|error| error.to_string())?;
+        return Ok(());
+    }
 
     let expired = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, String)>(
         "UPDATE moderation_actions
@@ -2001,27 +2217,33 @@ async fn dispatch_pending_moderation_actions(
         .map_err(|error| error.to_string())?;
     }
 
+    let send_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    for action in actions {
+        tokio::time::timeout_at(
+            send_deadline,
+            send_agent_message(
+                socket,
+                "player.moderation.execute",
+                Some(action.id),
+                json!({
+                    "action_id": action.id,
+                    "action": action.action,
+                    "player_uuid": action.player_uuid,
+                    "reason": action.reason,
+                    "issued_at": Utc::now(),
+                    "expires_at": action.expires_at,
+                    "delivery_expires_at": action.delivery_expires_at
+                }),
+            ),
+        )
+        .await
+        .map_err(|_| "moderation action dispatch timed out".to_owned())??;
+    }
+
     transaction
         .commit()
         .await
         .map_err(|error| error.to_string())?;
-    for action in actions {
-        send_agent_message(
-            socket,
-            "player.moderation.execute",
-            Some(action.id),
-            json!({
-                "action_id": action.id,
-                "action": action.action,
-                "player_uuid": action.player_uuid,
-                "reason": action.reason,
-                "issued_at": Utc::now(),
-                "expires_at": action.expires_at,
-                "delivery_expires_at": action.delivery_expires_at
-            }),
-        )
-        .await?;
-    }
     Ok(())
 }
 
@@ -2154,6 +2376,75 @@ async fn save_agent_moderation_result(
 
     transaction.commit().await?;
     Ok(true)
+}
+
+async fn save_agent_command_ack(
+    state: &AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+    command_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE server_commands
+         SET status = CASE WHEN status = 'sent' THEN 'running' ELSE status END,
+             started_at = COALESCE(started_at, NOW())
+         WHERE id = $1 AND server_id = $2
+           AND status IN ('sent', 'running')
+           AND EXISTS (
+               SELECT 1 FROM servers
+               WHERE id = $2 AND agent_connection_id = $3
+           )",
+    )
+    .bind(command_id)
+    .bind(server_id)
+    .bind(connection_id)
+    .execute(&state.pool)
+    .await?;
+    Ok(updated.rows_affected() == 1)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn save_agent_command_result(
+    state: &AgentState,
+    server_id: Uuid,
+    connection_id: Uuid,
+    command_id: Uuid,
+    success: bool,
+    outcome_unknown: bool,
+    message: &str,
+    output: &str,
+    output_truncated: bool,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE server_commands
+         SET status = CASE
+                 WHEN status IN ('succeeded', 'failed') THEN status
+                 WHEN $5 THEN 'unknown'
+                 WHEN $3 THEN 'succeeded'
+                 ELSE 'failed'
+             END,
+             result_message = $4, result_output = NULLIF($6, ''),
+             output_truncated = $7,
+             completed_at = COALESCE(completed_at, NOW())
+         WHERE id = $1 AND server_id = $2
+           AND (status IN ('sent', 'running')
+                OR (status = 'unknown' AND NOT $5))
+           AND EXISTS (
+               SELECT 1 FROM servers
+               WHERE id = $2 AND agent_connection_id = $8
+           )",
+    )
+    .bind(command_id)
+    .bind(server_id)
+    .bind(success)
+    .bind(message)
+    .bind(outcome_unknown)
+    .bind(output)
+    .bind(output_truncated)
+    .bind(connection_id)
+    .execute(&state.pool)
+    .await?;
+    Ok(updated.rows_affected() == 1)
 }
 
 async fn send_agent_message(
@@ -2494,20 +2785,15 @@ async fn agent_socket(
                         else {
                             break;
                         };
-                        let updated = sqlx::query(
-                            "UPDATE server_commands
-                             SET status = CASE WHEN status = 'sent' THEN 'running' ELSE status END,
-                                 started_at = COALESCE(started_at, NOW())
-                             WHERE id = $1 AND server_id = $2
-                               AND status IN ('sent', 'running', 'succeeded', 'failed', 'unknown')",
-                        )
-                        .bind(command_id)
-                        .bind(server_id)
-                        .execute(&state.pool)
-                        .await;
-                        if let Err(error) = updated {
-                            tracing::error!(error = %error, command_id = %command_id, "server command acknowledgement could not be saved");
-                            break;
+                        match save_agent_command_ack(&state, server_id, connection_id, command_id)
+                            .await
+                        {
+                            Ok(true) => {}
+                            Ok(false) => break,
+                            Err(error) => {
+                                tracing::error!(error = %error, command_id = %command_id, "server command acknowledgement could not be saved");
+                                break;
+                            }
                         }
                     }
                     "command.result" => {
@@ -2550,32 +2836,21 @@ async fn agent_socket(
                         if !valid_command_output(output) {
                             break;
                         }
-                        let updated = sqlx::query(
-                            "UPDATE server_commands
-                             SET status = CASE
-                                     WHEN status IN ('succeeded', 'failed') THEN status
-                                     WHEN $5 THEN 'unknown'
-                                     WHEN $3 THEN 'succeeded'
-                                     ELSE 'failed'
-                                 END,
-                                 result_message = $4, result_output = NULLIF($6, ''),
-                                 output_truncated = $7,
-                                 completed_at = COALESCE(completed_at, NOW())
-                             WHERE id = $1 AND server_id = $2
-                               AND status IN ('sent', 'running', 'unknown', 'succeeded', 'failed')",
+                        match save_agent_command_result(
+                            &state,
+                            server_id,
+                            connection_id,
+                            command_id,
+                            success,
+                            outcome_unknown,
+                            message,
+                            output,
+                            output_truncated,
                         )
-                        .bind(command_id)
-                        .bind(server_id)
-                        .bind(success)
-                        .bind(message)
-                        .bind(outcome_unknown)
-                        .bind(output)
-                        .bind(output_truncated)
-                        .execute(&state.pool)
-                        .await;
-                        match updated {
-                            Ok(result) if result.rows_affected() == 1 => {}
-                            Ok(_) => break,
+                        .await
+                        {
+                            Ok(true) => {}
+                            Ok(false) => break,
                             Err(error) => {
                                 tracing::error!(error = %error, command_id = %command_id, "server command result could not be saved");
                                 break;
@@ -2892,6 +3167,152 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+    async fn dispatch_connection_lock_serializes_reconnect_until_dispatch_finishes(pool: PgPool) {
+        use tokio::sync::oneshot;
+
+        let user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let server_id = Uuid::new_v4();
+        let old_connection_id = Uuid::new_v4();
+        let new_connection_id = Uuid::new_v4();
+
+        sqlx::query(
+            "INSERT INTO users (id, email, email_normalized, display_name, password_hash)
+             VALUES ($1, $2, $2, 'Dispatch Lock Test', 'test-hash')",
+        )
+        .bind(user_id)
+        .bind(format!("{user_id}@dispatch-lock.test"))
+        .execute(&pool)
+        .await
+        .expect("test user should be created");
+
+        sqlx::query(
+            "INSERT INTO accounts (id, name, created_by)
+             VALUES ($1, 'Dispatch Lock Account', $2)",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account should be created");
+
+        sqlx::query(
+            "INSERT INTO servers (id, account_id, name, connection_state, agent_connection_id)
+             VALUES ($1, $2, 'Dispatch Lock Server', 'online', $3)",
+        )
+        .bind(server_id)
+        .bind(account_id)
+        .bind(old_connection_id)
+        .execute(&pool)
+        .await
+        .expect("test server should be created");
+
+        let mut dispatch_transaction = pool
+            .begin()
+            .await
+            .expect("dispatch transaction should begin");
+        assert!(
+            lock_active_agent_connection(&mut dispatch_transaction, server_id, old_connection_id,)
+                .await
+                .expect("active connection lock should succeed"),
+            "the current connection should acquire the dispatch lock"
+        );
+
+        let reconnect_pool = pool.clone();
+        let (pid_sender, pid_receiver) = oneshot::channel();
+        let reconnect_task = tokio::spawn(async move {
+            let mut reconnect_transaction = reconnect_pool
+                .begin()
+                .await
+                .expect("reconnect transaction should begin");
+            let backend_pid = sqlx::query_scalar::<_, i32>("SELECT pg_backend_pid()")
+                .fetch_one(&mut *reconnect_transaction)
+                .await
+                .expect("reconnect backend PID should be available");
+            pid_sender
+                .send(backend_pid)
+                .expect("test should receive reconnect backend PID");
+
+            sqlx::query(
+                "UPDATE servers
+                 SET agent_connection_id = $2, connection_state = 'reconnecting'
+                 WHERE id = $1",
+            )
+            .bind(server_id)
+            .bind(new_connection_id)
+            .execute(&mut *reconnect_transaction)
+            .await
+            .expect("reconnect should update the server after dispatch releases its lock");
+            reconnect_transaction
+                .commit()
+                .await
+                .expect("reconnect transaction should commit");
+        });
+
+        let reconnect_pid = pid_receiver
+            .await
+            .expect("reconnect backend PID should arrive");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let wait_event = sqlx::query_scalar::<_, Option<String>>(
+                    "SELECT wait_event_type
+                     FROM pg_stat_activity
+                     WHERE pid = $1",
+                )
+                .bind(reconnect_pid)
+                .fetch_optional(&pool)
+                .await
+                .expect("reconnect wait state should be readable")
+                .flatten();
+                if wait_event.as_deref() == Some("Lock") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("reconnect UPDATE should block on the dispatch-held server row lock");
+
+        dispatch_transaction
+            .commit()
+            .await
+            .expect("dispatch should release the server row lock");
+
+        tokio::time::timeout(Duration::from_secs(5), reconnect_task)
+            .await
+            .expect("reconnect should proceed after dispatch commits")
+            .expect("reconnect task should not panic");
+
+        let active_connection = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT agent_connection_id FROM servers WHERE id = $1",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("active connection should be readable");
+        assert_eq!(active_connection, Some(new_connection_id));
+
+        let mut stale_dispatch_transaction = pool
+            .begin()
+            .await
+            .expect("stale dispatch transaction should begin");
+        assert!(
+            !lock_active_agent_connection(
+                &mut stale_dispatch_transaction,
+                server_id,
+                old_connection_id,
+            )
+            .await
+            .expect("stale connection check should succeed"),
+            "the previous connection must not acquire the dispatch lock after reconnect"
+        );
+        stale_dispatch_transaction
+            .rollback()
+            .await
+            .expect("stale dispatch transaction should roll back");
+    }
+
+    #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
     async fn pairing_websocket_handshake_heartbeat_status_and_revocation(pool: PgPool) {
         use futures_util::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -3003,9 +3424,9 @@ mod tests {
                     "message_type": "hello",
                     "payload": {
                         "plugin_version": "0.1.0",
-                        "paper_version": "Paper-1.21.4",
-                        "minecraft_version": "1.21.4",
-                        "java_version": "21",
+                        "paper_version": "Paper-26.3",
+                        "minecraft_version": "26.3",
+                        "java_version": "25",
                         "capabilities": ["heartbeat", "server.status"]
                     }
                 })
@@ -3534,9 +3955,9 @@ mod tests {
                     "message_type": "hello",
                     "payload": {
                         "plugin_version": "0.1.1",
-                        "paper_version": "Paper-1.21.4",
-                        "minecraft_version": "1.21.4",
-                        "java_version": "21",
+                        "paper_version": "Paper-26.3",
+                        "minecraft_version": "26.3",
+                        "java_version": "25",
                         "capabilities": ["heartbeat", "server.status"]
                     }
                 })
@@ -3565,6 +3986,222 @@ mod tests {
         .expect("second connection ID should be readable")
         .expect("second connection should be active");
         assert_ne!(first_connection_id, second_connection_id);
+
+        let ack_command_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO server_commands
+             (id, account_id, server_id, created_by, command, status)
+             VALUES ($1, $2, $3, $4, 'say ack-fencing-test', 'sent')",
+        )
+        .bind(ack_command_id)
+        .bind(account_id)
+        .bind(server_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("ack fencing command should be created");
+        assert!(
+            !save_agent_command_ack(&state, server_id, first_connection_id, ack_command_id)
+                .await
+                .expect("stale command acknowledgement should be rejected")
+        );
+        assert!(
+            save_agent_command_ack(&state, server_id, second_connection_id, ack_command_id)
+                .await
+                .expect("active command acknowledgement should be accepted")
+        );
+        sqlx::query(
+            "UPDATE server_commands
+             SET status = 'succeeded', started_at = NULL, completed_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(ack_command_id)
+        .execute(&pool)
+        .await
+        .expect("ack terminal-state fixture should be created");
+        assert!(
+            !save_agent_command_ack(&state, server_id, second_connection_id, ack_command_id)
+                .await
+                .expect("terminal command acknowledgement should be rejected")
+        );
+        let terminal_ack_started_at = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
+            "SELECT started_at FROM server_commands WHERE id = $1",
+        )
+        .bind(ack_command_id)
+        .fetch_one(&pool)
+        .await
+        .expect("terminal acknowledgement timestamp should be readable");
+        assert!(terminal_ack_started_at.is_none());
+
+        let result_command_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO server_commands
+             (id, account_id, server_id, created_by, command, status)
+             VALUES ($1, $2, $3, $4, 'say result-fencing-test', 'sent')",
+        )
+        .bind(result_command_id)
+        .bind(account_id)
+        .bind(server_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("result fencing command should be created");
+        assert!(
+            !save_agent_command_result(
+                &state,
+                server_id,
+                first_connection_id,
+                result_command_id,
+                true,
+                false,
+                "stale session",
+                "must not be stored",
+                false,
+            )
+            .await
+            .expect("stale command result should be rejected")
+        );
+        assert!(
+            save_agent_command_result(
+                &state,
+                server_id,
+                second_connection_id,
+                result_command_id,
+                true,
+                false,
+                "accepted",
+                "active session result",
+                false,
+            )
+            .await
+            .expect("active command result should be accepted")
+        );
+        let fenced_result = sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT status, result_output FROM server_commands WHERE id = $1",
+        )
+        .bind(result_command_id)
+        .fetch_one(&pool)
+        .await
+        .expect("fenced command result should be readable");
+        assert_eq!(
+            fenced_result,
+            (
+                "succeeded".to_owned(),
+                Some("active session result".to_owned())
+            )
+        );
+        assert!(
+            !save_agent_command_result(
+                &state,
+                server_id,
+                second_connection_id,
+                result_command_id,
+                false,
+                false,
+                "duplicate result must not replace the first result",
+                "overwritten output",
+                true,
+            )
+            .await
+            .expect("duplicate terminal command result should be rejected")
+        );
+        let immutable_result = sqlx::query_as::<_, (String, Option<String>, Option<String>, bool)>(
+            "SELECT status, result_message, result_output, output_truncated
+             FROM server_commands WHERE id = $1",
+        )
+        .bind(result_command_id)
+        .fetch_one(&pool)
+        .await
+        .expect("terminal command result should remain readable");
+        assert_eq!(
+            immutable_result,
+            (
+                "succeeded".to_owned(),
+                Some("accepted".to_owned()),
+                Some("active session result".to_owned()),
+                false,
+            )
+        );
+        let unknown_command_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO server_commands
+             (id, account_id, server_id, created_by, command, status,
+              result_message, result_output, output_truncated, completed_at)
+             VALUES ($1, $2, $3, $4, 'say unknown-result-test', 'unknown',
+                     'initial unknown', 'initial output', FALSE, NOW())",
+        )
+        .bind(unknown_command_id)
+        .bind(account_id)
+        .bind(server_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("unknown result fixture should be created");
+        assert!(
+            !save_agent_command_result(
+                &state,
+                server_id,
+                second_connection_id,
+                unknown_command_id,
+                false,
+                true,
+                "duplicate unknown result",
+                "must not overwrite",
+                true,
+            )
+            .await
+            .expect("duplicate unknown result should be rejected")
+        );
+        let unchanged_unknown =
+            sqlx::query_as::<_, (String, Option<String>, Option<String>, bool)>(
+                "SELECT status, result_message, result_output, output_truncated
+             FROM server_commands WHERE id = $1",
+            )
+            .bind(unknown_command_id)
+            .fetch_one(&pool)
+            .await
+            .expect("unknown command result should remain readable");
+        assert_eq!(
+            unchanged_unknown,
+            (
+                "unknown".to_owned(),
+                Some("initial unknown".to_owned()),
+                Some("initial output".to_owned()),
+                false,
+            )
+        );
+        assert!(
+            save_agent_command_result(
+                &state,
+                server_id,
+                second_connection_id,
+                unknown_command_id,
+                true,
+                false,
+                "late definitive result",
+                "confirmed output",
+                false,
+            )
+            .await
+            .expect("late definitive result should resolve unknown state")
+        );
+        let resolved_unknown = sqlx::query_as::<_, (String, Option<String>, Option<String>, bool)>(
+            "SELECT status, result_message, result_output, output_truncated
+             FROM server_commands WHERE id = $1",
+        )
+        .bind(unknown_command_id)
+        .fetch_one(&pool)
+        .await
+        .expect("resolved command result should be readable");
+        assert_eq!(
+            resolved_unknown,
+            (
+                "succeeded".to_owned(),
+                Some("late definitive result".to_owned()),
+                Some("confirmed output".to_owned()),
+                false,
+            )
+        );
         let snapshot_cursor = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
             "SELECT last_player_snapshot_at FROM servers WHERE id = $1",
         )
@@ -3844,9 +4481,9 @@ mod tests {
             "message_type": "hello",
             "payload": {
                 "plugin_version": "0.1.0",
-                "paper_version": "Paper-1.21.4",
-                "minecraft_version": "1.21.4",
-                "java_version": "21",
+                "paper_version": "Paper-26.3",
+                "minecraft_version": "26.3",
+                "java_version": "25",
                 "capabilities": ["heartbeat", "server.status"]
             }
         });
@@ -3878,9 +4515,9 @@ mod tests {
     fn hello_validation_enforces_required_metadata_and_capability_limits() {
         let valid = AgentHello {
             plugin_version: "0.1.0".to_owned(),
-            paper_version: "Paper-1.21.4".to_owned(),
-            minecraft_version: "1.21.4".to_owned(),
-            java_version: "21".to_owned(),
+            paper_version: "Paper-26.3".to_owned(),
+            minecraft_version: "26.3".to_owned(),
+            java_version: "25".to_owned(),
             capabilities: vec!["heartbeat".to_owned(), "server.status".to_owned()],
         };
         assert!(valid_hello(&valid));
@@ -3944,5 +4581,275 @@ mod tests {
         assert_eq!(value["message_type"], "heartbeat.ack");
         assert_eq!(value["correlation_id"], correlation_id.to_string());
         assert!(value["message_id"].as_str().is_some());
+    }
+    #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+    async fn server_command_admission_enforces_rate_and_pending_limits(pool: PgPool) {
+        let user_id = Uuid::new_v4();
+        let second_user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let server_id = Uuid::new_v4();
+
+        for (id, email, name) in [
+            (user_id, "command-owner@example.com", "Command Owner"),
+            (second_user_id, "command-staff@example.com", "Command Staff"),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, email, email_normalized, display_name, password_hash)
+                 VALUES ($1, $2, $2, $3, 'test-hash')",
+            )
+            .bind(id)
+            .bind(email)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .expect("test user should be created");
+        }
+
+        sqlx::query(
+            "INSERT INTO accounts (id, name, created_by)
+             VALUES ($1, 'Command Admission Account', $2)",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account should be created");
+
+        sqlx::query(
+            "INSERT INTO servers (id, account_id, name, connection_state, last_seen_at)
+             VALUES ($1, $2, 'Command Admission Paper', 'online', NOW())",
+        )
+        .bind(server_id)
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("online test server should be created");
+
+        let state = AgentState::new(pool.clone());
+        let mut requests = tokio::task::JoinSet::new();
+        for index in 0..(SERVER_COMMAND_MAX_PER_MINUTE + 10) {
+            let state = state.clone();
+            requests.spawn(async move {
+                let claims = AuthClaims {
+                    sub: user_id.to_string(),
+                    account_id,
+                    session_id: Uuid::new_v4(),
+                    exp: usize::MAX,
+                    iss: "orvex-test".to_owned(),
+                    aud: "orvex-test".to_owned(),
+                    permissions: vec!["commands.execute".to_owned()],
+                };
+                create_server_command(
+                    State(state),
+                    axum::Extension(claims),
+                    Path(server_id),
+                    Json(CreateServerCommandRequest {
+                        command: format!("say admitted-{index}"),
+                    }),
+                )
+                .await
+                .status()
+            });
+        }
+
+        let mut accepted = 0;
+        let mut rate_limited = 0;
+        while let Some(result) = requests.join_next().await {
+            match result.expect("command admission request should complete") {
+                StatusCode::ACCEPTED => accepted += 1,
+                StatusCode::TOO_MANY_REQUESTS => rate_limited += 1,
+                status => panic!("unexpected command admission status: {status}"),
+            }
+        }
+        assert_eq!(accepted, SERVER_COMMAND_MAX_PER_MINUTE);
+        assert_eq!(rate_limited, 10);
+
+        sqlx::query(
+            "INSERT INTO server_commands (id, account_id, server_id, created_by, command)
+             SELECT gen_random_uuid(), $1, $2, $3, 'say pending-cap-fill'
+             FROM generate_series(1, 20)",
+        )
+        .bind(account_id)
+        .bind(server_id)
+        .bind(second_user_id)
+        .execute(&pool)
+        .await
+        .expect("pending queue should be filled to its cap");
+
+        let queue_limited = create_server_command(
+            State(state.clone()),
+            axum::Extension(AuthClaims {
+                sub: second_user_id.to_string(),
+                account_id,
+                session_id: Uuid::new_v4(),
+                exp: usize::MAX,
+                iss: "orvex-test".to_owned(),
+                aud: "orvex-test".to_owned(),
+                permissions: vec!["commands.execute".to_owned()],
+            }),
+            Path(server_id),
+            Json(CreateServerCommandRequest {
+                command: "say queue-is-full".to_owned(),
+            }),
+        )
+        .await;
+        assert_eq!(queue_limited.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        let pending_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM server_commands
+             WHERE server_id = $1 AND status IN ('queued', 'sent', 'running')
+               AND expires_at > NOW()",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("pending command count should be readable");
+        assert_eq!(pending_count, SERVER_COMMAND_MAX_PENDING);
+
+        let audit_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM account_audit_events
+             WHERE account_id = $1 AND action = 'server.command_queued'",
+        )
+        .bind(account_id)
+        .fetch_one(&pool)
+        .await
+        .expect("command audit count should be readable");
+        assert_eq!(audit_count, i64::from(SERVER_COMMAND_MAX_PER_MINUTE));
+    }
+    #[allow(clippy::too_many_lines)]
+    #[sqlx::test(migrations = "../../crates/infrastructure-postgres/migrations")]
+    async fn moderation_action_admission_enforces_concurrent_rate_and_pending_limits(pool: PgPool) {
+        let user_id = Uuid::new_v4();
+        let second_user_id = Uuid::new_v4();
+        let account_id = Uuid::new_v4();
+        let server_id = Uuid::new_v4();
+
+        for (id, email, name) in [
+            (user_id, "moderation-owner@example.com", "Moderation Owner"),
+            (
+                second_user_id,
+                "moderation-staff@example.com",
+                "Moderation Staff",
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, email, email_normalized, display_name, password_hash)
+                 VALUES ($1, $2, $2, $3, 'test-hash')",
+            )
+            .bind(id)
+            .bind(email)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .expect("test user should be created");
+        }
+
+        sqlx::query(
+            "INSERT INTO accounts (id, name, created_by)
+             VALUES ($1, 'Moderation Admission Account', $2)",
+        )
+        .bind(account_id)
+        .bind(user_id)
+        .execute(&pool)
+        .await
+        .expect("test account should be created");
+
+        sqlx::query(
+            "INSERT INTO servers (id, account_id, name, connection_state, last_seen_at)
+             VALUES ($1, $2, 'Moderation Admission Paper', 'online', NOW())",
+        )
+        .bind(server_id)
+        .bind(account_id)
+        .execute(&pool)
+        .await
+        .expect("online test server should be created");
+
+        let state = AgentState::new(pool.clone());
+        let mut requests = tokio::task::JoinSet::new();
+        for index in 0..(MODERATION_ACTION_MAX_PER_MINUTE + 10) {
+            let state = state.clone();
+            requests.spawn(async move {
+                let claims = AuthClaims {
+                    sub: user_id.to_string(),
+                    account_id,
+                    session_id: Uuid::new_v4(),
+                    exp: usize::MAX,
+                    iss: "orvex-test".to_owned(),
+                    aud: "orvex-test".to_owned(),
+                    permissions: vec!["players.moderate".to_owned()],
+                };
+                create_moderation_action(
+                    State(state),
+                    axum::Extension(claims),
+                    Path(server_id),
+                    Json(CreateModerationActionRequest {
+                        action: "kick".to_owned(),
+                        player_uuid: Uuid::new_v4(),
+                        reason: Some(format!("Concurrent moderation request {index}")),
+                        expires_at: None,
+                    }),
+                )
+                .await
+                .status()
+            });
+        }
+
+        let mut accepted = 0;
+        let mut rate_limited = 0;
+        while let Some(result) = requests.join_next().await {
+            match result.expect("moderation admission request should complete") {
+                StatusCode::ACCEPTED => accepted += 1,
+                StatusCode::TOO_MANY_REQUESTS => rate_limited += 1,
+                status => panic!("unexpected moderation admission status: {status}"),
+            }
+        }
+        assert_eq!(accepted, MODERATION_ACTION_MAX_PER_MINUTE);
+        assert_eq!(rate_limited, 10);
+
+        sqlx::query(
+            "INSERT INTO moderation_actions
+             (id, account_id, server_id, actor_user_id, player_uuid, action, reason)
+             SELECT gen_random_uuid(), $1, $2, $3, gen_random_uuid(), 'kick', 'pending cap fill'
+             FROM generate_series(1, 80)",
+        )
+        .bind(account_id)
+        .bind(server_id)
+        .bind(second_user_id)
+        .execute(&pool)
+        .await
+        .expect("pending moderation queue should be filled to its cap");
+
+        let queue_limited = create_moderation_action(
+            State(state),
+            axum::Extension(AuthClaims {
+                sub: second_user_id.to_string(),
+                account_id,
+                session_id: Uuid::new_v4(),
+                exp: usize::MAX,
+                iss: "orvex-test".to_owned(),
+                aud: "orvex-test".to_owned(),
+                permissions: vec!["players.moderate".to_owned()],
+            }),
+            Path(server_id),
+            Json(CreateModerationActionRequest {
+                action: "kick".to_owned(),
+                player_uuid: Uuid::new_v4(),
+                reason: Some("queue is full".to_owned()),
+                expires_at: None,
+            }),
+        )
+        .await;
+        assert_eq!(queue_limited.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        let pending_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM moderation_actions
+             WHERE server_id = $1 AND status IN ('queued', 'sent', 'running')
+               AND delivery_expires_at > NOW()",
+        )
+        .bind(server_id)
+        .fetch_one(&pool)
+        .await
+        .expect("pending moderation action count should be readable");
+        assert_eq!(pending_count, MODERATION_ACTION_MAX_PENDING);
     }
 }

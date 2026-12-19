@@ -1,0 +1,200 @@
+name: Release container images
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish immutable ORVEX images
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Download tagged source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            | tar -xz --strip-components=1
+
+      - name: Validate release tag
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] || {
+            echo "Release tags must use vMAJOR.MINOR.PATCH[-PRERELEASE]."
+            exit 1
+          }
+
+      - name: Authenticate to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
+            --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build, publish and lock image digests
+        id: publish
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          mkdir -p release-image-lock
+
+          for component in api worker dashboard; do
+            case "$component" in
+              api) dockerfile="apps/api/Dockerfile" ;;
+              worker) dockerfile="apps/worker/Dockerfile" ;;
+              dashboard) dockerfile="apps/dashboard/Dockerfile" ;;
+            esac
+
+            image="ghcr.io/$owner/orvex-$component"
+            docker build --pull \
+              --file "$dockerfile" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.version=$version" \
+              --tag "$image:$version" \
+              --tag "$image:sha-$GITHUB_SHA" \
+              .
+
+            docker push "$image:$version"
+            docker push "$image:sha-$GITHUB_SHA"
+
+            digest="$(docker image inspect "$image:$version" \
+              --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+              | grep -F "$image@" | head -n 1 | sed "s#^$image@##")"
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || {
+              echo "Could not resolve immutable digest for $image."
+              exit 1
+            }
+
+            variable="ORVEX_${component^^}_IMAGE"
+            printf '%s=%s:%s@%s\n' "$variable" "$image" "$version" "$digest" \
+              >> release-image-lock/images.env
+            printf '%s_image=%s\n' "$component" "$image" >> "$GITHUB_OUTPUT"
+            printf '%s_digest=%s\n' "$component" "$digest" >> "$GITHUB_OUTPUT"
+          done
+
+          {
+            echo "## ORVEX image lock"
+            echo
+            echo "Source commit: `$GITHUB_SHA`"
+            echo "Release: `$version`"
+            echo
+            echo '~~~env'
+            cat release-image-lock/images.env
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate API image SPDX SBOM
+        uses: anchore/sbom-action@f8bdd1d8ac5e901a77a92f111440fdb1b593736b # v0.20.6
+        with:
+          image: ${{ steps.publish.outputs.api_image }}@${{ steps.publish.outputs.api_digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          syft-version: v1.42.1
+          output-file: release-image-lock/api.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate Worker image SPDX SBOM
+        uses: anchore/sbom-action@f8bdd1d8ac5e901a77a92f111440fdb1b593736b # v0.20.6
+        with:
+          image: ${{ steps.publish.outputs.worker_image }}@${{ steps.publish.outputs.worker_digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          syft-version: v1.42.1
+          output-file: release-image-lock/worker.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate Dashboard image SPDX SBOM
+        uses: anchore/sbom-action@f8bdd1d8ac5e901a77a92f111440fdb1b593736b # v0.20.6
+        with:
+          image: ${{ steps.publish.outputs.dashboard_image }}@${{ steps.publish.outputs.dashboard_digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          syft-version: v1.42.1
+          output-file: release-image-lock/dashboard.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Attest API image provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ steps.publish.outputs.api_image }}
+          subject-digest: ${{ steps.publish.outputs.api_digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest Worker image provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ steps.publish.outputs.worker_image }}
+          subject-digest: ${{ steps.publish.outputs.worker_digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest Dashboard image provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ steps.publish.outputs.dashboard_image }}
+          subject-digest: ${{ steps.publish.outputs.dashboard_digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest API image SPDX SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ steps.publish.outputs.api_image }}
+          subject-digest: ${{ steps.publish.outputs.api_digest }}
+          sbom-path: release-image-lock/api.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest Worker image SPDX SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ steps.publish.outputs.worker_image }}
+          subject-digest: ${{ steps.publish.outputs.worker_digest }}
+          sbom-path: release-image-lock/worker.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest Dashboard image SPDX SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ steps.publish.outputs.dashboard_image }}
+          subject-digest: ${{ steps.publish.outputs.dashboard_digest }}
+          sbom-path: release-image-lock/dashboard.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Upload immutable release evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: orvex-release-evidence-${{ github.ref_name }}
+          path: |
+            release-image-lock/images.env
+            release-image-lock/*.spdx.json
+          if-no-files-found: error
+          retention-days: 90

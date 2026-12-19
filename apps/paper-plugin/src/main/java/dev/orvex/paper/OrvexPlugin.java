@@ -16,6 +16,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.ComponentLike;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -74,6 +75,7 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
     private final Map<String, CommandRecord> commandJournal = new LinkedHashMap<>();
     private final ArrayDeque<ServerLogEntry> logQueue = new ArrayDeque<>();
     private final Object logQueueLock = new Object();
+    private final ThreadLocal<CommandOutput> activeCommandOutput = new ThreadLocal<>();
     private Path commandJournalPath;
     private ModerationJournal moderationJournal;
     private volatile boolean moderationJournalLoaded;
@@ -726,6 +728,7 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
             String message;
             CommandOutput output = new CommandOutput();
             ConsoleCommandSender capturingSender = capturingConsoleSender(output);
+            activeCommandOutput.set(output);
             try {
                 accepted = Bukkit.dispatchCommand(capturingSender, command);
                 message = accepted ? "Command dispatched by Paper." : "Paper did not find or accept the command.";
@@ -733,6 +736,8 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                 accepted = false;
                 message = "Paper failed to dispatch the command.";
                 getLogger().warning("ORVEX command dispatch failed: " + exception.getClass().getSimpleName());
+            } finally {
+                activeCommandOutput.remove();
             }
 
             CommandRecord completed = new CommandRecord("completed", accepted, message,
@@ -772,6 +777,9 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                 ConsoleCommandSender.class.getClassLoader(),
                 new Class<?>[] {ConsoleCommandSender.class},
                 (proxy, method, arguments) -> {
+                    if ("sendMessage".equals(method.getName())) {
+                        output.recordSendMessageCall();
+                    }
                     if ("sendMessage".equals(method.getName()) && arguments != null) {
                         for (Object argument : arguments) {
                             if (argument instanceof String message) {
@@ -780,6 +788,8 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                                 for (String message : messages) output.append(message);
                             } else if (argument instanceof Component component) {
                                 output.append(PlainTextComponentSerializer.plainText().serialize(component));
+                            } else if (argument instanceof ComponentLike componentLike) {
+                                output.append(PlainTextComponentSerializer.plainText().serialize(componentLike.asComponent()));
                             } else if (argument instanceof Component[] components) {
                                 for (Component component : components) {
                                     output.append(PlainTextComponentSerializer.plainText().serialize(component));
@@ -806,6 +816,19 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
         private int bytes;
         private int lines = 1;
         private boolean truncated;
+        private int sendMessageCalls;
+
+        synchronized void recordSendMessageCall() {
+            sendMessageCalls++;
+        }
+
+        synchronized int sendMessageCalls() {
+            return sendMessageCalls;
+        }
+
+        synchronized boolean hasSenderOutput() {
+            return sendMessageCalls > 0;
+        }
 
         synchronized void append(String message) {
             if (message == null || message.isEmpty()) return;
@@ -863,6 +886,12 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                 org.apache.logging.log4j.Level eventLevel = event.getLevel();
                 if (eventLevel == null || eventLevel.intLevel() > org.apache.logging.log4j.Level.INFO.intLevel()) {
                     return;
+                }
+                String eventLogger = event.getLoggerName();
+                CommandOutput commandOutput = activeCommandOutput.get();
+                if (commandOutput != null && !commandOutput.hasSenderOutput()
+                        && (eventLogger == null || !eventLogger.startsWith("dev.orvex.paper"))) {
+                    commandOutput.append(event.getMessage().getFormattedMessage());
                 }
                 String level = eventLevel.intLevel() <= org.apache.logging.log4j.Level.ERROR.intLevel()
                         ? "ERROR"

@@ -285,7 +285,70 @@ The exact Dashboard package inventory and grouped remaining work are recorded in
 
 The register groups the 35 `MANUAL REVIEW` rows into six with existing scoped evidence and 29 grouped follow-ups; keeps all six `UNRESOLVED LICENSE` rows unchanged; and records 27 `Metadata review` rows without claiming legal clearance. This is a workflow consolidation only. Original SPDX data remains unchanged, and commercial container redistribution remains uncleared.
 
+## Exact-head artifact refresh — PR #16 HEAD cac8a37, 18 Dec 2026
+
+Container Build run [50360960573](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50360960573) completed successfully on exact PR #16 HEAD `cac8a37a936010a5490803af4e7ce4766a075af045413e255e622748ab2b2027`. The three final-runtime audit artifacts were downloaded and inspected directly.
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts | Direct notice matches | Shared-source candidates | No direct/shared match |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| API / Debian 12.15 | `17255821406` | `69c35b6bb6725206a076af77ebedf6a7f22c788764ac26ccc9ae30b194538849` | 106 | 19 | 79 | 21 | 103 | 106 | 104 | 2 | 0 |
+| Worker / Debian 12.15 | `17255841238` | `7d204446aaf6030587ea3a27d7c76c921caaccdf3ba37701b18af147d626e945` | 91 | 14 | 68 | 15 | 89 | 90 | 89 | 2 | 0 |
+| Dashboard / Alpine 3.21.3 | `17254827618` | `6b6f4d843540569cad9efd12df06f91b9a3b3901259f9810efdc3923343cf394` | 68 | 0 | 9 | 6 | 41 | 8 | 5 | 9 | 54 |
+
+### Priority package evidence
+
+- **Dashboard AOM:** `aom-libs 3.11.0-r0` owns `usr/lib/libaom.so.3` and `usr/lib/libaom.so.3.11.0`. The exact-version `aom-doc 3.11.0-r0` bundle now includes `LICENSE` (SHA-256 `4764a286d8b2faeaf42f4418e7d7a28d58fc8fd4d00a3d0a7f44b0a4099de7f2`) and the separate Alliance for Open Media Patent License 1.0 `PATENTS` file (SHA-256 `661fb8e504744e95587b556b94a58343448300606a41bea8c7a9b97125696e61`). This closes the prior missing-notice evidence gap, but the patent notice is not a substitute for a copyright license and the installed shared object's exact source-file license scope remains unverified. Preserve the original `LicenseRef-AND AND BSD-2-Clause AND LicenseRef-custom` expression.
+- **Dashboard libmd:** `libmd 1.1.0-r0` owns `libmd.so.0` and `libmd.so.0.1.0`. Exact-version `libmd-doc 1.1.0-r0` now contributes `COPYING` (SHA-256 `4365ef6255ad553fce69dd4bc0e093472c5d0e41b8ea493a545cc926ce171aa6`). Its copyright text separates BSD-3-Clause default/sha2, BSD-2-Clause rmd160 and md2, public-domain md4/md5/sha1, Beerware helper, and ISC manual pages. The artifact contains no ELF symbol/object-to-source mapping for the installed shared object, so the applicable subset is not established.
+- **API and Worker libmd:** both contain Debian `libmd0 1.0.4-2`, with installed files `libmd.so.0` and `libmd.so.0.0.5`, plus a direct package-owned `usr/share/doc/libmd0/copyright`. The copyright file has the same multi-stanza source scope. The runtime shared object has not been mapped to the individual source stanzas. Keep its original SPDX LicenseRef values and manual-review status.
+- **API and Worker tzdata:** both contain Debian `tzdata 2026f-0+deb12u1`; the direct package-owned copyright notice says `Files: *` and `License: public-domain`. This is direct package evidence for the timezone database, but the SBOM's original `LicenseRef-public-domain` / `NOASSERTION` remains unchanged pending review of the mapping.
+- **Dashboard tzdata:** Alpine `tzdata 2025b-r0` maps to exact aports recipe commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`, but the runtime and exact-version -doc inventories contain no corresponding legal notice. Source recipe metadata declares Public Domain; this remains metadata-only evidence, not a delivered notice or final file-level clearance.
+
+### Disposition
+
+The AOM and libmd notice bundles are now present in the Dashboard audit artifact, and Debian tzdata has a direct copyright notice in API/Worker. The remaining blockers are file-level source mapping for AOM/libmd shared objects and missing Alpine tzdata notice evidence. The broader API/Worker mixed-license review also remains open. No SPDX values were rewritten. These artifacts are technical evidence only, not legal advice or commercial-distribution clearance.
+
+## Exact-head artifact refresh — PR #16 HEAD 42855ed, 19 Dec 2026
+
+Container Build run [50396264106](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50396264106) completed successfully on exact PR #16 HEAD 42855edb90169eaca92e0c099a3140c05a2b80de3375ddf2279894c9cd851a64. All 11 check-runs passed, including the full disposable Paper 26.3 / Java 25 staging smoke. The three final-runtime image audit artifacts were downloaded and inspected.
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | 17270758157 | 6348f262ebc64b03dc8686d026dd3b90ec43b41b6ffed5505832b9429ab7d541 | 106 | 19 | 79 | 21 | 103 | 106 |
+| Worker / Debian 12 | 17270957286 | cf8ee5b38c7f18595b8b8cf3cf791f2e419d075daecafa00992b3de177fc70a3 | 91 | 14 | 68 | 15 | 89 | 91 |
+| Dashboard / Alpine 3.21.3 | 17270234236 | 73435eeb880ead9bbe4c33bf2319899b1a0765c3f84f9b9055cf8b6215bad130 | 68 | 0 | 9 | 6 | 41 | 8 |
+
+### Exact-head notice interpretation
+
+- API and Worker direct/shared notice matches remain copyright notices only: 0 packages mapped to license/copying texts and 0 to patent notices. Their 19/14 NOASSERTION entries, 79/68 unresolved LicenseRef terms, and 21/15 entries without a usable expression remain open.
+- Dashboard retains 54 packages without direct/shared notice matches, 9 shared-source candidates, 5 direct copyright matches, 7 license-text mappings, and 3 patent-notice mappings. These categories overlap and do not represent cleared package counts.
+- Dashboard AOM/libmd shared-object source-to-file scope and Alpine tzdata notice coverage remain unresolved. Do not infer license scope from a source recipe commit alone.
+- Preserve every original SPDX LicenseRef and NOASSERTION value. Scanner flags are not incompatibility findings.
+
+All three runtime images are technically inventoried. License review remains open and no commercial distribution clearance is established. This is technical evidence, not legal advice or release approval.
+
 
 ## External runtime notice carry-forward — 19 Dec 2026
 
-Historical PR #15 notice research was reconciled against current PR #16 runtime artifacts. The external provenance map and eight source license/notice texts are restored to the active Dashboard build and copied into the runtime image. Exact source pins, package versions, SHA-256 values, current artifact baselines and unresolved boundaries are recorded in [EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md](EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md). The bundle improves notice delivery only; it does not change SBOM expressions, resolve LicenseRef values, or establish package-wide legal clearance. Rebuild and inspect the exact updated Dashboard artifact before claiming the files are present in the image.
+PR #7 exact HEAD `19880e5e7837d2aadcd0fd93e34c4ab8b85c7ef876e18f31952ce3408145dfee` adds eight version-pinned external runtime license/notice texts and a 12-row package-to-notice manifest. The PR #16 Dashboard Dockerfile retains its non-root runtime and writable `/tmp` PID hardening while copying those texts and the manifest into the final image. The evidence and SHA-256 checks are recorded in [EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md](EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md). This is notice-delivery evidence only; no SPDX conclusion or legal clearance changes. Exact-head container artifact verification must be repeated after this integration.
+
+
+## Latest exact-head audit — PR #16 HEAD 29c1a2d, 20 Dec 2026
+
+Container Build run [50538376486](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50538376486) completed successfully. The three final-runtime audit artifacts were downloaded, inspected, and their SHA-256 digests matched GitHub's artifact digests.
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17330231837` | `3a08094a77fc67d1e66f0725eb08fe84f2874a21a9a96e8cbd826d7482c57cca` | 106 | 19 | 79 | 21 | 103 | 120 |
+| Worker / Debian 12 | `17329813328` | `4cf7437b0c5e6e21035ba5d6be8d8c64d8b305e57cb349533a2f71e20e7fa869` | 91 | 14 | 68 | 15 | 89 | 105 |
+| Dashboard / Alpine 3.21.3 | `17330077458` | `80ff06fe8231c456922a3afd43b024320d8e171f54de229a702231c756a77784` | 68 | 0 | 9 | 6 | 41 | 17 |
+
+### Current interpretation
+
+- Dashboard package counts and unresolved rows are unchanged from the previously consolidated 68-package register. The latest image includes the eight external runtime license/notice texts and 12-row provenance manifest. Five NGINX package expressions and Alpine tzdata remain unresolved.
+- API and Worker retain their separate Debian inventories. Exact-version source mappings and copyright documents exist for GCC runtime packages and glibc, but source/copyright evidence does not establish the full license scope of the installed binaries. Their `LicenseRef` and `NOASSERTION` values remain unchanged.
+- API has an additional `libssh2-1 1.10.0-3+deb12u1` row with direct DEP5 notice evidence and source mapping; the SBOM still records `LicenseRef-BSD3`. This requires explicit identifier validation, not an automatic conversion.
+- Debian tzdata has a direct DEP5 notice declaring the database public domain, but the SBOM keeps `LicenseRef-public-domain`. Preserve this unresolved state pending a reviewed SPDX representation.
+
+Detailed package/version findings, artifact digests, and per-family disposition are in [CONTAINER_IMAGE_LICENSE_TRIAGE.md](CONTAINER_IMAGE_LICENSE_TRIAGE.md). Dashboard-specific grouped work remains in [CONTAINER_IMAGE_REVIEW_DISPOSITION.md](CONTAINER_IMAGE_REVIEW_DISPOSITION.md).
+
+The successful image build and artifact audit confirm inventory and notice extraction only. They do not establish legal compatibility or commercial redistribution clearance. No SBOM expression was changed and no package was marked cleared.

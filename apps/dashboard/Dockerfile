@@ -31,12 +31,17 @@ COPY docs/legal/licenses/TZDATA-2025B-LICENSE /usr/share/licenses/ORVEX/tzdata-2
 COPY docs/legal/licenses/TZDATA-2025B-STRFTIME-BSD-NOTICE /usr/share/licenses/ORVEX/tzdata-2025b/STRFTIME-BSD-3-CLAUSE-NOTICE.txt
 COPY docs/legal/licenses/XZ-5.6.3-COPYING /usr/share/licenses/ORVEX/xz-5.6.3/COPYING
 COPY docs/legal/licenses/XZ-5.6.3-COPYING-0BSD /usr/share/licenses/ORVEX/xz-5.6.3/COPYING.0BSD
-COPY docs/legal/curated-runtime-notice-map.tsv /usr/share/doc/ORVEX/curated-runtime-notice-map.tsv
 COPY docs/legal/external-runtime-notice-map.tsv /usr/share/doc/ORVEX/external-runtime-notice-map.tsv
+COPY docs/legal/curated-runtime-notice-map.tsv /usr/share/doc/ORVEX/curated-runtime-notice-map.tsv
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/nginx/html/ALPINE-THIRD-PARTY-NOTICES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-notice-map.tsv /usr/share/doc/ORVEX/apk-doc-notice-map.tsv
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/apk-doc-file-inventory.tsv /usr/share/doc/ORVEX/apk-doc-file-inventory.tsv
+# Keep the stock main-context PID directive, but point it at writable /tmp.
+# Replacing it avoids a duplicate directive from nginx -g.
+RUN sed -i -E 's#^[[:space:]]*pid[[:space:]]+[^;]+;#pid /tmp/nginx.pid;#' /etc/nginx/nginx.conf
+USER 101:101
 EXPOSE 8080
+CMD ["nginx", "-g", "daemon off;"]
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1

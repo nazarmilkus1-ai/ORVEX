@@ -32,13 +32,34 @@ jobs:
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
-          gradle-version: "8.10.2"
+          gradle-version: "9.9.4"
       - name: Resolve and verify Paper API checksums
+        shell: bash
         run: |
-          gradle -p apps/paper-plugin resolveBuildClasspathArtifacts --refresh-dependencies
+          set -euo pipefail
+          resolved=false
+          for attempt in 1 2 3 4 5; do
+            log_file="${RUNNER_TEMP}/paper-api-resolution-${attempt}.log"
+            if gradle -p apps/paper-plugin resolveBuildClasspathArtifacts 2>&1 | tee "${log_file}"; then
+              resolved=true
+              break
+            fi
+            if ! grep -Eqi 'HTTP 429|status code 429|Too Many Requests|status code 502|Bad Gateway|HTTP 502' "${log_file}"; then
+              echo "Paper API resolution failed for a non-transient reason."
+              exit 1
+            fi
+            if [ "${attempt}" -eq 5 ]; then
+              echo "Paper API repository remained unavailable after five attempts."
+              exit 1
+            fi
+            delay=$((attempt * 20))
+            echo "Paper API repository returned a transient HTTP error. Retrying in ${delay}s."
+            sleep "${delay}"
+          done
+          test "${resolved}" = true
           bash apps/paper-plugin/scripts/verify-paper-api-checksums.sh
       - name: Build plugin twice and verify byte-for-byte reproducibility
         run: |
