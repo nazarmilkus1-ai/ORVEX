@@ -5383,26 +5383,51 @@ mod tests {
 
     #[tokio::test]
     async fn email_source_throttle_limits_all_public_email_actions_per_ip() {
-        let Some(pool) = test_pool().await else { return; };
+        let Some(pool) = test_pool().await else {
+            return;
+        };
         let secret = b"orvex-email-source-test-secret";
         let ip: IpAddr = "203.0.113.77".parse().expect("test IP");
         let source_hash = source_ip_hash(secret, ip);
         for _ in 0..EMAIL_SOURCE_MAX_REQUESTS {
-            assert!(reserve_email_source(&pool, secret, ip).await.expect("quota lookup"));
+            assert!(
+                reserve_email_source(&pool, secret, ip)
+                    .await
+                    .expect("quota lookup")
+            );
         }
-        assert!(!reserve_email_source(&pool, secret, ip).await.expect("quota rejection"));
+        assert!(
+            !reserve_email_source(&pool, secret, ip)
+                .await
+                .expect("quota rejection")
+        );
         sqlx::query(
             "UPDATE identity_email_source_limits
              SET window_started_at = NOW() - INTERVAL '1 hour 1 second'
              WHERE source_hash = $1",
-        ).bind(&source_hash).execute(&pool).await.expect("expire quota window");
-        assert!(reserve_email_source(&pool, secret, ip).await.expect("new window"));
+        )
+        .bind(&source_hash)
+        .execute(&pool)
+        .await
+        .expect("expire quota window");
+        assert!(
+            reserve_email_source(&pool, secret, ip)
+                .await
+                .expect("new window")
+        );
         let count = sqlx::query_scalar::<_, i32>(
             "SELECT request_count FROM identity_email_source_limits WHERE source_hash = $1",
-        ).bind(&source_hash).fetch_one(&pool).await.expect("read quota");
+        )
+        .bind(&source_hash)
+        .fetch_one(&pool)
+        .await
+        .expect("read quota");
         assert_eq!(count, 1);
         sqlx::query("DELETE FROM identity_email_source_limits WHERE source_hash = $1")
-            .bind(source_hash).execute(&pool).await.expect("cleanup");
+            .bind(source_hash)
+            .execute(&pool)
+            .await
+            .expect("cleanup");
     }
 
     #[tokio::test]
