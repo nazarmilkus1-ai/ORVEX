@@ -1,0 +1,125 @@
+name: Generate and verify dependency locks
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "apps/**/Cargo.toml"
+      - "crates/**/Cargo.toml"
+      - "apps/dashboard/package.json"
+      - "apps/dashboard/package-lock.json"
+      - "apps/paper-plugin/**"
+      - "scripts/**"
+      - "docs/legal/**"
+      - ".github/workflows/dependency-locks.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dependency-locks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  generate-and-verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: orvex_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d orvex_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/orvex_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - name: Verify Rust workspace from committed Cargo.lock
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Verify Dashboard from committed package lock
+        working-directory: apps/dashboard
+        run: |
+          npm ci --include=optional --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+          npm ls --omit=dev --all --json > "$RUNNER_TEMP/npm-production-tree.json"
+      - name: Generate distributable third-party notices
+        run: |
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/cargo-metadata.json"
+          python scripts/generate_third_party_notices.py \
+            --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json" \
+            --npm-lock apps/dashboard/package-lock.json \
+            --npm-tree "$RUNNER_TEMP/npm-production-tree.json" \
+            --dashboard-root apps/dashboard \
+            --output docs/legal/THIRD_PARTY_NOTICES.md
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with:
+          gradle-version: "8.10.2"
+      - name: Resolve and verify Paper API checksums
+        run: |
+          gradle -p apps/paper-plugin resolveBuildClasspathArtifacts --refresh-dependencies
+          bash apps/paper-plugin/scripts/verify-paper-api-checksums.sh
+      - name: Verify Paper plugin from committed Gradle locks
+        run: gradle -p apps/paper-plugin clean build shadowJar cyclonedxBom --dependency-verification=strict
+      - name: Generate resolved dependency license inventory
+        run: |
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/cargo-metadata.json"
+          python scripts/audit_dependency_licenses.py \
+            --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json" \
+            --npm-lock apps/dashboard/package-lock.json \
+            --gradle-sbom apps/paper-plugin/build/reports/cyclonedx/bom.json \
+            --output docs/legal/DEPENDENCY_LICENSE_INVENTORY.md
+      - name: Verify generated lock state and notices
+        run: |
+          test -s Cargo.lock
+          test -s apps/dashboard/package-lock.json
+          test -s apps/paper-plugin/gradle.lockfile
+          test -s apps/paper-plugin/gradle/verification-metadata.xml
+          test -s docs/legal/THIRD_PARTY_NOTICES.md
+          if grep -q 'TEMPORARY PLACEHOLDER' docs/legal/THIRD_PARTY_NOTICES.md; then echo 'Third-party notices were not generated.'; exit 1; fi
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          path = "apps/paper-plugin/gradle/verification-metadata.xml"
+          ns = {"v": "https://schema.gradle.org/dependency-verification"}
+          root = ET.parse(path).getroot()
+          trust = root.find(".//v:trust[@group='io.papermc.paper'][@name='paper-api'][@version='1.21.4-R0.1-SNAPSHOT']", ns)
+          assert trust is not None, "The exact Paper API trusted-artifact rule is missing"
+          PY
+          bash apps/paper-plugin/scripts/verify-paper-api-checksums.sh
+          test -s docs/legal/DEPENDENCY_LICENSE_INVENTORY.md
+          test -s apps/paper-plugin/build/reports/cyclonedx/bom.json
+          test -s apps/paper-plugin/build/reports/cyclonedx-direct/bom.json
+          bash apps/paper-plugin/scripts/verify-artifact.sh
+          git status --short
+      - name: Verify generated files match the committed lock state
+        run: |
+          git diff --exit-code -- Cargo.lock apps/dashboard/package-lock.json apps/paper-plugin/gradle.lockfile apps/paper-plugin/gradle/verification-metadata.xml docs/legal/DEPENDENCY_LICENSE_INVENTORY.md docs/legal/THIRD_PARTY_NOTICES.md
