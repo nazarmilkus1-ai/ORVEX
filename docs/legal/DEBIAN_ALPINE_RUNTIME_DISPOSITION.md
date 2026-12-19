@@ -27,6 +27,38 @@ A review of the downloaded API and Worker audit bundles found an inventory defec
 - The previous `filter_installed_paths()` compared package-list paths with image tar paths literally. It retained the `lib` symlink entry but discarded files reachable through it.
 - In the prior Worker bundle, `libgcc-s1` therefore showed only `lib` and its documentation directory, not the expected `libgcc_s.so.1`. The `libc6` list contained 260 paths but omitted core shared-library paths under the merged-/usr alias. The prior package file inventory is not sufficient evidence for a complete GCC/glibc runtime file set.
 
+### Corrected exact-head artifact evidence — 53ad73e
+
+Container Build run [50549527877](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50549527877) generated all three runtime audit bundles for code HEAD 53ad73e819c7bac654631719f62521cf7a00d7d6c04ba8daf6b2a17e08ddf6cb. Each ZIP was downloaded and its local SHA-256 matched the GitHub artifact digest.
+
+| Image | Artifact ID | Runtime package records | ZIP SHA-256 |
+|---|---:|---:|---|
+| API / Debian 12 | 17335045366 | 106 | e609a50ea3310f20b0c1467bc09806ab6d61fd89fd55ef0093866e6fc8dfa694 |
+| Worker / Debian 12 | 17334935506 | 91 | 96eacac447a81cb8389ebe02ba7c88e4af19e94e382d5898b5e589025d7e9c1a |
+| Dashboard / Alpine 3 | 17334009973 | 68 | 1a27eceb4c4618008866599201baaa30def5971f56954b1845e5055bdf166ce9 |
+
+The corrected Debian package file inventory is now materially more complete:
+
+| Binary package | API file records | Worker file records | Relevant installed paths |
+|---|---:|---:|---|
+| libgcc-s1 | 3 | 3 | lib/x86_64-linux-gnu/libgcc_s.so.1 plus the merged-/usr symlink and package docs |
+| libstdc++6 | 8 | 8 | libstdc++.so.6.0.30, SONAME link, Python pretty-printers/xmethods and GDB auto-load helper |
+| gcc-12-base | 1 | 1 | Package copyright document only; no runtime code path in the captured file list |
+| libc-bin | 33 | 33 | 13 executable paths including ldconfig, getconf, getent, iconv, ld.so, ldd, locale, localedef, pldd, zdump, zic and iconvconfig |
+| libc6 | 281 | 281 | 20 core shared-library paths under lib/x86_64-linux-gnu, 2 lib64 paths, 256 gconv modules, configuration and copyright files |
+
+This corrects the earlier incomplete inventory: API and Worker bundles now include the libgcc_s.so.1 file and the glibc core shared-library paths that were absent from the previous package-files.csv. The file counts above are inventory counts, not license conclusions.
+
+### Updated GCC / glibc disposition
+
+- libgcc_s.so.1 now has a direct installed-path record. The exact Debian GCC 12 copyright notice names libgcc as a runtime library covered by GPLv3-or-later with GCC Runtime Library Exception 3.1. This is strong source-family evidence for the shared object. The package row remains unresolved until the exact package contents and all applicable notices are reconciled.
+- libstdc++.so.6.0.30 is the libstdc++-v3 runtime library. Debian's exact source copyright explicitly lists libstdc++-v3 under the same runtime exception. The package also ships Python pretty-printer and GDB helper files; they remain in the review set until the applicable source-tree/file notices are confirmed.
+- gcc-12-base has only its copyright document in the final image package file inventory. It is a metadata/notice-only package in this image, not an observed runtime library.
+- libc6 now has a complete visible list of core shared objects and 256 gconv modules. The Debian copyright document states most GNU C Library code is LGPL-2.1-or-later, but also identifies file-specific BSD, ISC, DEC, Oracle/Sun RPC, CMU, Intel, Inner Net and other terms. The binary-to-source mapping for each shipped object/module is still not complete.
+- libc-bin now has 33 captured package paths, including 13 executables. Its copyright notice distinguishes glibc utilities under GPL-2 from other source components. The exact source-file mapping for each shipped executable, especially timezone utilities, remains open.
+
+**No SPDX expression or license_concluded value was changed.** The package rows remain unresolved pending file-level mapping and legal review.
+
 ### Fix applied
 
 - `scripts/audit_container_image.py` now records symlink targets from the final image tar and resolves package-list paths through absolute and relative symlink components before filtering.
