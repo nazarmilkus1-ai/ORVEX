@@ -82,3 +82,18 @@ These are exact artifact snapshots from the pre-carry-forward PR #16 head. The u
 3. Decide separately whether to extend the audit parser to validate external source/packaging provenance and report verified package candidates. This change intentionally does not bypass the current Alpine aports commit check.
 4. Keep QuickJS/njs source composition, NGINX module scope, tzdata conditional strftime notice applicability, and xz/liblzma source-file mapping under review.
 5. No independent legal opinion, commercial container redistribution clearance, PR merge or production deployment is claimed.
+
+
+## Post-carry-forward exact artifact verification — 19 Dec 2026
+
+The Dashboard artifact from PR #7 Container Build run `50484306737` was downloaded and inspected:
+
+- Artifact ID: `17308785377`.
+- ZIP SHA-256: `dd6149832467edb8db287e8fa9f3fd65aa141b425f38947ed3b84e835cb42af9`.
+- The external manifest is present in the audit bundle at `notices/0002_usr_share_doc_ORVEX_external-runtime-notice-map.tsv`.
+- All 12 manifest rows resolve to the expected extracted notice file(s); all 12 SHA-256 checks pass.
+- Eight unique source license/notice texts are present under `/usr/share/licenses/ORVEX/`: libwebp, NGINX, njs, QuickJS, tzdata, tzdata strftime BSD notice, XZ COPYING and XZ 0BSD.
+- Existing NGINX package COPYRIGHT files remain present separately.
+- The 68-row package inventory is unchanged at 35 MANUAL REVIEW, 6 UNRESOLVED LICENSE and 27 Metadata review. The package notice-map classification is unchanged. Notice delivery has improved, but no package was marked cleared and no SPDX value was changed.
+
+The artifact verifies the file copy and byte integrity. It does not independently re-fetch upstream source repositories, prove the exact component composition of the NGINX/njs binaries, or complete package-to-binary source mapping. Container Build, Rust CI, Paper Plugin CI, Dashboard CI and dependency-lock verification still need to finish on the final PR #7 head before the full stack is considered validated.
