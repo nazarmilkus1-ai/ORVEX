@@ -33,7 +33,10 @@ class BackupFailureAlertContractTests(unittest.TestCase):
 
     def test_runbook_documents_install_and_test(self):
         readme = README.read_text(encoding="utf-8")
+        self.assertIn("sudo install -m 0644 deploy/backup/orvex-postgres-backup-alert@.service /etc/systemd/system/", readme)
         self.assertIn("orvex-postgres-backup-alert@.service", readme)
+        self.assertIn("OnFailure=", readme)
+        self.assertIn("deploy/backup/notify-failure.sh", readme)
         self.assertIn("backup-alert-webhook", readme)
         self.assertIn("controlled failure", readme)
 
