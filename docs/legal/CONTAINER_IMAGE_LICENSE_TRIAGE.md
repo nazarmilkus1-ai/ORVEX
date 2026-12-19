@@ -792,3 +792,30 @@ Exact packaging-source evidence:
 This resolves the source-repository identity gap for the five NGINX package notices. It does not map every upstream component in the binaries to a license stanza. Keep the original SBOM LicenseRef expression unchanged. Record NGINX's external packaging source separately from Alpine `package-source-map.csv`, whose source-commit field specifically represents Alpine aports metadata. No commercial distribution clearance is claimed.
 
 Detailed evidence: [NGINX_PACKAGE_SOURCE_EVIDENCE.md](NGINX_PACKAGE_SOURCE_EVIDENCE.md).
+
+
+## Exact-head Alpine review — Dashboard artifact 17301773202, 19 Dec 2026
+
+Source: Dashboard final-runtime audit artifact from Container Build run `50468183321`, exact PR #7 head `d2b1692b2ce2ded8a08d9417cc75d02dd361321b9b235fe63ff0ec591eec1e59`. The artifact contains 68 APK package records, 68 exact source-origin rows, and 9 exact-version documentation notice records from 7 source origins. The full bundle is retained by GitHub Actions; artifact SHA-256 is recorded in the audit refresh below.
+
+### Evidence-backed findings from exact-version documentation packages
+
+| Runtime package | Exact-version source documentation | Evidence | Candidate interpretation | Remaining limitation |
+|---|---|---|---|---|
+| `aom-libs 3.11.0-r0` | `aom-doc 3.11.0-r0`, `/usr/share/doc/aom/LICENSE`, SHA-256 `4764a286d8b2faeaf42f4418e7d7a28d58fc8fd4d00a3d0a7f44b0a4099de7f2` | The exact-version LICENSE contains the two-condition BSD-style redistribution terms. The same doc package contains the Alliance for Open Media Patent License 1.0 at `/usr/share/doc/aom/PATENTS`, SHA-256 `661fb8e504744e95587b556b94a58343448300606a41bea8c7a9b97125696e61`. | BSD-2-Clause candidate for code covered by LICENSE; separately retain the AOM patent license and its reproduction conditions. | The package metadata also contains `LicenseRef-custom`. The current evidence does not identify all files covered by that custom term. Do not replace the original composite SPDX expression or treat the patent notice as a copyright license. |
+| `libmd 1.1.0-r0` | `libmd-doc 1.1.0-r0`, `/usr/share/licenses/libmd/COPYING`, SHA-256 `4365ef6255ad553fce69dd4bc0e093472c5d0e41b8ea493a545cc926ce171aa6` | The DEP-5-style notice contains separate file stanzas for the project files, `include/sha2.h` and `src/sha2.c`, and additional embedded/source-specific license terms. | Exact source notice is now present. BSD-3-Clause applies to the stanza marked `Files: *`; the SHA-2 files have a separate BSD-3-clause variant. | The inventory's composite expression also names BSD-2-Clause, ISC, Beerware and Public Domain. The full file-to-stanza mapping remains open. Preserve the complete COPYING file and original SPDX expression. |
+| `libjpeg-turbo 3.0.4-r0` | `libjpeg-turbo-doc 3.0.4-r0`, `/usr/share/doc/libjpeg-turbo/LICENSE.md`, SHA-256 `e548c96c0c09397c94b5c5531836c02ff2c403f1f2b130cad8e3ec9439b5a7cc` | The exact-version LICENSE.md explains IJG, Modified BSD-3-Clause and zlib terms and their scope across libjpeg and TurboJPEG APIs. It also states a binary-distribution attribution requirement for the IJG work and a conditional Modified BSD text requirement when the TurboJPEG API is included or used. | Evidence-backed composite license candidate consistent with the inventory's `BSD-3-Clause AND IJG AND Zlib` expression. | Determine which API and binary files are present in the runtime package before deciding which conditional notice obligations apply. Preserve the complete LICENSE.md and do not flatten the composite expression. |
+| `libwebp 1.4.0-r0` and `libsharpyuv 1.4.0-r0` | `libwebp-doc 1.4.0-r0`, `/usr/share/doc/libwebp/PATENTS`, SHA-256 `cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c` | Exact-version documentation provides a patent-rights grant. | Patent notice candidate only. | This is not a copyright license text and cannot close either package's license review. Keep patent and license mappings distinct. |
+
+### Exact Alpine tzdata source provenance
+
+The runtime package is `tzdata 2025b-r0`. The APK database pins its source recipe to Alpine aports commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`. That exact recipe declares `license="Public-Domain"`, pins the tzcode and tzdata 2025b source tarballs and the separate `posixtz-0.5` archive by SHA-512, and splits `tzdata-doc` and `tzdata-utils` into subpackages. IANA describes the timezone database as public domain. See [ALPINE_TZDATA_SOURCE_EVIDENCE.md](ALPINE_TZDATA_SOURCE_EVIDENCE.md).
+
+Disposition: Public-Domain is now an evidence-backed Alpine package metadata candidate for this exact version. The runtime bundle still lacks a package-owned notice file, and the separate posixtz archive's license evidence and file-level source mapping remain to be correlated. Preserve `LicenseRef-Public-Domain` and `NOASSERTION` in the SBOM.
+
+### Remaining Alpine review
+
+- `xz-libs 5.6.3-r1`: exact source recipe commit exists in the APK database, but no matching source documentation/license file was harvested. The newer upstream package page is not evidence for this installed version.
+- `tzdata 2025b-r0`: exact source recipe and package metadata now support a Public-Domain candidate; the separate posixtz archive and file-level mapping remain open.
+- `aom-libs`, `libmd`, and `libjpeg-turbo`: exact-version source documentation is now present, but custom/mixed-license file scopes remain open.
+- Other manual-review entries without exact-version documentation evidence remain open. Do not infer coverage from a shared notice bundle alone.
