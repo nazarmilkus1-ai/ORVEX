@@ -8,6 +8,8 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release-images-${{ github.ref }}
@@ -47,6 +49,7 @@ jobs:
             --username "$GITHUB_ACTOR" --password-stdin
 
       - name: Build, publish and lock image digests
+        id: publish
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
@@ -84,6 +87,8 @@ jobs:
             variable="ORVEX_${component^^}_IMAGE"
             printf '%s=%s:%s@%s\n' "$variable" "$image" "$version" "$digest" \
               >> release-image-lock/images.env
+            printf '%s_image=%s\n' "$component" "$image" >> "$GITHUB_OUTPUT"
+            printf '%s_digest=%s\n' "$component" "$digest" >> "$GITHUB_OUTPUT"
           done
 
           {
@@ -96,6 +101,30 @@ jobs:
             cat release-image-lock/images.env
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attest API image provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ steps.publish.outputs.api_image }}
+          subject-digest: ${{ steps.publish.outputs.api_digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest Worker image provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ steps.publish.outputs.worker_image }}
+          subject-digest: ${{ steps.publish.outputs.worker_digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest Dashboard image provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ steps.publish.outputs.dashboard_image }}
+          subject-digest: ${{ steps.publish.outputs.dashboard_digest }}
+          push-to-registry: true
+          create-storage-record: false
 
       - name: Upload immutable image lock
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
