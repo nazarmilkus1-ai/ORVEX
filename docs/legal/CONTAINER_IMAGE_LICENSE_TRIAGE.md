@@ -815,7 +815,7 @@ Disposition: Public-Domain is now an evidence-backed Alpine package metadata can
 
 ### Remaining Alpine review
 
-- `xz-libs 5.6.3-r1`: exact source recipe commit exists in the APK database, but no matching source documentation/license file was harvested. The newer upstream package page is not evidence for this installed version.
+- `xz-libs 5.6.3-r1`: exact source recipe and upstream v5.6.3 `COPYING` evidence now map the two installed `liblzma` runtime paths to 0BSD. See `ALPINE_XZ_LIBS_SOURCE_EVIDENCE.md`. The aggregate source-package expression remains unchanged; this is a scoped technical candidate, not legal clearance.
 - `tzdata 2025b-r0`: exact source recipe and package metadata now support a Public-Domain candidate; the separate posixtz archive and file-level mapping remain open.
 - `aom-libs`, `libmd`, and `libjpeg-turbo`: exact-version source documentation is now present, but custom/mixed-license file scopes remain open.
 - Other manual-review entries without exact-version documentation evidence remain open. Do not infer coverage from a shared notice bundle alone.
