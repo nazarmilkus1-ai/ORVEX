@@ -75,3 +75,35 @@ No SPDX expressions were changed. No commercial distribution clearance is establ
 ## External runtime notice carry-forward — 19 Dec 2026
 
 The latest PR #7 evidence package is carried into this integration: eight source-pinned notice texts, a 12-row manifest, and SHA-256 validation tests. PR #16 preserves its own exact-head package findings and non-root Dashboard Dockerfile hardening. See [EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md](EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md) for source pins, package scope, artifact checks and remaining legal limits. Notice delivery does not resolve any LicenseRef, establish binary-to-source scope, or grant distribution clearance. Rebuild and inspect the exact PR #16 image artifact before treating these files as delivered.
+
+
+## Exact-head three-image legal audit refresh — PR #16 HEAD 29c1a2d, 20 Dec 2026
+
+Evidence: Container Build run [50538376486](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50538376486), all three final-runtime audit jobs successful. Artifact ZIP digests below match the GitHub Actions artifact SHA-256 values.
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | MANUAL REVIEW | UNRESOLVED LICENSE | Metadata review | Extracted notice files |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Dashboard / Alpine 3.21.3 | 17330077458 | 80ff06fe8231c456922a3afd43b024320d8e171f54de229a702231c756a77784 | 68 | 35 | 6 | 27 | 17 |
+| Worker / Debian 12 | 17329813328 | 4cf7437b0c5e6e21035ba5d6be8d8c64d8b305e57cb349533a2f71e20e7fa869 | 91 | 74 | 15 | 2 | 105 |
+| API / Debian 12 | 17330231837 | 3a08094a77fc67d1e66f0725eb08fe84f2874a21a9a96e8cbd826d7482c57cca | 106 | 82 | 21 | 3 | 120 |
+
+### Debian GCC and glibc evidence at this exact head
+
+Both Debian image artifacts map these exact binary packages to exact-version Debian source packages:
+- `gcc-12-base`, `libgcc-s1`, `libstdc++6` 12.2.0-14+deb12u1 → source `gcc-12` 12.2.0-14+deb12u1.
+- `libc-bin`, `libc6` 2.36-9+deb12u14 → source `glibc` 2.36-9+deb12u14.
+
+The GCC copyright document is present at `usr/share/doc/gcc-12-base/copyright` (SHA-256 `da8191658b3452ce9caf31638ba61dab31a38c619fa39df119812e050f592fd3`). The exact artifact maps it directly to gcc-12-base and as shared-source candidates for libgcc-s1 and libstdc++6. The glibc copyright document is present at the package-owned paths for libc-bin and libc6 (SHA-256 `40c7e1f2118531f038ca22999bd976901254e1bc5cd1b0f0211bdd064c599987`).
+
+These are notice and source-version correlations, not a concluded license mapping for every binary object. The original GCC and glibc `LicenseRef` values and `NOASSERTION` conclusions remain unchanged in both SBOMs. Runtime Library Exception coverage, component/source scope and applicable notice obligations still require review.
+
+### Other current unresolved rows
+
+- Dashboard: five NGINX runtime packages retain `LicenseRef-2-clause`, `LicenseRef-BSD-like`, and `LicenseRef-license`; Alpine `tzdata 2025b-r0` retains `LicenseRef-Public-Domain`. Existing external notice copies are present in the image audit, but do not settle NGINX module composition or the Alpine tzdata notice gap.
+- Both Debian images: `base-files`, `debian-archive-keyring`, GCC runtime, glibc, `libcrypt1`, `libgcrypt20`, `libgnutls30`, SELinux/libsemanage, `libtasn1-6`, and Debian `tzdata 2026f-0+deb12u1` remain unresolved in the Worker inventory; the API also has Kerberos packages, `librtmp1`, and `libssh2-1`.
+- API-only additional finding: `libssh2-1 1.10.0-3+deb12u1` has an exact-version source map to `libssh2` and a direct DEP5 copyright file at `usr/share/doc/libssh2-1/copyright` (SHA-256 `98978241c573785aa7c8504e399bb66cfb3c40c1f20507a0d3c7580bfbf9d8d4`). Its DEP5 stanza uses Debian short identifier `BSD3`; the SBOM retains `LicenseRef-BSD3`. Do not normalize it to SPDX `BSD-3-Clause` until the mapping is explicitly validated and tested.
+- Debian tzdata has a direct DEP5 notice declaring the timezone database public domain. The SBOM retains `LicenseRef-public-domain`; public-domain status is not itself a standard SPDX license identifier. Keep it unresolved until the chosen SPDX representation and notice scope receive review.
+
+### Disposition
+
+The latest exact-head artifacts confirm notice files and package/source correlations, while all package review labels and SBOM license conclusions remain conservative. No package was promoted to cleared, no SPDX expression was rewritten, and no commercial container redistribution clearance is established. Use these exact artifacts as the current baseline instead of older PR #7 / PR #16 snapshots above. The three ZIP artifacts were downloaded and their local SHA-256 values matched GitHub's artifact digests.
