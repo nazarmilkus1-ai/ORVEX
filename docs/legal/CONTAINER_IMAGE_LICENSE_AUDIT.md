@@ -277,3 +277,10 @@ Container Build run `50475740031` uploaded Dashboard audit artifact `17305415815
 The exact Alpine aports recipe commit is `33283848034c9885d984c8e8697c645c57324938`. It pins upstream bzip2 1.0.8 source archive SHA-512 `083f5e675d73f3233c7930ebe20425a533feedeaaa9d8cc86831312a6581cefbe6ed0d08d2fa89be81082f2a5abdabca8b3c080bf97218a1bd59dc118a30b9f3`, declares `bzip2-1.0.6`, and creates a separate `libbz2` subpackage containing the versioned shared objects. Upstream bzip2 1.0.8 documentation scopes its license to the associated `libbzip2` library as well as the command-line program and documentation.
 
 The SBOM remains unchanged: `license_declared=bzip2-1.0.6`, `license_concluded=NOASSERTION`, manual review. Exact ELF object provenance and complete patch-effect review remain outstanding. See [ALPINE_LIBBZ2_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_LIBBZ2_RUNTIME_SOURCE_EVIDENCE.md). No legal clearance is claimed.
+
+
+## Consolidated review queue — 19 Dec 2026
+
+The exact Dashboard package inventory and grouped remaining work are recorded in [CONTAINER_IMAGE_REVIEW_DISPOSITION.md](CONTAINER_IMAGE_REVIEW_DISPOSITION.md). Baseline: artifact `17305415815` from Container Build run `50475740031`, ZIP SHA-256 `8feaacff93d34f6038c93a4a78d559ef870d53f2bf3d67ffee0a81fb39f169b0`, generated on PR #7 commit `9eefe83f29ae81dff96fc80de97eaf0a1f86502bcc112dea7ce7f42bea0e4fe6`.
+
+The register groups the 35 `MANUAL REVIEW` rows into six with existing scoped evidence and 29 grouped follow-ups; keeps all six `UNRESOLVED LICENSE` rows unchanged; and records 27 `Metadata review` rows without claiming legal clearance. This is a workflow consolidation only. Original SPDX data remains unchanged, and commercial container redistribution remains uncleared.
