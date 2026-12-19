@@ -18,3 +18,10 @@ Dashboard artifact `17305415815` from Container Build run `50475740031` records 
 The APKBUILD defines a separate `libbz2` subpackage that moves the versioned shared objects into the runtime package. Upstream bzip2 1.0.8 manual documents the license applying to both the bzip2 program and associated libbzip2 library. Exact ELF object-to-source mapping and complete patch-effect reconstruction were not performed.
 
 Preserve SBOM values `license_declared=bzip2-1.0.6`, `license_concluded=NOASSERTION`, and `review=MANUAL REVIEW`. Detailed evidence: [ALPINE_LIBBZ2_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_LIBBZ2_RUNTIME_SOURCE_EVIDENCE.md). This is not legal clearance.
+
+
+## Consolidated review queue — 19 Dec 2026
+
+The exact Dashboard package inventory and grouped remaining work are recorded in [CONTAINER_IMAGE_REVIEW_DISPOSITION.md](CONTAINER_IMAGE_REVIEW_DISPOSITION.md). Baseline: artifact `17305415815` from Container Build run `50475740031`, ZIP SHA-256 `8feaacff93d34f6038c93a4a78d559ef870d53f2bf3d67ffee0a81fb39f169b0`, generated on PR #7 commit `9eefe83f29ae81dff96fc80de97eaf0a1f86502bcc112dea7ce7f42bea0e4fe6`.
+
+The register groups the 35 `MANUAL REVIEW` rows into six with existing scoped evidence and 29 grouped follow-ups; keeps all six `UNRESOLVED LICENSE` rows unchanged; and records 27 `Metadata review` rows without claiming legal clearance. This is a workflow consolidation only. Original SPDX data remains unchanged, and commercial container redistribution remains uncleared.
