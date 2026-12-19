@@ -775,3 +775,20 @@ The maps remain package-specific. API has 104 direct notice-path matches and 2 s
 The API/Worker SPDX inventory remains open: 19/14 NOASSERTION packages, 79/68 unresolved LicenseRef terms, and 21/15 packages without usable expressions. Dashboard artifact `17276344165` remains at 68 packages, 63 exact recipe commits, 454 indexed -doc files, 54 packages without direct/shared notice candidates, 9 unresolved LicenseRef terms and 6 packages without usable expressions.
 
 This fixes collection of Debian shared reference texts, not the legal review itself. GCC runtime exception scope, glibc, GnuTLS, Kerberos, libxcrypt and other mixed-license packages still require installed-file-to-source-stanza mapping. Dashboard AOM, libjpeg-turbo, libmd, libpng, TIFF, tzdata, xz-libs, libuuid and Nginx source/file scope remain open. No SPDX values were normalized and no candidate was promoted to legal clearance. This remains technical triage, not legal advice or release approval. PR #7 remains Draft/open/unmerged.
+
+
+## NGINX Alpine package source correction — 19 Dec 2026
+
+The Dashboard audit showed five NGINX packages at version 1.27.5-r1 (njs 1.27.5.0.8.10-r1) without Alpine aports commits. The absence is explained by their publisher: the pinned Dashboard base is the official NGINX image, which installs these APKs from NGINX's own mainline Alpine repository, not from Alpine aports. The matching official image layer uses the NGINX 1.27.5 package set for Alpine 3.21.
+
+Exact packaging-source evidence:
+- Repository: [nginx/pkg-oss](https://github.com/nginx/pkg-oss).
+- Release tag: [1.27.5-1](https://github.com/nginx/pkg-oss/tree/1.27.5-1), resolving to commit `45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa`.
+- The tag's Alpine packaging entry point is [alpine/Makefile](https://github.com/nginx/pkg-oss/blob/1.27.5-1/alpine/Makefile).
+- The official image build records SHA-512 `c773d98b567bd585c17f55702bf3e4c7d82b676bfbde395270e90a704dca3c758dfe0380b3f01770542b4fd9bed1f1149af4ce28bfc54a27a96df6b700ac1745` for the `1.27.5-1.tar.gz` packaging-source archive.
+- The exact tag contains `docs/nginx.copyright`, `docs/nginx-module-geoip.copyright`, `docs/nginx-module-image-filter.copyright`, `docs/nginx-module-njs.copyright`, and `docs/nginx-module-xslt.copyright`. Their sizes match the five extracted runtime COPYRIGHT documents (1,377 bytes for four files; 1,485 bytes for njs), and their two-condition redistribution text matches the runtime documents.
+- The official NGINX package documentation says its packaging-source repository is `nginx/pkg-oss` and that these packaging sources use the same two-clause BSD-like license as NGINX.
+
+This resolves the source-repository identity gap for the five NGINX package notices. It does not map every upstream component in the binaries to a license stanza. Keep the original SBOM LicenseRef expression unchanged. Record NGINX's external packaging source separately from Alpine `package-source-map.csv`, whose source-commit field specifically represents Alpine aports metadata. No commercial distribution clearance is claimed.
+
+Detailed evidence: [NGINX_PACKAGE_SOURCE_EVIDENCE.md](NGINX_PACKAGE_SOURCE_EVIDENCE.md).
