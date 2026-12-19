@@ -395,7 +395,7 @@ def parse_debian_copyright(content):
         for raw in lines:
             if raw.startswith((" ", "\t")):
                 if active_field is not None:
-                    fields[active_field] += "\n" + raw[1:]
+                    fields[active_field] += "\n" + raw[1:].lstrip(" \t")
                 continue
             match = re.match(r"^([A-Za-z0-9][A-Za-z0-9-]*):[ \t]*(.*)$", raw)
             if not match:
