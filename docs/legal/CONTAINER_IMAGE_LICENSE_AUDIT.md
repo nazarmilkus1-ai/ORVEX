@@ -238,3 +238,8 @@ Dashboard exact-head findings:
 - The original SPDX `LicenseRef` and `NOASSERTION` values have not been rewritten.
 
 The artifacts are technical inventories and evidence bundles, not a legal opinion, independent security audit, or distribution clearance. PR #7 remains Draft/open/unmerged.
+
+
+### Alpine xz-libs runtime file mapping — 19 Dec 2026
+
+Exact Dashboard artifact `17301773202` maps `xz-libs 5.6.3-r1` to only `usr/lib/liblzma.so.5` and `usr/lib/liblzma.so.5.6.3`. The APK source origin is `xz`, pinned to aports commit `0e019d9722d6d8e51ef4658074b2bc736f60b4dc`. Upstream XZ Utils v5.6.3 `COPYING` states that liblzma is 0BSD, while other parts of the larger source package use separate terms. The candidate mapping is scoped to these two installed library paths; the original aggregate SPDX expression is preserved. See `docs/legal/ALPINE_XZ_LIBS_SOURCE_EVIDENCE.md`.
