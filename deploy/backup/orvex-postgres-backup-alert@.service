@@ -1,0 +1,27 @@
+[Unit]
+Description=Send ORVEX PostgreSQL backup failure notification
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=orvex-backup
+Group=orvex-backup
+Environment=ORVEX_BACKUP_ALERT_WEBHOOK_FILE=/etc/orvex/backup-alert-webhook
+Environment=ORVEX_FAILED_UNIT=%i
+ExecStart=/opt/orvex/deploy/backup/notify-failure.sh
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+SystemCallArchitectures=native
