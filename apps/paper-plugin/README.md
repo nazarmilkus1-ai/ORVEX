@@ -4,8 +4,9 @@ The first Paper-side Agent Protocol v1 implementation.
 
 ## Requirements
 
-- Paper 1.21.4
-- Java 21
+- Paper 26.3 (API pinned to `26.3.build.277-stable`)
+- Java 25
+- The plugin descriptor declares API compatibility level `26.2`, the latest value documented by Paper for `api-version`.
 - An ORVEX API endpoint reachable over HTTPS (HTTP is allowed only for localhost development)
 - A one-time pairing token generated from the ORVEX Dashboard
 
@@ -51,7 +52,7 @@ The plugin attaches a bounded Log4j2 appender to Paper's root logger and sends I
 
 These rules provide at-most-once dispatch per command ID across reconnects and plugin restarts. They intentionally prefer an explicit unknown result over automatically repeating a command whose outcome cannot be established.
 
-The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. Gson and the Adventure plain-text serializer are bundled into the plugin JAR, so Paper does not need to download these runtime libraries during startup. The plugin attempts to restrict the config file to owner read/write on POSIX filesystems. Keep the entire server directory private and back it up securely.
+The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. Gson is bundled into the plugin JAR. Adventure API and its plain-text serializer are supplied by the Paper server, keeping the plugin aligned with the server-provided Adventure version. The plugin attempts to restrict the config file to owner read/write on POSIX filesystems. Keep the entire server directory private and back it up securely.
 
 If the credential is revoked from the Dashboard, the current connection is closed by the API and the plugin must be paired again with a new token.
 

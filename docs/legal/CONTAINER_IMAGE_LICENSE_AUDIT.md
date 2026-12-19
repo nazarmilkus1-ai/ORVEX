@@ -284,3 +284,44 @@ The SBOM remains unchanged: `license_declared=bzip2-1.0.6`, `license_concluded=N
 The exact Dashboard package inventory and grouped remaining work are recorded in [CONTAINER_IMAGE_REVIEW_DISPOSITION.md](CONTAINER_IMAGE_REVIEW_DISPOSITION.md). Baseline: artifact `17305415815` from Container Build run `50475740031`, ZIP SHA-256 `8feaacff93d34f6038c93a4a78d559ef870d53f2bf3d67ffee0a81fb39f169b0`, generated on PR #7 commit `9eefe83f29ae81dff96fc80de97eaf0a1f86502bcc112dea7ce7f42bea0e4fe6`.
 
 The register groups the 35 `MANUAL REVIEW` rows into six with existing scoped evidence and 29 grouped follow-ups; keeps all six `UNRESOLVED LICENSE` rows unchanged; and records 27 `Metadata review` rows without claiming legal clearance. This is a workflow consolidation only. Original SPDX data remains unchanged, and commercial container redistribution remains uncleared.
+
+## Exact-head artifact refresh — PR #16 HEAD cac8a37, 18 Dec 2026
+
+Container Build run [50360960573](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50360960573) completed successfully on exact PR #16 HEAD `cac8a37a936010a5490803af4e7ce4766a075af045413e255e622748ab2b2027`. The three final-runtime audit artifacts were downloaded and inspected directly.
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts | Direct notice matches | Shared-source candidates | No direct/shared match |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| API / Debian 12.15 | `17255821406` | `69c35b6bb6725206a076af77ebedf6a7f22c788764ac26ccc9ae30b194538849` | 106 | 19 | 79 | 21 | 103 | 106 | 104 | 2 | 0 |
+| Worker / Debian 12.15 | `17255841238` | `7d204446aaf6030587ea3a27d7c76c921caaccdf3ba37701b18af147d626e945` | 91 | 14 | 68 | 15 | 89 | 90 | 89 | 2 | 0 |
+| Dashboard / Alpine 3.21.3 | `17254827618` | `6b6f4d843540569cad9efd12df06f91b9a3b3901259f9810efdc3923343cf394` | 68 | 0 | 9 | 6 | 41 | 8 | 5 | 9 | 54 |
+
+### Priority package evidence
+
+- **Dashboard AOM:** `aom-libs 3.11.0-r0` owns `usr/lib/libaom.so.3` and `usr/lib/libaom.so.3.11.0`. The exact-version `aom-doc 3.11.0-r0` bundle now includes `LICENSE` (SHA-256 `4764a286d8b2faeaf42f4418e7d7a28d58fc8fd4d00a3d0a7f44b0a4099de7f2`) and the separate Alliance for Open Media Patent License 1.0 `PATENTS` file (SHA-256 `661fb8e504744e95587b556b94a58343448300606a41bea8c7a9b97125696e61`). This closes the prior missing-notice evidence gap, but the patent notice is not a substitute for a copyright license and the installed shared object's exact source-file license scope remains unverified. Preserve the original `LicenseRef-AND AND BSD-2-Clause AND LicenseRef-custom` expression.
+- **Dashboard libmd:** `libmd 1.1.0-r0` owns `libmd.so.0` and `libmd.so.0.1.0`. Exact-version `libmd-doc 1.1.0-r0` now contributes `COPYING` (SHA-256 `4365ef6255ad553fce69dd4bc0e093472c5d0e41b8ea493a545cc926ce171aa6`). Its copyright text separates BSD-3-Clause default/sha2, BSD-2-Clause rmd160 and md2, public-domain md4/md5/sha1, Beerware helper, and ISC manual pages. The artifact contains no ELF symbol/object-to-source mapping for the installed shared object, so the applicable subset is not established.
+- **API and Worker libmd:** both contain Debian `libmd0 1.0.4-2`, with installed files `libmd.so.0` and `libmd.so.0.0.5`, plus a direct package-owned `usr/share/doc/libmd0/copyright`. The copyright file has the same multi-stanza source scope. The runtime shared object has not been mapped to the individual source stanzas. Keep its original SPDX LicenseRef values and manual-review status.
+- **API and Worker tzdata:** both contain Debian `tzdata 2026f-0+deb12u1`; the direct package-owned copyright notice says `Files: *` and `License: public-domain`. This is direct package evidence for the timezone database, but the SBOM's original `LicenseRef-public-domain` / `NOASSERTION` remains unchanged pending review of the mapping.
+- **Dashboard tzdata:** Alpine `tzdata 2025b-r0` maps to exact aports recipe commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`, but the runtime and exact-version -doc inventories contain no corresponding legal notice. Source recipe metadata declares Public Domain; this remains metadata-only evidence, not a delivered notice or final file-level clearance.
+
+### Disposition
+
+The AOM and libmd notice bundles are now present in the Dashboard audit artifact, and Debian tzdata has a direct copyright notice in API/Worker. The remaining blockers are file-level source mapping for AOM/libmd shared objects and missing Alpine tzdata notice evidence. The broader API/Worker mixed-license review also remains open. No SPDX values were rewritten. These artifacts are technical evidence only, not legal advice or commercial-distribution clearance.
+
+## Exact-head artifact refresh — PR #16 HEAD 42855ed, 19 Dec 2026
+
+Container Build run [50396264106](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50396264106) completed successfully on exact PR #16 HEAD 42855edb90169eaca92e0c099a3140c05a2b80de3375ddf2279894c9cd851a64. All 11 check-runs passed, including the full disposable Paper 26.3 / Java 25 staging smoke. The three final-runtime image audit artifacts were downloaded and inspected.
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | 17270758157 | 6348f262ebc64b03dc8686d026dd3b90ec43b41b6ffed5505832b9429ab7d541 | 106 | 19 | 79 | 21 | 103 | 106 |
+| Worker / Debian 12 | 17270957286 | cf8ee5b38c7f18595b8b8cf3cf791f2e419d075daecafa00992b3de177fc70a3 | 91 | 14 | 68 | 15 | 89 | 91 |
+| Dashboard / Alpine 3.21.3 | 17270234236 | 73435eeb880ead9bbe4c33bf2319899b1a0765c3f84f9b9055cf8b6215bad130 | 68 | 0 | 9 | 6 | 41 | 8 |
+
+### Exact-head notice interpretation
+
+- API and Worker direct/shared notice matches remain copyright notices only: 0 packages mapped to license/copying texts and 0 to patent notices. Their 19/14 NOASSERTION entries, 79/68 unresolved LicenseRef terms, and 21/15 entries without a usable expression remain open.
+- Dashboard retains 54 packages without direct/shared notice matches, 9 shared-source candidates, 5 direct copyright matches, 7 license-text mappings, and 3 patent-notice mappings. These categories overlap and do not represent cleared package counts.
+- Dashboard AOM/libmd shared-object source-to-file scope and Alpine tzdata notice coverage remain unresolved. Do not infer license scope from a source recipe commit alone.
+- Preserve every original SPDX LicenseRef and NOASSERTION value. Scanner flags are not incompatibility findings.
+
+All three runtime images are technically inventoried. License review remains open and no commercial distribution clearance is established. This is technical evidence, not legal advice or release approval.

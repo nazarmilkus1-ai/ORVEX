@@ -81,10 +81,10 @@ ORVEX is in active pre-release development. The repository has no production rel
 | Server telemetry | Implemented | Heartbeat, status, players, TPS/MSPT and memory metrics. |
 | Logs and command delivery | Implemented | Ingestion, permission checks, durable command journal and result history. |
 | Player directory | Implemented | Current online/offline presence and account-scoped records. |
-| Player moderation | In review | PR #6 adds audited kick, ban and unban workflows. Not merged into main. |
+| Player moderation | Implemented | PR #6 is merged into main. Live kick still needs an end-to-end test with a connected Minecraft client. |
 | Reproducible dependencies | In review | PR #7 adds lock verification, SBOMs and dependency/license evidence. |
 | PostgreSQL backup/restore | In review | PR #8 adds encrypted Restic backup and non-destructive restore. |
-| Production deployment hardening | In review | PR #9 adds production Compose, secrets, TLS and monitoring configuration. |
+| Production deployment hardening | In review | PR #16 integrates production hardening with backup credential safeguards. |
 | External OAuth and SMTP | Configuration pending | Real provider credentials and end-to-end delivery tests are still required. |
 | Production operations | Not verified | No production infrastructure or recovery drill has been approved. |
 | Independent security review | Pending | Automated tests and focused reviews are not a certification. |
@@ -95,31 +95,32 @@ The current release work is intentionally split into a dependent sequence:
 
 | PR | Scope | Base | State |
 |---|---|---|---|
-| [#6](https://github.com/nazarmilkus1-ai/ORVEX/pull/6) | Audited player moderation | `main` | Draft · Open |
+| [#6](https://github.com/nazarmilkus1-ai/ORVEX/pull/6) | Audited player moderation | `main` | Merged |
 | [#7](https://github.com/nazarmilkus1-ai/ORVEX/pull/7) | Reproducible dependency state and SBOM | `main` | Draft · Open |
 | [#8](https://github.com/nazarmilkus1-ai/ORVEX/pull/8) | Encrypted PostgreSQL backup and restore | PR #7 branch | Draft · Open |
-| [#9](https://github.com/nazarmilkus1-ai/ORVEX/pull/9) | Production deployment and secrets hardening | PR #8 branch | Draft · Open |
+| [#16](https://github.com/nazarmilkus1-ai/ORVEX/pull/16) | Production hardening and backup credential safeguards | PR #8 branch | Draft · Open |
 
-**Required release order:** PR #6 → PR #7 → PR #8 → PR #9.
+**Release sequence:** PR #6 (merged) → PR #7 → PR #8 → PR #16.
 
-PR #8 and PR #9 are stacked on their preceding branches. Their base branches must be updated only after the previous PR is merged and reviewed. Do not merge this chain out of order.
+PR #8 and PR #16 are stacked on their preceding branches. Their base branches must be updated only after the previous PR is merged and reviewed. Do not merge this chain out of order.
 
 ### Verification snapshot
 
-The latest completed full staging verification on PR #9 exercised a disposable environment with:
+The latest completed full staging verification on PR #16 exercised a disposable environment with:
 
 - PostgreSQL migrations and API readiness.
 - Identity and authorization.
-- Paper 1.21.4 startup and plugin pairing.
+- Paper 26.3 build 277 startup and plugin pairing on Java 25.
 - Authenticated WebSocket handshake and heartbeat.
 - Server status and TPS/MSPT history.
 - Log ingestion and permission-checked log history.
-- Command queue, execution and result handling.
+- Command queue, execution, result handling, output capture and idempotent redelivery.
+- UUID ban/unban and moderation history.
 - Single-use pairing and credential revocation.
 
 This proves the tested CI scenario on its recorded commit. It does not prove production readiness.
 
-The latest README branch update is being validated by CI. Check the workflow badges above and the [Actions page](https://github.com/nazarmilkus1-ai/ORVEX/actions) for current results.
+The README update passed all 11 checks on exact PR #16 HEAD 42855edb90169eaca92e0c099a3140c05a2b80de3375ddf2279894c9cd851a64, including the full disposable Paper 26.3 / Java 25 staging smoke. This is CI validation of that commit, not production approval. See the [Container Build run](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50396264106).
 
 ## ✦ Capabilities
 
@@ -179,7 +180,7 @@ Log collection uses the Paper logging pipeline. Filtering is best-effort and can
 
 The plugin is not a remote operating-system shell. ORVEX does not provide unrestricted host command execution or arbitrary host-file access through the Paper agent.
 
-### Player moderation — PR #6, in review
+### Player moderation — PR #6, merged
 
 The open moderation change adds:
 
@@ -191,7 +192,7 @@ The open moderation change adds:
 - Durable action journal and replay protection.
 - Protection against overwriting bans created by other systems.
 
-A live kick still needs an end-to-end test with a connected Minecraft client. This feature is not part of the merged main line while PR #6 remains open.
+A live kick still needs an end-to-end test with a connected Minecraft client. The moderation implementation is already part of main.
 
 ### Backup and restore — PR #8, in review
 
@@ -206,7 +207,7 @@ The open backup change adds:
 
 Production use still requires off-site storage, secure Restic password recovery, encrypted temporary storage, and a restore drill on the target infrastructure.
 
-### Deployment and observability — PR #9, in review
+### Deployment and observability — PR #16, in review
 
 The open deployment change adds:
 
@@ -248,7 +249,7 @@ flowchart TB
 | Persistence | PostgreSQL 17, SQLx | Accounts, sessions, servers, events, metrics and audit data. |
 | Worker | Rust | Outbox processing and background delivery. |
 | Dashboard | React, TypeScript, Vite | Browser interface for owners and staff. |
-| Paper plugin | Java 21, Paper API, Gradle | Server-side agent and supported game operations. |
+| Paper plugin | Java 25, Paper API 26.3, Gradle 9.9.4 | Server-side agent and supported game operations. |
 | Agent transport | WebSocket over TLS | Authenticated server-to-platform communication. |
 | CI | GitHub Actions | Tests, builds, dependency verification and staging checks. |
 | Deployment | Docker Compose | Development, staging and planned production topology. |
@@ -304,9 +305,9 @@ These steps are intended for contributors and local testing. They are not a prod
 | Rust | Stable toolchain, `rustfmt`, `clippy` |
 | PostgreSQL | 17 |
 | Node.js | 22 |
-| Java | 21 |
-| Gradle | 8.10.2 |
-| Minecraft server | Paper 1.21.4 for current integration tests |
+| Java | 25 |
+| Gradle | 9.9.4 |
+| Minecraft server | Paper 26.3 build 277 for current integration tests |
 | Docker | Docker Engine and Compose plugin for staging |
 
 ### 1. Clone the repository
@@ -422,7 +423,7 @@ Priorities are ordered around product reliability before expanding the feature s
 
 ### Release readiness
 
-- [ ] Complete the PR #6 → #7 → #8 → #9 release sequence.
+- [ ] Complete the PR #7 → #8 → #16 release sequence.
 - [ ] Verify a live-player kick with a connected Minecraft client.
 - [ ] Finish Debian and Alpine runtime package license mapping.
 - [ ] Configure real OAuth and SMTP providers and test their callbacks/delivery.

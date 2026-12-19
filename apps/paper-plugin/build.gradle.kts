@@ -1,6 +1,6 @@
 plugins {
     java
-    id("com.gradleup.shadow") version "8.3.6"
+    id("com.gradleup.shadow") version "9.6.1"
     id("org.cyclonedx.bom") version "3.6.1"
 }
 
@@ -8,21 +8,22 @@ group = "dev.orvex"
 version = "0.1.0"
 
 repositories {
+    // Google-hosted Maven Central mirror is a fallback for Central rate limits.
+    maven("https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/")
 }
 
 dependencies {
-    // The changing SNAPSHOT is checked against exact cached artifact hashes before offline builds.
-    compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
-    compileOnly("org.apache.logging.log4j:log4j-core:2.24.3")
+    // Pin the exact stable API build used by the deployed Paper 26.3 server.
+    compileOnly("io.papermc.paper:paper-api:26.3.build.277-stable")
+    compileOnly("org.apache.logging.log4j:log4j-core:2.26.0")
     implementation("com.google.code.gson:gson:2.11.0")
-    implementation("net.kyori:adventure-text-serializer-plain:4.17.0")
 }
 
 java {
     toolchain {
-        languageVersion.set(JavaLanguageVersion.of(21))
+        languageVersion.set(JavaLanguageVersion.of(25))
     }
 }
 

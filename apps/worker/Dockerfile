@@ -20,4 +20,5 @@ RUN set -eux; \
 COPY --from=builder /workspace/target/release/orvex-worker /usr/local/bin/orvex-worker
 COPY docs/legal/THIRD_PARTY_NOTICES.md /usr/share/doc/orvex/THIRD_PARTY_NOTICES.md
 USER orvex
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=6 CMD ["/usr/local/bin/orvex-worker", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/orvex-worker"]
