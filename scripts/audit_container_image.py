@@ -127,6 +127,8 @@ def resolve_image_path(path, image_paths, symlink_targets=None, max_hops=40):
     pending = path.strip("/")
     seen = set()
     for _ in range(max_hops):
+        if pending in image_paths:
+            return pending
         parts = pending.split("/") if pending else []
         replaced = False
         for index in range(len(parts)):
