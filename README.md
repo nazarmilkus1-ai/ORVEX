@@ -418,30 +418,17 @@ Do not publish credentials, tokens, private server data, or exploitable vulnerab
 
 ## ✦ Roadmap
 
-Priorities are ordered around product reliability before expanding the feature surface.
+The product roadmap now lives in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
-### Release readiness
+It covers five delivery stages:
 
-- [ ] Complete the PR #6 → #7 → #8 → #9 release sequence.
-- [ ] Verify a live-player kick with a connected Minecraft client.
-- [ ] Finish Debian and Alpine runtime package license mapping.
-- [ ] Configure real OAuth and SMTP providers and test their callbacks/delivery.
-- [ ] Test Alertmanager delivery to a real HTTPS receiver.
-- [ ] Run the full monitoring stack in staging.
-- [ ] Configure off-site backup storage and perform a target-infrastructure restore drill.
-- [ ] Verify encrypted temporary storage for backup operations.
-- [ ] Complete independent security and production operations reviews.
-- [ ] Protect release tags and validate image provenance before publishing.
+1. Release foundation and Paper agent acceptance.
+2. Production deployment, monitoring, backups, provider integrations, security and legal review.
+3. Stable multi-server Paper operations, team administration, moderation and diagnostics.
+4. Automation, integrations and the future C.M.C. concept.
+5. Scale, resilience and ecosystem maturity.
 
-### Product expansion
-
-- [ ] Expand server administration workflows.
-- [ ] Add more operational modules with explicit permissions and audit history.
-- [ ] Improve diagnostics, event history and recovery visibility.
-- [ ] Design a future C.M.C. capability that connects an AI assistant to a server. Its protocol, permissions and user experience are not designed yet.
-- [ ] Evaluate additional server platforms only after the Paper workflow is stable.
-
-Roadmap entries are intentions, not promises or claims that implementation has started.
+Each stage includes acceptance criteria. Planned capabilities are clearly separated from implemented work. The roadmap also records the current PR dependency chain and public production release gates.
 
 ## ✦ Documentation
 
