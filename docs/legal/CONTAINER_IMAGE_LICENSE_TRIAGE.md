@@ -828,3 +828,12 @@ The installed package is `xz-libs 5.6.3-r1`, with source origin `xz` pinned to A
 The artifact's installed-file inventory maps this binary package to only `usr/lib/liblzma.so.5` and `usr/lib/liblzma.so.5.6.3`. The upstream v5.6.3 `COPYING` file explicitly assigns 0BSD to liblzma and distinguishes the CLI tools, scripts, optional getopt_long code, docs and build system under other terms.
 
 **Candidate mapping:** 0BSD for the two installed liblzma runtime paths. The aggregate source-package SPDX expression remains unchanged in the SBOM; the mapping is scoped to the exact runtime library files, not the full xz source tree. Evidence: [ALPINE_XZ_LIBS_SOURCE_EVIDENCE.md](ALPINE_XZ_LIBS_SOURCE_EVIDENCE.md). This is not independent legal clearance.
+
+
+### Exact-head libjpeg-turbo runtime scope — 19 Dec 2026
+
+The Dashboard artifact from Container Build run `50472118513`, exact PR #7 head `82252227dab5966981799b13a121d87e23375368e47d136118d71c05dbeedd3c`, records only `usr/lib/libjpeg.so.8` and `usr/lib/libjpeg.so.8.3.2` for `libjpeg-turbo 3.0.4-r0`. The exact Alpine recipe commit is `30b4b4d47dba66db916d78a58ea7a4639447a04f`; it builds the shared `jpeg` target and splits `libturbojpeg.so.*` into a separate `libturbojpeg` subpackage. The latter is absent from this runtime package inventory.
+
+The upstream 3.0.4 LICENSE.md scopes IJG to the libjpeg API, Modified BSD-3-Clause to TurboJPEG API/programs, and states that zlib terms for SIMD code are subsumed by IJG in the libjpeg API context. The exact-version build definition assembles the `jpeg` shared target from `JPEG_SOURCES` and SIMD objects. This supports an IJG candidate for the two installed `libjpeg.so` paths and indicates the separate TurboJPEG Modified BSD scope is not represented by this main-package runtime file set. The complete upstream LICENSE.md is included in the generated Alpine package notice bundle, including the binary-distribution IJG attribution wording.
+
+Do not rewrite the package-level SBOM expression `BSD-3-Clause AND IJG AND Zlib`. This evidence correlates package split, installed paths and upstream-declared component scope, but is not an ELF object-to-source provenance map or legal clearance. See [ALPINE_LIBJPEG_TURBO_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_LIBJPEG_TURBO_RUNTIME_SOURCE_EVIDENCE.md).
