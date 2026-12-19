@@ -325,3 +325,8 @@ Container Build run [50396264106](https://github.com/nazarmilkus1-ai/ORVEX/actio
 - Preserve every original SPDX LicenseRef and NOASSERTION value. Scanner flags are not incompatibility findings.
 
 All three runtime images are technically inventoried. License review remains open and no commercial distribution clearance is established. This is technical evidence, not legal advice or release approval.
+
+
+## External runtime notice carry-forward — 19 Dec 2026
+
+PR #7 exact HEAD `19880e5e7837d2aadcd0fd93e34c4ab8b85c7ef876e18f31952ce3408145dfee` adds eight version-pinned external runtime license/notice texts and a 12-row package-to-notice manifest. The PR #16 Dashboard Dockerfile retains its non-root runtime and writable `/tmp` PID hardening while copying those texts and the manifest into the final image. The evidence and SHA-256 checks are recorded in [EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md](EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md). This is notice-delivery evidence only; no SPDX conclusion or legal clearance changes. Exact-head container artifact verification must be repeated after this integration.

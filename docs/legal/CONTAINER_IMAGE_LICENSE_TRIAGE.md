@@ -70,3 +70,8 @@ The API and Worker notice-map entries are copyright notices, not license-text or
 Artifact ZIP SHA-256 values: API 6348f262ebc64b03dc8686d026dd3b90ec43b41b6ffed5505832b9429ab7d541; Worker cf8ee5b38c7f18595b8b8cf3cf791f2e419d075daecafa00992b3de177fc70a3; Dashboard 73435eeb880ead9bbe4c33bf2319899b1a0765c3f84f9b9055cf8b6215bad130.
 
 No SPDX expressions were changed. No commercial distribution clearance is established. Keep the release blocked on legal review; do not treat successful image builds or a complete SBOM as license approval.
+
+
+## External runtime notice carry-forward — 19 Dec 2026
+
+The latest PR #7 evidence package is carried into this integration: eight source-pinned notice texts, a 12-row manifest, and SHA-256 validation tests. PR #16 preserves its own exact-head package findings and non-root Dashboard Dockerfile hardening. See [EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md](EXTERNAL_RUNTIME_NOTICE_EVIDENCE.md) for source pins, package scope, artifact checks and remaining legal limits. Notice delivery does not resolve any LicenseRef, establish binary-to-source scope, or grant distribution clearance. Rebuild and inspect the exact PR #16 image artifact before treating these files as delivered.

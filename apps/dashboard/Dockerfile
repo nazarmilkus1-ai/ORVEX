@@ -23,6 +23,15 @@ COPY apps/dashboard/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY docs/legal/THIRD_PARTY_NOTICES.md /usr/share/nginx/html/THIRD_PARTY_NOTICES.md
 COPY docs/legal/licenses/BROTLI-1.1.0-LICENSE /usr/share/licenses/ORVEX/brotli-1.1.0/LICENSE
+COPY docs/legal/licenses/LIBWEBP-1.4.0-COPYING /usr/share/licenses/ORVEX/libwebp-1.4.0/COPYING
+COPY docs/legal/licenses/NGINX-1.27.5-LICENSE /usr/share/licenses/ORVEX/nginx-1.27.5/LICENSE
+COPY docs/legal/licenses/NJS-0.8.10-LICENSE /usr/share/licenses/ORVEX/nginx-njs-0.8.10/LICENSE
+COPY docs/legal/licenses/QUICKJS-2024.07.24-LICENSE /usr/share/licenses/ORVEX/quickjs-2024.07.24/LICENSE
+COPY docs/legal/licenses/TZDATA-2025B-LICENSE /usr/share/licenses/ORVEX/tzdata-2025b/LICENSE
+COPY docs/legal/licenses/TZDATA-2025B-STRFTIME-BSD-NOTICE /usr/share/licenses/ORVEX/tzdata-2025b/STRFTIME-BSD-3-CLAUSE-NOTICE.txt
+COPY docs/legal/licenses/XZ-5.6.3-COPYING /usr/share/licenses/ORVEX/xz-5.6.3/COPYING
+COPY docs/legal/licenses/XZ-5.6.3-COPYING-0BSD /usr/share/licenses/ORVEX/xz-5.6.3/COPYING.0BSD
+COPY docs/legal/external-runtime-notice-map.tsv /usr/share/doc/ORVEX/external-runtime-notice-map.tsv
 COPY docs/legal/curated-runtime-notice-map.tsv /usr/share/doc/ORVEX/curated-runtime-notice-map.tsv
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/licenses/ORVEX/NOTICE-ALPINE-OS-PACKAGES.txt
 COPY --from=alpine-legal /tmp/orvex-alpine-notices/NOTICE-ALPINE-OS-PACKAGES.txt /usr/share/nginx/html/ALPINE-THIRD-PARTY-NOTICES.txt
