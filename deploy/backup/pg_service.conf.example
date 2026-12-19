@@ -1,0 +1,13 @@
+[orvex-backup]
+host=postgres.internal
+port=5432
+dbname=orvex
+user=orvex
+sslmode=require
+
+[orvex-restore]
+host=restore-db.internal
+port=5432
+dbname=orvex_restore
+user=orvex_restore
+sslmode=require
