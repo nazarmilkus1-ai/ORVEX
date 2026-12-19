@@ -7,6 +7,7 @@ from pathlib import Path
 
 LEGAL_BASENAME = re.compile(r"(^|[._ -])(licenses?|licences?|copy|copying|copyrights?|notices?|patents?|unlicense|legal)([._ -]|$)", re.I)
 LEGAL_ROOTS = ("usr/share/doc/", "usr/share/licenses/", "usr/local/share/licenses/")
+DEBIAN_COMMON_LICENSE_ROOT = "usr/share/common-licenses/"
 MAX_NOTICE_BYTES = 5 * 1024 * 1024
 
 def package_purl(package):
@@ -131,6 +132,8 @@ def package_type_from_purl(purl):
 
 def notice_kind_from_path(path):
     """Classify a legal document from filename tokens, keeping patent files distinct."""
+    if path.startswith(DEBIAN_COMMON_LICENSE_ROOT):
+        return "LICENSE_TEXT"
     basename = path.rsplit("/", 1)[-1].lower()
     if re.search(r"(^|[._ -])patents?([._ -]|$)", basename):
         return "PATENT_NOTICE"
@@ -364,6 +367,137 @@ def parse_curated_runtime_notice_map(content, notice_hashes, package_source_comm
     return result
 
 
+
+def parse_debian_copyright(content):
+    """Parse DEP-5 copyright paragraphs without interpreting license compatibility.
+
+    Returns a document header, file-pattern stanzas, and standalone license
+    paragraphs. Continuation lines are retained as newline-separated values.
+    """
+    paragraphs = []
+    current = []
+    start_line = 1
+    for line_number, raw in enumerate(content.splitlines() + [""], 1):
+        if not raw.strip():
+            if current:
+                paragraphs.append((start_line, current))
+                current = []
+            start_line = line_number + 1
+            continue
+        if not current:
+            start_line = line_number
+        current.append(raw.rstrip())
+
+    parsed = []
+    for line_start, lines in paragraphs:
+        fields = {}
+        active_field = None
+        for raw in lines:
+            if raw.startswith((" ", "\t")):
+                if active_field is not None:
+                    fields[active_field] += "\n" + raw[1:].lstrip(" \t")
+                continue
+            match = re.match(r"^([A-Za-z0-9][A-Za-z0-9-]*):[ \t]*(.*)$", raw)
+            if not match:
+                active_field = None
+                continue
+            active_field = match.group(1).lower()
+            fields[active_field] = match.group(2)
+        if not fields:
+            continue
+        files_value = fields.get("files", "")
+        file_patterns = files_value.split()
+        parsed.append({
+            "line_start": line_start,
+            "fields": fields,
+            "file_patterns": file_patterns,
+            "license_expression": fields.get("license", ""),
+            "copyright": fields.get("copyright", ""),
+            "is_file_stanza": bool(file_patterns),
+        })
+
+    header = parsed[0] if parsed and not parsed[0]["is_file_stanza"] and "format" in parsed[0]["fields"] else None
+    file_stanzas = [item for item in parsed if item["is_file_stanza"]]
+    license_paragraphs = [
+        item for item in parsed
+        if not item["is_file_stanza"] and item is not header and "license" in item["fields"]
+    ]
+    return {
+        "header": header,
+        "file_stanzas": file_stanzas,
+        "license_paragraphs": license_paragraphs,
+        "paragraph_count": len(parsed),
+    }
+
+
+def debian_copyright_license_references(document):
+    """Index standalone DEP-5 License paragraphs by their License field value."""
+    references = {}
+    for paragraph in document.get("license_paragraphs", []):
+        key = paragraph["license_expression"].strip()
+        if key:
+            references.setdefault(key, []).append(paragraph["fields"].get("license", ""))
+    return references
+
+
+
+
+def classify_debian_copyright(content):
+    """Classify DEP-5 versus legacy/unstructured Debian copyright documents."""
+    document = parse_debian_copyright(content)
+    format_uri = document["header"]["fields"].get("format", "") if document.get("header") else ""
+    if format_uri.rstrip("/").endswith("copyright-format/1.0") or document["file_stanzas"]:
+        status = "DEP5_FORMAT"
+    else:
+        status = "LEGACY_UNSTRUCTURED"
+    return {
+        "status": status,
+        "format_uri": format_uri,
+        "paragraph_count": document["paragraph_count"],
+        "line_count": len(content.splitlines()),
+        "byte_count": len(content.encode("utf-8")),
+        "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+    }
+
+
+def build_debian_copyright_document_rows(package_notice_rows, notice_files):
+    """Record format/status and immutable digest for every mapped Debian copyright document."""
+    rows = []
+    seen = set()
+    for package, version, ecosystem, source_package, notice_path, mapping_status, notice_kind in package_notice_rows:
+        if ecosystem != "deb" or not notice_path or notice_kind != "COPYRIGHT_NOTICE":
+            continue
+        key = (package, version, notice_path)
+        if key in seen or notice_path not in notice_files:
+            continue
+        seen.add(key)
+        metadata = classify_debian_copyright(notice_files[notice_path])
+        rows.append((
+            package, version, source_package, notice_path, mapping_status,
+            metadata["status"], metadata["format_uri"], metadata["paragraph_count"],
+            metadata["line_count"], metadata["byte_count"], metadata["sha256"],
+        ))
+    return rows
+
+
+def build_debian_copyright_stanza_rows(package_notice_rows, notice_files):
+    """Expand mapped Debian copyright documents into auditable DEP-5 rows."""
+    rows = []
+    for package, version, ecosystem, source_package, notice_path, mapping_status, notice_kind in package_notice_rows:
+        if ecosystem != "deb" or not notice_path or notice_kind != "COPYRIGHT_NOTICE":
+            continue
+        content = notice_files.get(notice_path)
+        if content is None:
+            continue
+        document = parse_debian_copyright(content)
+        format_uri = document["header"]["fields"].get("format", "") if document.get("header") else ""
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        for stanza in document["file_stanzas"]:
+            rows.append((package, version, source_package, notice_path, mapping_status, "FILES", stanza["line_start"], " ".join(stanza["file_patterns"]), stanza["license_expression"], stanza["copyright"], "", format_uri, digest))
+        for paragraph in document["license_paragraphs"]:
+            rows.append((package, version, source_package, notice_path, mapping_status, "LICENSE_REFERENCE", paragraph["line_start"], "", paragraph["license_expression"], "", paragraph["fields"].get("license", ""), format_uri, digest))
+    return rows
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sbom", type=Path, required=True)
@@ -433,8 +567,9 @@ def main():
                 continue
             basename = path.rsplit("/", 1)[-1]
             in_license_directory = path.startswith(("usr/share/licenses/", "usr/local/share/licenses/"))
+            in_debian_common_licenses = path.startswith(DEBIAN_COMMON_LICENSE_ROOT)
             named_legal_doc = path.startswith("usr/share/doc/") and LEGAL_BASENAME.search(basename)
-            if not (in_license_directory or named_legal_doc) or member.size > MAX_NOTICE_BYTES:
+            if not (in_license_directory or in_debian_common_licenses or named_legal_doc) or member.size > MAX_NOTICE_BYTES:
                 continue
             source = archive.extractfile(member)
             if source is None:
@@ -524,6 +659,33 @@ def main():
         writer = csv.writer(handle)
         writer.writerow(["package", "version", "source_package", "source_commit", "source_commit_url"])
         writer.writerows(package_source_rows)
+    notice_file_contents = {
+        path: (notices_dir / filename).read_text(encoding="utf-8", errors="replace")
+        for path, filename, _size, _digest in notice_rows
+    }
+    debian_document_rows = build_debian_copyright_document_rows(
+        package_notice_rows, notice_file_contents
+    )
+    with (args.output_dir / "debian-copyright-document-status.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow([
+            "binary_package", "binary_version", "source_package", "notice_path",
+            "mapping_status", "document_format_status", "format_uri", "paragraph_count",
+            "line_count", "byte_count", "notice_sha256",
+        ])
+        writer.writerows(debian_document_rows)
+    debian_copyright_rows = build_debian_copyright_stanza_rows(
+        package_notice_rows, notice_file_contents
+    )
+    with (args.output_dir / "debian-copyright-stanzas.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow([
+            "binary_package", "binary_version", "source_package", "notice_path",
+            "mapping_status", "stanza_type", "line_start", "file_patterns",
+            "license_expression", "copyright", "license_text", "format_uri",
+            "notice_sha256",
+        ])
+        writer.writerows(debian_copyright_rows)
     debian_source_rows = build_debian_source_rows(
         [p for p in packages if package_purl(p).startswith("pkg:deb/")],
         parse_dpkg_source_metadata(dpkg_status or ""),
@@ -565,6 +727,7 @@ def main():
         f"- Packages without a usable license expression: {len(missing)}",
         f"- Packages flagged for manual license review: {len(review_rows)}",
         f"- Runtime legal-text files extracted: {len(notice_rows)}",
+        f"- Debian common-license texts extracted: {sum(path.startswith(DEBIAN_COMMON_LICENSE_ROOT) for path, _filename, _size, _digest in notice_rows)}",
         f"- Packages with direct installed-path notice matches: {direct_notice_packages}",
         f"- Packages with shared-source notice candidates: {shared_source_notice_packages}",
         f"- Packages without direct or shared-source notice matches: {unmatched_notice_packages}",
@@ -576,7 +739,7 @@ def main():
         f"- Packages with patent-only notice candidates: {len(patent_only_packages)}", "",
         f"- Alpine source origins with extracted -doc notices: {len(apk_doc_notice_sources)}",
         f"- Files indexed from exact-version Alpine -doc packages: {indexed_apk_doc_files} (see apk-doc-file-inventory.tsv)", "",
-        "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, and /usr/local/share/licenses. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
+        "This audit scans the final runtime image, not intermediate builder stages. It records detected metadata and copies legal-text files found under /usr/share/doc, /usr/share/licenses, /usr/local/share/licenses, and Debian /usr/share/common-licenses. Debian common-license texts are bundled as shared reference texts and are not automatically attributed to every package. A missing expression or notice file requires manual investigation. Detection does not establish legal compatibility or release approval.",
         "", "## Packages by ecosystem", "", "| Ecosystem | Package records |", "|---|---:|"
     ]
     lines.extend(f"| {markdown(kind)} | {count} |" for kind, count in sorted(type_counts.items()))
@@ -610,8 +773,10 @@ def main():
               "", "## Scope limits", "",
               "- SBOM scanners can miss components or fail to determine license expressions.",
               "- License metadata is not a substitute for checking the actual license and notice text. PATENTS files are tracked separately and do not satisfy license-text coverage on their own.",
+              "- Debian /usr/share/common-licenses files are bundled as shared reference texts. Their presence does not prove that a particular package or installed file is governed by that license; correlate each reference with the package copyright file and source-file stanza.",
               "- Legal files outside the scanned directories or with non-standard names may not be detected.",
               "- Debian source-package names are read from dpkg status metadata; Alpine source origins and aports Git commit IDs are read from the APK installed database. A commit ID pins the source-recipe repository snapshot, not the license of each installed binary or notice coverage; shared-source notice candidates still require file-level source mapping.",
+              "- debian-copyright-document-status.csv classifies mapped Debian copyright documents as DEP5_FORMAT or LEGACY_UNSTRUCTURED. Legacy documents are preserved in the extracted notices bundle and are not converted into inferred file/license stanzas. Their presence is not a license-compatibility conclusion.",
               "- Installed-file mappings are sourced from dpkg .list files or the Alpine installed database. They are package-manager records, not proof of source-file licensing or notice coverage.",
               "- Alpine documentation notices are sourced from exact-version -doc subpackages selected for runtime source origins. The docs meta package supplies the baseline, and matching source-version packages are added separately. Only legal-named files are bundled; unrelated manuals and documentation stay outside the runtime image.",
               "- The image build toolchain and intermediate builder-stage packages are excluded because they are not part of this final runtime image.",

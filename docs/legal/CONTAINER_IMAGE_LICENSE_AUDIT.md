@@ -101,6 +101,190 @@ Container Build run [50158862346](https://github.com/nazarmilkus1-ai/ORVEX/actio
 The fresh audit remains a technical inventory only. No commercial distribution clearance is established.
 
 
+## Exact-head artifact refresh — PR #7 HEAD cf912e2, 18 Dec 2026
+
+Container Build run [50394177412](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50394177412) completed successfully on exact PR #7 head `cf912e2ca8fd03c7e534cc49adf478fc0a5e3b105cb554b784cb7be844b862f8`. All five PR workflows passed on this head: Container Build `50394177412`, Paper Plugin CI `50394177254`, Dashboard CI `50394177257`, Rust CI `50394177243`, and dependency-lock verification `50394177249`.
+
+Fresh final-runtime audit artifacts downloaded from this exact run:
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Legal files extracted |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17270440577` | `aac9d9292132bf89017cc1f061422fed334f22fdcd7f9099769de2bf1c508c0a` | 106 | 19 | 79 | 21 | 103 | 106 |
+| Worker / Debian 12 | `17268942916` | `f63f2fd96c8bb6b855a44f556c45bd3d4597c8f1eb0fb86a69b8186d68eef6ef` | 91 | 14 | 68 | 15 | 89 | 91 |
+| Dashboard / Alpine 3.21.3 | `17268009472` | `e2d056101369e7ac04022eb8ce60db20f72906b595ab56ea426b59c60d7197b0` | 68 | 0 | 9 | 6 | 41 | 8 |
+
+The counts are scanner/inventory findings, not counts of incompatible packages. The manual-review flags are the audit report's heuristic counts and must not be inferred from the CSV review labels.
+
+### Exact-head notice and source evidence
+
+- API: 106 Debian source-map rows; notice map has 105 direct package-path matches and 2 shared-source candidates. All 107 notice-map rows are classified as copyright notices. The map contains 0 license-text and 0 patent-notice mappings.
+- Worker: 91 Debian source-map rows; notice map has 90 direct package-path matches and 2 shared-source candidates. All 92 notice-map rows are classified as copyright notices. The map contains 0 license-text and 0 patent-notice mappings.
+- Dashboard: 68 package-source rows, 63 exact Alpine aports recipe commits, 5 Nginx-related rows without exact source commits, and 454 files indexed from exact-version `-doc` packages across 7 source origins. The notice map contains 5 direct copyright matches, 9 shared-source candidates, 1 verified Brotli source-license candidate, and 54 packages with no direct/shared notice candidate. Notice-kind rows include 7 license-text, 3 patent-notice and 5 copyright-notice mappings; categories overlap and are not unique cleared-package counts.
+
+The Debian source maps establish source package names and versions, not source archive hashes, installed-file ownership, or file-level license scope. Debian notice maps still prove copyright-file presence only. The Alpine exact recipe commits and documentation inventory improve source-origin evidence but do not complete installed-file-to-source-stanza mapping. Preserve all original SPDX `LicenseRef` and `NOASSERTION` values.
+
+### Disposition
+
+All five workflows, including the disposable staging checks, passed on exact head `cf912e2`. The audit artifacts refresh the evidence inventory only. GCC runtime, glibc, GnuTLS, Kerberos, libxcrypt and other mixed-license Debian source/file scopes remain open. Alpine AOM, libjpeg-turbo, libmd, libpng, TIFF, tzdata, xz-libs, libuuid and five Nginx package expressions still need review. No container image is cleared for proprietary commercial distribution. This is a technical evidence record, not legal advice or release approval.
+
+
+## Exact-head artifact refresh — PR #7 HEAD bcc97b2, 19 Dec 2026
+
+Container Build run [50410326798](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50410326798) completed successfully on exact PR #7 head `bcc97b22f3d300a45cd6875fa5c18cbc88d8ca3a67f76e9b2f702a14aba575df`. All five workflows passed: Container Build `50410326798`, Paper Plugin CI `50410326795`, Rust CI `50410326840`, dependency-lock verification `50410326799`, and Dashboard CI `50410326814`. The Container Build jobs included all three runtime image builds, parser tests, staging Compose validation, and disposable staging readiness/smoke.
+
+Fresh final-runtime audit artifacts downloaded and inspected from this run:
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Extracted Debian common-license texts | Direct notice matches | Shared-source candidates | No direct/shared match |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17276173559` | `274f6904e6d17abb1a7905d92e635a5fcd870e64346d75f03827990a5d033c02` | 106 | 19 | 79 | 21 | 14 | 104 | 2 | 0 |
+| Worker / Debian 12 | `17277282244` | `0c3f76c1a22bd3c9d970d086d7350c08b794036aa64537de488352fe1847551b` | 91 | 14 | 68 | 15 | 14 | 89 | 2 | 0 |
+| Dashboard / Alpine 3.21.3 | `17276344165` | `1e8c713e2ddaadb31ee4a092b154d1dfe1f762060ffb6831817dfae8379d7999` | 68 | 0 | 9 | 6 | 0 | 5 | 9 | 54 |
+
+### Debian common-license extraction verification
+
+- Both API and Worker bundles now contain 14 files from `usr/share/common-licenses/`, including GPL-1/2/3, LGPL-2/2.1/3, Apache-2.0, Artistic, BSD, CC0, GFDL and MPL texts. The audit reports 14 extracted Debian common-license texts in each image.
+- The package-notice maps retain package-specific exact-path matches. The 14 common-license path entries are not copied as a blanket license attribution to every package. Reports explicitly describe them as shared reference texts, not proof that a particular package or installed file is governed by that license.
+- API map: 121 rows, including 104 direct package-path matches and 2 shared-source candidates. Worker map: 106 rows, including 89 direct matches and 2 shared-source candidates. The report's shared-source candidates still require manual mapping.
+- API and Worker still have 21/15 packages without usable license expressions, 79/68 unresolved LicenseRef terms, and 19/14 NOASSERTION packages. These are scanner findings, not counts of incompatible packages.
+- Dashboard remains unchanged in scope: 68 packages, 63 exact Alpine aports recipe commits, 454 indexed files from exact-version -doc packages, 54 packages without a direct/shared notice candidate, 9 unresolved LicenseRef terms and 6 packages without usable expressions.
+
+The extraction fix closes a missing-evidence class in the audit collector. It does not complete package/source-file mapping, resolve SPDX findings, prove license compatibility, or establish commercial distribution clearance. Preserve original SPDX values. Legal review remains required. PR #7 remains Draft/open/unmerged.
+
+
+## Exact-head artifact refresh — PR #7 HEAD 991c3b0, 19 Dec 2026
+
+Container Build run [50463947454](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50463947454) completed successfully on exact PR #7 head `991c3b0ba1a204dea2be1e7be0627d21219734529beecaa1ae5ed10c892df7d4`. All five PR workflows passed on this exact head: Container Build `50463947454`, Dashboard CI `50463947475`, Paper Plugin CI `50463947465`, Rust CI `50463947457`, and dependency-lock verification `50463947461`.
+
+The three final-runtime audit artifacts were downloaded and inspected directly:
+
+| Image | Artifact ID | ZIP SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Extracted legal texts |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17300351065` | `60df330cb08d56d3edd46815be2cf854aee3047e3c2b0394bfe2cb895bfd70ff` | 106 | 19 | 79 | 21 | 103 | 120 |
+| Worker / Debian 12 | `17300011913` | `2d663e5fae345cd24f9b4085f00f66bebad0bc67684893c54b39db6d16de8049` | 91 | 14 | 68 | 15 | 89 | 105 |
+| Dashboard / Alpine 3.21.3 | `17300316167` | `7eb3777dba554409aad8a2fd514adefa55433b45590502d5164f3a2e633b4d63` | 68 | 0 | 9 | 6 | 41 | 8 |
+
+These counts are scanner findings, not counts of incompatible packages. The manual-review flags are heuristics, not legal conclusions.
+
+### Debian: source identity is recorded, file-level scope is not
+
+- The API and Worker artifacts contain exact installed Debian source package/version rows for all 106 and 91 runtime packages respectively. No source version is blank.
+- The installed-file inventories contain 3,204 API rows and 3,153 Worker rows. These identify installed paths and owning binary packages.
+- API notice map: 104 direct package-path matches and 2 shared-source candidates. Worker: 89 direct matches and 2 shared-source candidates. The package notice maps still classify these matches as copyright notices; the 14 extracted `/usr/share/common-licenses/` files are shared reference texts and are not blanket-attributed to packages.
+- The source-version rows and installed-file ownership rows are separate evidence sets. They do not yet correlate installed binaries to exact source-tree files or Debian copyright `Files:` stanzas.
+- Priority families remain GCC 12 (`gcc-12-base`, `libgcc-s1`, `libstdc++6`), glibc (`libc6`, `libc-bin`), GnuTLS (`libgnutls30`), Kerberos (`libgssapi-krb5-2`, `libk5crypto3`, `libkrb5-3`, `libkrb5support0`), and libxcrypt (`libcrypt1`). Mixed-license source notices must not be reduced to one package-wide expression without file-level evidence.
+
+### Alpine: source commits improved, five Nginx rows remain unpinned
+
+- Dashboard contains 68 runtime packages; 63 have exact Alpine aports recipe commits, representing 47 distinct commits.
+- Five Nginx-related package rows have no exact source commit: `nginx`, `nginx-module-geoip`, `nginx-module-image-filter`, `nginx-module-njs`, and `nginx-module-xslt`.
+- The exact-version `-doc` inventory contains 454 files across 7 source origins. The notice map records 7 license-text mappings, 3 patent-notice mappings, and 5 copyright-notice mappings. These are overlapping evidence categories, not unique cleared-package counts.
+- 54 packages still have no direct/shared notice candidate. The SPDX inventory retains 9 unresolved `LicenseRef` terms and 6 packages without usable license expressions.
+- The five Nginx copyright files are present, but their source commits and exact module-to-source-file scope remain open. AOM, libjpeg-turbo, libmd, libpng, TIFF, tzdata, xz-libs, and libuuid also require source/file-level review.
+
+### Next technical work, in order
+
+1. For Debian, resolve each recorded source package/version to the exact signed source archive and record the `.dsc` and source-file SHA-256 values. Keep this provenance separate from binary package metadata.
+2. Parse each exact source package's Debian copyright file using its declared format. Preserve every `Files:` pattern and associated `License:` stanza. Add parser fixtures for wildcards, multi-line fields, and multiple license paragraphs.
+3. Build a reviewed mapping from distributed runtime files/binaries to source build outputs and then to source-file stanzas. Do not match installed filesystem paths directly against source-tree glob patterns; those path namespaces differ.
+4. For Alpine, resolve the five Nginx package rows to the exact aports revision matching the installed package build. Verify the module sources and bundled copyright scope.
+5. Generate a per-artifact compliance matrix that separates source provenance, installed-file ownership, license text, copyright notice, patent notice, and unresolved scope. Keep original SPDX `LicenseRef` and `NOASSERTION` values unchanged until evidence supports a correction.
+
+The exact-head artifacts improve source identity and installed-file inventories, but they do not complete source-file correlation or establish license compatibility. No container image is cleared for proprietary commercial distribution. External legal review remains required. PR #7 remains Draft/open/unmerged.
+
+
+## Exact-head audit refresh — PR #7 HEAD 3f5d8c3, 19 Dec 2026
+
+Container Build run [50466113173](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50466113173), attempt 2, completed successfully on exact PR #7 head `3f5d8c32dbc5de56e09aa1191e418c82de1dfd27e0a70dbc6510547d6ee3e15`. The retry passed after the first staging attempt encountered Maven Central HTTP 429. All six jobs in the successful attempt passed, including all three final-image builds/audits, parser tests, Compose validation and the full disposable Paper staging smoke test.
+
+Fresh final-runtime audit artifacts:
+
+| Image | Artifact ID | Artifact SHA-256 | Runtime packages | NOASSERTION | Unresolved LicenseRef terms | No usable expression | Manual-review flags | Legal files extracted |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| API / Debian 12 | `17300464320` | `sha256:536cf8b995672f1afc25445bf45a3774f0543ee69bd711f190976d4afc581cdd` | 106 | 19 | 79 | 21 | 103 | 120 |
+| Worker / Debian 12 | `17300977407` | `sha256:ed091634e57dce78beaf3087833eeff54f2849a20b9234c0eaba8877430e5757` | 91 | 14 | 68 | 15 | 89 | 105 |
+| Dashboard / Alpine 3.21.3 | `17301445387` | `sha256:5407065ca4b505c29e1c5f9ba416df055b0bdd8b5ce77bd25c07827f6af14c64` | 68 | 0 | 9 | 6 | 41 | 8 |
+
+Dashboard source evidence:
+- 63/68 APK binary package rows have exact Alpine aports recipe commits (47 distinct commits); five NGINX package rows do not, because they originate from NGINX's own package repository rather than Alpine aports.
+- The five runtime NGINX COPYRIGHT documents correlate with the exact `nginx/pkg-oss` tag `1.27.5-1`, commit `45a3cf7729d8fd7bc52c81e4c73b1a5abc5260fa`. See [NGINX_PACKAGE_SOURCE_EVIDENCE.md](NGINX_PACKAGE_SOURCE_EVIDENCE.md). This closes the repository identity gap for those packaging notices, not the complete upstream component/license review.
+- The exact-version Alpine `-doc` inventory contains 454 files across 7 source origins. The notice map has 7 license-text mappings, 3 patent-notice mappings and 5 copyright-notice mappings; these categories overlap. Fifty-four packages still have no direct/shared notice candidate.
+- The Dashboard still has 9 unresolved LicenseRef terms, 6 packages without usable expressions and 41 heuristic manual-review flags. These are scanner findings, not counts of incompatible packages.
+
+The corrected DEP-5 parser generated 2,082 Debian copyright-stanza rows for API (1,691 FILES and 391 LICENSE_REFERENCE) and 1,676 for Worker (1,385 FILES and 291 LICENSE_REFERENCE). These rows preserve source notice evidence; they do not yet correlate every installed binary to an exact source-tree file and applicable stanza.
+
+The staging smoke test verified registration, email verification, duplicate rejection, login, permissions, server creation, Paper 1.21.4 startup, plugin pairing, authenticated WebSocket, heartbeat/status, telemetry, logs/history, command execution and deduplication, output capture, moderation, monitoring and credential revocation. The disposable stack was cleaned up.
+
+All counts and mappings remain technical evidence, not legal conclusions. Preserve original SPDX expressions. No image is cleared for proprietary commercial distribution, and independent security/legal review remains separate work. PR #7 remains Draft/open/unmerged.
+
+
+## Exact-head artifact refresh — PR #7 HEAD d2b1692, 19 Dec 2026
+
+Container Build run [50468183321](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50468183321) completed successfully on exact PR #7 head `d2b1692b2ce2ded8a08d9417cc75d02dd361321b9b235fe63ff0ec591eec1e59`. All 6/6 jobs passed, including final-runtime image builds, SPDX generation, parser tests, staging Compose validation, and the disposable staging integration job. The staging job verified API readiness through Dashboard, Dashboard/database migrations, identity and server lifecycle, then stopped the stack successfully.
+
+Fresh final-runtime audit artifacts:
+
+| Image | Artifact ID | Artifact ZIP SHA-256 | Runtime packages | Extracted legal files |
+|---|---:|---|---:|---:|
+| API / Debian 12 | `17301459996` | `20fdd49dba3e93e8bb0d33a6e2a7f683bbe294110bbfce1f9bc377297b5b18cf` | 106 | see artifact |
+| Worker / Debian 12 | `17302126212` | `874adc8165d62f75a9b94990660ac32e2f651b791c3b9d3d2a0d062b7f2478be` | 91 | see artifact |
+| Dashboard / Alpine 3.21.3 | `17301773202` | `b67c4c5f09bcad9d8b385a54545e4638f7aeef68e4e3c282bc178c4aaec5ccde` | 68 | 8 |
+
+Dashboard exact-head findings:
+- 68 APK source-origin rows are present in `package-source-map.csv`. The five Nginx package rows have no Alpine aports commit because they originate from the official NGINX package repository; that provenance is documented separately in `NGINX_PACKAGE_SOURCE_EVIDENCE.md`.
+- Nine exact-version documentation notice records were harvested from seven Alpine source origins: AOM, GD, libjpeg-turbo, libmd, libwebp, libX11, and libXau.
+- AOM now has its exact-version BSD-style LICENSE and separate AOM Patent License 1.0 evidence.
+- libmd and libjpeg-turbo now have exact-version composite/source-file license documents. File-level scope remains open.
+- tzdata 2025b-r0 has exact source recipe evidence at Alpine aports commit `c4a545b4457088daf2edfe933fecbaa8eeb774a4`, with package metadata declaring Public-Domain. Exact-head artifact `17302840687` records 603 installed tzdata files, all under `usr/share/zoneinfo/`; it contains neither `tzdata-utils` nor an installed `posixtz` executable. The recipe moves `usr/bin` into the `tzdata-utils` subpackage, so the separate posixtz source archive is not part of this audited runtime image. See `ALPINE_TZDATA_SOURCE_EVIDENCE.md`. Preserve the original SPDX expression; this is a candidate mapping, not legal clearance.
+- The original SPDX `LicenseRef` and `NOASSERTION` values have not been rewritten.
+
+The artifacts are technical inventories and evidence bundles, not a legal opinion, independent security audit, or distribution clearance. PR #7 remains Draft/open/unmerged.
+
+
+### Alpine xz-libs runtime file mapping — 19 Dec 2026
+
+Exact Dashboard artifact `17301773202` maps `xz-libs 5.6.3-r1` to only `usr/lib/liblzma.so.5` and `usr/lib/liblzma.so.5.6.3`. The APK source origin is `xz`, pinned to aports commit `0e019d9722d6d8e51ef4658074b2bc736f60b4dc`. Upstream XZ Utils v5.6.3 `COPYING` states that liblzma is 0BSD, while other parts of the larger source package use separate terms. The candidate mapping is scoped to these two installed library paths; the original aggregate SPDX expression is preserved. See `docs/legal/ALPINE_XZ_LIBS_SOURCE_EVIDENCE.md`.
+
+
+### Exact-head libjpeg-turbo runtime scope — PR #7 HEAD 8225222, 19 Dec 2026
+
+Dashboard artifact `17303770874` from Container Build run `50472118513` records two installed paths for `libjpeg-turbo 3.0.4-r0`: `usr/lib/libjpeg.so.8` and `usr/lib/libjpeg.so.8.3.2`. Exact Alpine aports recipe commit `30b4b4d47dba66db916d78a58ea7a4639447a04f` builds the shared `jpeg` target and moves `libturbojpeg.so.*` into a separate `libturbojpeg` subpackage; no TurboJPEG shared-library path is present in this audited main-package runtime file set.
+
+Upstream 3.0.4 LICENSE.md assigns the libjpeg API to IJG, the TurboJPEG API/programs to Modified BSD-3-Clause, and states that zlib terms for SIMD code are subsumed by IJG in the libjpeg API context. The exact-version shared target definition assembles `jpeg` from `JPEG_SOURCES` and SIMD objects. This supports an IJG candidate for the two installed runtime paths. The complete upstream LICENSE.md, including the binary-distribution IJG attribution wording, is present in the generated Alpine notice bundle.
+
+The original package-level SBOM expression `BSD-3-Clause AND IJG AND Zlib` remains unchanged. The evidence does not reconstruct ELF object provenance and is not legal clearance. Detailed source and package evidence: [ALPINE_LIBJPEG_TURBO_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_LIBJPEG_TURBO_RUNTIME_SOURCE_EVIDENCE.md).
+
+
+### Exact-head AOM runtime artifact correlation — PR #7 HEAD a36c28c, 19 Dec 2026
+
+Container Build run `50474393855` completed the Dashboard image build and uploaded artifact `17303728651` (ZIP digest `sha256:0c4f866095c8efad565d5d14af4fe82a141a06f4e567c7ed445dc7f888c9c8c3`). The artifact identifies `aom-libs 3.11.0-r0` in Alpine 3.21.3 and records exactly two installed runtime paths: `usr/lib/libaom.so.3` and `usr/lib/libaom.so.3.11.0`. Its notice map has separate license-text and patent-notice entries for source package `aom`.
+
+The inventory retains `LicenseRef-AND AND BSD-2-Clause AND LicenseRef-custom`, with `NOASSERTION` and unresolved `LicenseRef-AND` / `LicenseRef-custom`. Exact version-pinned Alpine and upstream source evidence, including the separate AOM Patent License 1.0, is recorded in [ALPINE_AOM_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_AOM_RUNTIME_SOURCE_EVIDENCE.md). This correlation does not resolve the custom identifiers or establish ELF object-to-source provenance. No SPDX expression was changed and no legal clearance is claimed.
+
+
+### Exact-head Alpine libpng runtime artifact correlation — PR #7 HEAD 91b4741
+
+Container Build run `50474784720` uploaded Dashboard audit artifact `17302840687` (ZIP SHA-256 `acebf7a69afa01727ea60efac6b9ef79cd864fad1e8861cb6cac614f71cecd33`). It records `libpng 1.6.47-r0` and exactly two installed runtime paths: `usr/lib/libpng16.so.16` and `usr/lib/libpng16.so.16.47.0`.
+
+The exact Alpine recipe commit is `b7f398fb35c0533ad2b0d3b693c09dcb08eb5974`; it pins upstream v1.6.47 source and applies the version-matched APNG patch. The signed upstream v1.6.47 tag resolves to commit `872555f4ba910252783af1507f9e7fe1653be252`. The upstream shared-library build definition identifies the core source modules and conditional architecture-specific implementations; relevant source headers refer to PNG Reference Library License version 2.
+
+This supports a scoped `Libpng` candidate for the two installed shared-library paths. The package inventory remains unchanged (`license_declared=Libpng`, `license_concluded=NOASSERTION`, manual review). Exact ELF object provenance and complete patch-hunk review remain outside this evidence. See [ALPINE_LIBPNG_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_LIBPNG_RUNTIME_SOURCE_EVIDENCE.md). No legal clearance is claimed.
+
+
+### Exact-head Alpine libbz2 runtime artifact correlation — PR #7 HEAD 9eefe83
+
+Container Build run `50475740031` uploaded Dashboard audit artifact `17305415815` (ZIP SHA-256 `8feaacff93d34f6038c93a4a78d559ef870d53f2bf3d67ffee0a81fb39f169b0`). It records `libbz2 1.0.8-r6` with exactly two installed runtime paths: `usr/lib/libbz2.so.1` and `usr/lib/libbz2.so.1.0.8`.
+
+The exact Alpine aports recipe commit is `33283848034c9885d984c8e8697c645c57324938`. It pins upstream bzip2 1.0.8 source archive SHA-512 `083f5e675d73f3233c7930ebe20425a533feedeaaa9d8cc86831312a6581cefbe6ed0d08d2fa89be81082f2a5abdabca8b3c080bf97218a1bd59dc118a30b9f3`, declares `bzip2-1.0.6`, and creates a separate `libbz2` subpackage containing the versioned shared objects. Upstream bzip2 1.0.8 documentation scopes its license to the associated `libbzip2` library as well as the command-line program and documentation.
+
+The SBOM remains unchanged: `license_declared=bzip2-1.0.6`, `license_concluded=NOASSERTION`, manual review. Exact ELF object provenance and complete patch-effect review remain outstanding. See [ALPINE_LIBBZ2_RUNTIME_SOURCE_EVIDENCE.md](ALPINE_LIBBZ2_RUNTIME_SOURCE_EVIDENCE.md). No legal clearance is claimed.
+
+
+## Consolidated review queue — 19 Dec 2026
+
+The exact Dashboard package inventory and grouped remaining work are recorded in [CONTAINER_IMAGE_REVIEW_DISPOSITION.md](CONTAINER_IMAGE_REVIEW_DISPOSITION.md). Baseline: artifact `17305415815` from Container Build run `50475740031`, ZIP SHA-256 `8feaacff93d34f6038c93a4a78d559ef870d53f2bf3d67ffee0a81fb39f169b0`, generated on PR #7 commit `9eefe83f29ae81dff96fc80de97eaf0a1f86502bcc112dea7ce7f42bea0e4fe6`.
+
+The register groups the 35 `MANUAL REVIEW` rows into six with existing scoped evidence and 29 grouped follow-ups; keeps all six `UNRESOLVED LICENSE` rows unchanged; and records 27 `Metadata review` rows without claiming legal clearance. This is a workflow consolidation only. Original SPDX data remains unchanged, and commercial container redistribution remains uncleared.
+
 ## Exact-head artifact refresh — PR #16 HEAD cac8a37, 18 Dec 2026
 
 Container Build run [50360960573](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/50360960573) completed successfully on exact PR #16 HEAD `cac8a37a936010a5490803af4e7ce4766a075af045413e255e622748ab2b2027`. The three final-runtime audit artifacts were downloaded and inspected directly.
@@ -122,7 +306,6 @@ Container Build run [50360960573](https://github.com/nazarmilkus1-ai/ORVEX/actio
 ### Disposition
 
 The AOM and libmd notice bundles are now present in the Dashboard audit artifact, and Debian tzdata has a direct copyright notice in API/Worker. The remaining blockers are file-level source mapping for AOM/libmd shared objects and missing Alpine tzdata notice evidence. The broader API/Worker mixed-license review also remains open. No SPDX values were rewritten. These artifacts are technical evidence only, not legal advice or commercial-distribution clearance.
-
 
 ## Exact-head artifact refresh — PR #16 HEAD 42855ed, 19 Dec 2026
 
