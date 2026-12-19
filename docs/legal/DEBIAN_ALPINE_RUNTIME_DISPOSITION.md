@@ -49,6 +49,26 @@ The corrected Debian package file inventory is now materially more complete:
 
 This corrects the earlier incomplete inventory: API and Worker bundles now include the libgcc_s.so.1 file and the glibc core shared-library paths that were absent from the previous package-files.csv. The file counts above are inventory counts, not license conclusions.
 
+### GCC helper-file license finding
+
+The libstdc++6 package file inventory includes these Python helper paths:
+
+- usr/share/gcc/python/libstdcxx/__init__.py
+- usr/share/gcc/python/libstdcxx/v6/__init__.py
+- usr/share/gcc/python/libstdcxx/v6/printers.py
+- usr/share/gcc/python/libstdcxx/v6/xmethods.py
+- usr/share/gdb/auto-load/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.30-gdb.py
+
+Inspected the GCC 12.2.0 upstream source headers for the v6 Python files. The v6/__init__.py, printers.py and xmethods.py files explicitly state GPL version 3 or later and do not include the GCC Runtime Library Exception in their file headers. The top-level __init__.py is empty. The source files are in the libstdc++-v3 Python helper tree, but the runtime exception is an additional permission for covered runtime-library files; it must not be mechanically applied to these standalone Python helpers.
+
+Source evidence:
+- [printers.py, GCC 12.2.0](https://github.com/gcc-mirror/gcc/blob/releases/gcc-12.2.0/libstdc%2B%2B-v3/python/libstdcxx/v6/printers.py)
+- [xmethods.py, GCC 12.2.0](https://github.com/gcc-mirror/gcc/blob/releases/gcc-12.2.0/libstdc%2B%2B-v3/python/libstdcxx/v6/xmethods.py)
+- [v6/__init__.py, GCC 12.2.0](https://github.com/gcc-mirror/gcc/blob/releases/gcc-12.2.0/libstdc%2B%2B-v3/python/libstdcxx/v6/__init__.py)
+- [Debian GCC 12 copyright file](https://sources.debian.org/src/gcc-12/12.2.0-14%2Bdeb12u1/debian/copyright)
+
+This establishes a mixed license scope inside the libstdc++6 binary package: the libstdc++ shared library is listed under the GCC Runtime Library Exception, while at least three shipped Python helper files carry GPL-3.0-or-later headers without that exception. The GDB auto-load helper still needs its exact generated-file/source mapping. Do not assign a single package-wide exception expression based only on the shared library.
+
 ### Updated GCC / glibc disposition
 
 - libgcc_s.so.1 now has a direct installed-path record. The exact Debian GCC 12 copyright notice names libgcc as a runtime library covered by GPLv3-or-later with GCC Runtime Library Exception 3.1. This is strong source-family evidence for the shared object. The package row remains unresolved until the exact package contents and all applicable notices are reconciled.
