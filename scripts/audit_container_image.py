@@ -367,6 +367,79 @@ def parse_curated_runtime_notice_map(content, notice_hashes, package_source_comm
     return result
 
 
+
+def parse_debian_copyright(content):
+    """Parse DEP-5 copyright paragraphs without interpreting license compatibility.
+
+    Returns a document header, file-pattern stanzas, and standalone license
+    paragraphs. Continuation lines are retained as newline-separated values.
+    """
+    paragraphs = []
+    current = []
+    start_line = 1
+    for line_number, raw in enumerate(content.splitlines() + [""], 1):
+        if not raw.strip():
+            if current:
+                paragraphs.append((start_line, current))
+                current = []
+            start_line = line_number + 1
+            continue
+        if not current:
+            start_line = line_number
+        current.append(raw.rstrip())
+
+    parsed = []
+    for line_start, lines in paragraphs:
+        fields = {}
+        active_field = None
+        for raw in lines:
+            if raw.startswith((" ", "\t")):
+                if active_field is not None:
+                    fields[active_field] += "\n" + raw[1:]
+                continue
+            match = re.match(r"^([A-Za-z0-9][A-Za-z0-9-]*):[ \t]*(.*)$", raw)
+            if not match:
+                active_field = None
+                continue
+            active_field = match.group(1).lower()
+            fields[active_field] = match.group(2)
+        if not fields:
+            continue
+        files_value = fields.get("files", "")
+        file_patterns = files_value.split()
+        parsed.append({
+            "line_start": line_start,
+            "fields": fields,
+            "file_patterns": file_patterns,
+            "license_expression": fields.get("license", ""),
+            "copyright": fields.get("copyright", ""),
+            "is_file_stanza": bool(file_patterns),
+        })
+
+    header = parsed[0] if parsed and not parsed[0]["is_file_stanza"] and "format" in parsed[0]["fields"] else None
+    file_stanzas = [item for item in parsed if item["is_file_stanza"]]
+    license_paragraphs = [
+        item for item in parsed
+        if not item["is_file_stanza"] and item is not header and "license" in item["fields"]
+    ]
+    return {
+        "header": header,
+        "file_stanzas": file_stanzas,
+        "license_paragraphs": license_paragraphs,
+        "paragraph_count": len(parsed),
+    }
+
+
+def debian_copyright_license_references(document):
+    """Index standalone DEP-5 License paragraphs by their License field value."""
+    references = {}
+    for paragraph in document.get("license_paragraphs", []):
+        key = paragraph["license_expression"].strip()
+        if key:
+            references.setdefault(key, []).append(paragraph["fields"].get("license", ""))
+    return references
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sbom", type=Path, required=True)
