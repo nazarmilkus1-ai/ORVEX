@@ -11,7 +11,7 @@
 
 **A Paper-aware companion for Pelican, not a replacement for it.**
 
-ORVEX is being shaped as a modular overlay that adds cross-server game telemetry, alerts, moderation, incident history and integrations on top of Pelican. Raw server infrastructure operations stay in Pelican. No replacement operator interface is implemented.
+ORVEX is being shaped as a modular overlay that adds cross-server game telemetry, alerts, incident history, moderation and integrations on top of Pelican. Raw server infrastructure operations stay in Pelican. A thin operator surface is selected for planning only; no replacement interface is implemented.
 
 <p>
   <a href="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/rust.yml"><img alt="Rust CI" src="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/rust.yml/badge.svg"></a>
@@ -33,7 +33,7 @@ ORVEX is being shaped as a modular overlay that adds cross-server game telemetry
 > [!WARNING]
 > **Active development. Not production-ready.**
 >
-> ORVEX has a working development and disposable staging foundation for its Rust API, Worker, PostgreSQL database and Paper plugin. The old standalone browser application is removed in Draft PR #22. The recorded product direction is a modular overlay above Pelican ([product concept](docs/PRODUCT_CONCEPT.md)); first modules and the Pelican integration are not approved or implemented. Several release changes remain in open Draft pull requests. External provider setup, operational recovery tests, independent security review, and commercial license review remain incomplete. Do not use this repository as a production operations platform yet.
+> ORVEX has a working development and disposable staging foundation for its Rust API, Worker, PostgreSQL database and Paper plugin. The old standalone browser application is removed in Draft PR #22. The recorded product direction is a modular overlay above Pelican ([product concept](docs/PRODUCT_CONCEPT.md)); fleet health + alerts + incident timeline and a thin web UI are selected for planning only. The read-only [Pelican integration contract](docs/PELICAN_INTEGRATION_CONTRACT.md) is proposed and awaits approval; nothing has been implemented. Several release changes remain in open Draft pull requests. External provider setup, operational recovery tests, independent security review, and commercial license review remain incomplete. Do not use this repository as a production operations platform yet.
 
 ---
 
@@ -72,7 +72,7 @@ ORVEX is in active pre-release development. The repository has no production rel
 
 | Area | Current status | Notes |
 |---|---|---|
-| Product direction | Recorded concept | Modular overlay above Pelican; first modules, integration contract and interface are not approved. |
+| Product direction | Concept recorded; first slice selected for planning | Modular overlay above Pelican; fleet health + alerts + incident timeline and thin web UI selected for planning only. Integration contract proposed, not approved; interface not implemented. |
 | Rust API foundation | Implemented | Axum runtime, PostgreSQL pool, migrations, health/readiness and tracing. |
 | Identity and sessions | Implemented | Registration, login, password recovery, session rotation and account membership. |
 | Authorization | Implemented | Account-scoped membership, roles and permission checks. |
@@ -396,7 +396,8 @@ It records repository evidence, existing implementation work and acceptance gate
 
 | Document | Description |
 |---|---|
-| [Product concept](docs/PRODUCT_CONCEPT.md) | Recorded direction: modular operations overlay above Pelican (concept only). |
+| [Product concept](docs/PRODUCT_CONCEPT.md) | Recorded direction: modular operations overlay above Pelican; selected first slice. |
+| [Pelican integration contract](docs/PELICAN_INTEGRATION_CONTRACT.md) | Proposed read-first Client API contract for fleet health, alerts and timeline; awaiting approval. |
 | [API README](apps/api/README.md) | API setup and configuration. |
 | [Worker README](apps/worker/README.md) | Worker setup and SMTP delivery. |
 | [Paper plugin README](apps/paper-plugin/README.md) | Plugin build and connection setup. |

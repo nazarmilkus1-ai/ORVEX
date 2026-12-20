@@ -11,7 +11,7 @@ Default branch: `main`
 Project workspace in Notion: https://app.notion.com/4397a299674c814c88ccf4e46f253d54  
 Earlier UX history: https://app.notion.com/4397a299674c81c29a0df223203a30e8
 
-The user rejected the earlier standalone browser application concept and explicitly approved deleting the entire old application, including login and registration pages. Removal is implemented on branch `chore/remove-dashboard-handoff` and tracked as Draft PR #22. The user has since confirmed the directional concept that ORVEX is a **modular operations overlay above Pelican, not a replacement for Pelican**. First modules, Pelican integration details and any operator interface are not yet approved. Do not redesign or rebuild a website or clone Pelican until the user selects the scope. Do not merge PR #22 without the user's approval.
+The user rejected the earlier standalone browser application concept and explicitly approved deleting the entire old application, including login and registration pages. Removal is implemented on branch `chore/remove-dashboard-handoff` and tracked as Draft PR #22. The user has since confirmed the directional concept that ORVEX is a **modular operations overlay above Pelican, not a replacement for Pelican**. On 2026-12-20 the user selected **fleet health + alerts + incident timeline** as the first slice and a **thin web UI** as the operator surface for planning. The integration contract is proposed in `docs/PELICAN_INTEGRATION_CONTRACT.md` and awaits explicit approval. Do not rebuild the old Dashboard, clone Pelican or start implementation until the contract is approved. Do not merge PR #22 without the user's approval.
 
 ## Product status and direction
 
@@ -22,7 +22,7 @@ ORVEX began as a Paper-first Minecraft server operations/control plane. The old 
 - **No duplication:** ORVEX must not build its own console, file manager, plugin manager, server-backup manager, lifecycle UI or full duplicate identity panel without a separate decision. Raw operations should deep-link to Pelican.
 - **No product Pelican integration exists yet.** No Pelican API client, webhook receiver or server/user mapping is implemented. The VPS `server-control` MCP is agent/VPS tooling, not a product integration.
 
-Product concept is **recorded but not implemented**. First module selection, Pelican integration contract, identity mapping and operator surface are pending user decisions. Do not assume the old browser interface or any new module/interface is approved for implementation.
+Product concept is **recorded but not implemented**. The first slice (fleet health + alerts + incident timeline) and thin web UI surface are selected for planning only. The Pelican integration contract is proposed, not approved; no adapter, UI or module code should start until it is approved.
 
 Future feature placeholder: `c.m.c.`, an AI connected to a Minecraft server. No interaction model or implementation has been decided; it is deferred and would need read-only scope, allowlisted tools, explicit approval for changes and a prompt-injection threat model.
 
@@ -95,8 +95,8 @@ Important distinction: MCP access is available to the agent process that actuall
 
 The approved removal of the old browser application and its login/registration UI is implemented in Draft PR #22. All workflows, staging Compose, container builds, dependency locks, legal audit scripts, README and deployment docs have been updated for the API/Worker/Paper-only repository. Keep API, Worker, PostgreSQL, Paper plugin and the live ETERIA integration intact. Do not merge PR #22 without explicit user approval.
 
-On 2026-12-20 the directional concept of ORVEX as a modular operations overlay above Pelican was recorded in `docs/PRODUCT_CONCEPT.md`, `README.md`, `docs/ROADMAP.md` and Notion. This was a documentation-only change; no adapter, module or operator interface was added.
+On 2026-12-20 the directional concept of ORVEX as a modular operations overlay above Pelican was recorded in `docs/PRODUCT_CONCEPT.md`, `README.md`, `docs/ROADMAP.md` and Notion. The user then selected fleet health + alerts + incident timeline as the first slice and a thin web UI as the operator surface for planning. `docs/PELICAN_INTEGRATION_CONTRACT.md` proposes the read-first integration: dedicated Pelican read-only service subuser, Client API key encrypted server-side, polling of allowlisted server/resource/activity/backup data, ORVEX server UUID mapping, existing ORVEX identity for slice 1, in-app alerts only, and zero Pelican writes. This is a documentation-only proposal; no adapter, module or operator interface was added and implementation has not started.
 
 Exact head SHA and CI state are recorded in the project center and work journal on Notion after each push (see the PR and Notion links above).
 
-Next: help the user choose the first module and approve the Pelican integration boundary. Candidate first modules are fleet health/alerts (read-first Pelican API/webhooks + existing Paper telemetry), incident timeline/audit correlation, and player moderation (existing foundation). Do not start implementation or a replacement UI until the user selects the first module and integration contract.
+Next: ask the user to approve or amend `docs/PELICAN_INTEGRATION_CONTRACT.md`. Only after explicit approval begin implementation on a non-production branch; do not deploy or merge without separate approval.

@@ -4,7 +4,7 @@
 > Last reviewed: 2026-12-20  
 > Scope: product, platform, Paper agent, operations and release readiness.
 
-This roadmap records repository evidence, existing implementation work and acceptance gates. It is not a delivery-date commitment. On 2026-12-20 the project owner confirmed the directional concept that ORVEX is a modular operations overlay above Pelican, not a replacement for Pelican; see [PRODUCT_CONCEPT.md](PRODUCT_CONCEPT.md). First modules, Pelican integration details and any operator interface are not yet approved, so Phases 2–4 remain provisional and implementation must not start without a selected module.
+This roadmap records repository evidence, existing implementation work and acceptance gates. It is not a delivery-date commitment. On 2026-12-20 the project owner confirmed the directional concept that ORVEX is a modular operations overlay above Pelican, not a replacement for Pelican; see [PRODUCT_CONCEPT.md](PRODUCT_CONCEPT.md). The owner also selected **fleet health + alerts + incident timeline** as the first slice and a **thin web UI** as the surface for planning. The read-only [Pelican integration contract](PELICAN_INTEGRATION_CONTRACT.md) is proposed but not yet approved; no module or interface implementation has started.
 
 ## Product direction — modular overlay on Pelican (directional)
 
@@ -14,7 +14,7 @@ The old standalone browser application was removed in Draft PR #22. The recorded
 - **ORVEX adds cross-server and Paper-aware modules** such as fleet health and alerts, player moderation, incident/audit correlation, notifications and safe approved operations.
 - **ORVEX does not clone Pelican** — no second console, file manager, plugin manager, server-backup manager or server lifecycle UI — and does not provide a general-purpose remote shell.
 
-The retained technical foundation includes the Rust API and Worker, PostgreSQL persistence, the outbound Paper plugin agent, and the reproducible build/audit pipeline. No product Pelican adapter or replacement operator interface exists yet; the `server-control` MCP service is agent/VPS tooling, not product integration. Selecting the first module and defining the Pelican integration boundary are pending user decisions.
+The retained technical foundation includes the Rust API and Worker, PostgreSQL persistence, the outbound Paper plugin agent, and the reproducible build/audit pipeline. No product Pelican adapter or replacement operator interface exists yet; the `server-control` MCP service is agent/VPS tooling, not product integration. The selected first slice and thin UI scope require approval of the proposed Pelican integration contract before coding.
 
 ## Status legend
 
@@ -39,9 +39,9 @@ The retained technical foundation includes the Rust API and Worker, PostgreSQL p
 | Production deployment and monitoring | In review (open Draft PRs) | Host baseline, TLS, secrets, alerts and rollback |
 | SMTP and OAuth | In progress | Real email delivery and OAuth tests |
 | Security and legal assurance | In progress | Runtime license review and independent assessment |
-| Pelican product integration | Not started; concept only | Approve supported API/auth/webhook contract and server/user mapping |
-| Operator surface | Not implemented; not selected | Approve a thin module surface only after module selection; do not clone Pelican |
-| Product expansion | Directional concept recorded: modular overlay above Pelican | Select first module and integration boundary before implementation |
+| Pelican product integration | Contract proposed; not implemented | Approve the read-only Client API contract, auth/credential scope, polling, mapping and retention |
+| Operator surface | Thin web UI selected for planning; not implemented | Approve section 9 of the contract; no console/files/lifecycle/Pelican clone |
+| Product expansion | First slice selected for planning: fleet health + alerts + incident timeline | Approve integration contract before any implementation |
 
 ## Phase 0 — Stabilize the release foundation
 
@@ -157,32 +157,37 @@ The retained technical foundation includes the Rust API and Worker, PostgreSQL p
 
 ## Phase 2 — Pelican-overlay modules (provisional)
 
-**Goal:** if the project owner selects a first module and approves the Pelican integration contract, deliver cohesive modules above Pelican without duplicating its infrastructure surfaces. Every item below is provisional and requires explicit selection; no operator interface is approved.
+**Goal:** deliver the selected first module and thin operator surface above Pelican after the Pelican integration contract is approved, without duplicating Pelican infrastructure surfaces. The first slice is selected for planning; implementation is not approved yet.
 
 The repository ships no operator interface. Pelican remains authoritative for lifecycle, console, files, plugins, configuration, server backups and base user/server management. Raw operations should link to Pelican; ORVEX must not scrape the Pelican UI or store Pelican credentials in the Paper plugin.
 
-### 2.1 Pelican integration contract (decision required)
+### 2.1 Pelican integration contract (proposed, approval required)
 
-- [ ] Confirm supported Pelican versions and authentication model (application vs server API keys, least privilege, rotation).
-- [ ] Define mapping between ORVEX servers and Pelican server UUIDs, and between Pelican users/roles and ORVEX actors.
-- [ ] Inventory available webhooks/events and define polling fallback, retries, idempotency and rate limits.
-- [ ] Define which infrastructure actions ORVEX may request through the Pelican API and which remain deep links to Pelican.
-- [ ] Select operator surface (thin module UI, Pelican extension/embed, CLI, chat bot or combination) before any interface work.
-- [ ] Document trust boundary, secret storage, self-hosted/hosted model, retention and data ownership.
+- [ ] Approve the proposed [read-only Client API contract](PELICAN_INTEGRATION_CONTRACT.md): dedicated Pelican read-only service subuser with `activity.read` and `backup.read`, Client API key encrypted server-side, no Application API key by default.
+- [ ] Verify the supported Pelican version range and endpoint/field compatibility against the target panel.
+- [ ] Approve server UUID mapping and allowlisted field extraction; no raw payload, SFTP, variable, allocation or IP storage.
+- [ ] Approve polling cadence, retry/backoff, activity deduplication, staleness semantics and retention.
+- [x] Select operator surface: thin web UI for planning only; not implemented.
+- [ ] Approve keeping ORVEX identity/memberships/roles standalone for the first slice, with Pelican user/role mapping deferred.
+- [ ] Approve the write boundary: ORVEX-local configuration and alert acknowledgement only; zero Pelican writes in the first slice.
+- [ ] Approve in-app alerts only for the first slice and defer webhook receivers and external notification providers.
+- [ ] Record trust boundary, SSRF controls, secret storage, self-hosted/hosted model and data ownership in an approved contract and threat model.
 
 **Acceptance:** an approved boundary document and threat model exist before adapter code; the contract does not duplicate Pelican state or expose broader credentials than the selected module needs.
 
-### 2.2 Fleet health, alerts and summaries (proposed first module)
+### 2.2 Fleet health, alerts and incident timeline (selected first slice — contract approval pending)
 
 - [ ] Multi-server overview combining Pelican server state with Paper agent health.
-- [ ] TPS/MSPT, memory, players, connection freshness and stale-backup signals where available.
+- [ ] TPS/MSPT, memory, players, connection freshness and backup-freshness signals where available.
 - [ ] Labels/groups and operator notes for servers owned by the same team.
-- [ ] Actionable alerts and summaries through Telegram, Discord, email or webhooks after provider review.
-- [ ] Maintenance state and planned maintenance notices.
+- [ ] Durable in-app alerts for the first slice; Telegram, Discord, email or webhooks only after provider and delivery approval.
+- [ ] Maintenance state, explicit source freshness and planned maintenance context.
 - [ ] Safe connection diagnostics and Paper agent compatibility checks.
-- [ ] Guided first-server onboarding after the module and surface are approved.
+- [ ] Guided first-server integration and mapping after the contract is approved.
+- [ ] Incident timeline correlating normalized Pelican activity with Paper telemetry, moderation and ORVEX state transitions.
+- [ ] Thin web UI limited to sign-in, fleet, server health, alerts, timeline and integration settings with deep links to Pelican.
 
-**Acceptance:** an owner can distinguish healthy, degraded, disconnected and stale state across servers in one approved surface; alerts contain context and do not claim unsupported certainty; setup errors offer safe next steps.
+**Acceptance:** an owner can distinguish healthy, degraded, offline, disconnected and stale state across servers in one approved surface; alerts contain source context and do not claim unsupported certainty; setup errors offer safe next steps; no excluded Pelican operation is duplicated.
 
 ### 2.3 Moderation and player operations (existing foundation)
 

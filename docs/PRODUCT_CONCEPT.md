@@ -1,7 +1,9 @@
 # ORVEX Product Concept — Modular Overlay Above Pelican
 
-> Status: directional concept recorded, not implemented  
-> Last updated: 2026-12-20  
+> Status: directional concept recorded; first slice and surface selected for planning; integration contract proposed, not approved
+>
+> Last updated: 2026-12-20
+>
 > Decision owner: project owner
 
 ## 1. Decision status
@@ -10,17 +12,19 @@ On 2026-12-20 the project owner confirmed the directional positioning:
 
 > **ORVEX is a modular operations overlay above Pelican. It complements Pelican instead of replacing or copying it.**
 
-This document records that direction only. It does **not** approve a specific module implementation, a Pelican integration contract, an interface design or a release. The earlier standalone browser application was removed in Draft PR #22 and is not the basis for this concept.
+This document records the ongoing direction and decisions. It does **not** approve a specific module implementation, a Pelican integration contract, an interface design or a release. The earlier standalone browser application was removed in Draft PR #22 and is not the basis for this concept.
+
+Selected for planning on 2026-12-20:
+
+- First module/vertical slice: **fleet health + alerts + incident timeline**.
+- First operator surface: **thin web UI** limited to the selected modules with deep links to Pelican.
 
 Still pending before implementation:
 
-1. Selection of the first module or vertical slice.
-2. Choice of operator surface (thin module UI, CLI, chat integration or another option).
-3. Pelican integration contract: supported Pelican versions, authentication, API endpoints, webhooks, server/user mapping and write boundaries.
-4. Decision on whether existing ORVEX identity/team features remain standalone, map to Pelican users and roles, or both.
-5. Threat model and deployment/trust boundary for the overlay.
+1. Approval of the proposed [Pelican integration contract](PELICAN_INTEGRATION_CONTRACT.md): supported Pelican versions, read-only authentication, polling, server mapping, identity boundary and write boundaries.
+2. Explicit approval to begin implementation after the contract is approved.
 
-No feature development should start until at least the first module and integration boundary are approved.
+No feature development should start until the integration boundary and first slice scope are approved.
 
 ## 2. Product boundary
 
@@ -119,12 +123,15 @@ The priorities below are a proposal to structure the next decision. They are not
 5. **Operator surface:** whether modules are exposed through a thin separate UI, a Pelican extension/embed, CLI, chat bot or a combination; no surface is approved yet.
 6. **Deployment and trust:** self-hosted beside Pelican vs hosted overlay, secret storage, network boundary, TLS, retention and data ownership.
 
-## 7. Recommended next decision
+## 7. Selected first slice — pending contract approval
 
-For discussion, the lowest-risk first proof would be a read-mostly vertical slice:
+The project owner selected **fleet health + alerts + incident timeline** as the first slice and a **thin web UI** as the operator surface on 2026-12-20. The integration contract and implementation scope are proposed for approval in [PELICAN_INTEGRATION_CONTRACT.md](PELICAN_INTEGRATION_CONTRACT.md); implementation has not started.
 
-1. Confirm Pelican API/webhook access and define server/user/event mapping.
-2. Build only if approved: **fleet health + alerts + incident timeline** using the existing Paper agent and read-first Pelican data.
-3. Keep **player moderation** as the next independent game-aware module, using the existing implementation after live acceptance.
+Proposed lowest-risk approach:
 
-This is a recommendation, not approved scope. No adapter, UI or module code should be written until the owner chooses the first module and confirms the integration boundary.
+1. Connect read-only to Pelican Client API through a dedicated least-privilege Pelican service subuser; poll allowlisted server/resource/activity/backup data rather than using administrative Application API keys or webhooks in the first slice.
+2. Map ORVEX Paper-agent servers to Pelican server UUIDs and keep Pelican credentials encrypted server-side, never in the plugin or browser.
+3. Build only after approval: fleet health, durable in-app alerts and an incident timeline using normalized Pelican data plus existing Paper telemetry and ORVEX records.
+4. Keep **player moderation** as the next independent game-aware module, using the existing implementation after live acceptance.
+
+This is a proposal for approval, not approved scope. No adapter, UI or module code should be written until the owner confirms the integration boundary.
