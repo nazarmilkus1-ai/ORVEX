@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate distribution notices from exact resolved API, Worker and Dashboard graphs."""
+"""Generate distribution notices from exact resolved API and Worker graphs."""
 from __future__ import annotations
 import argparse, hashlib, json, re, subprocess
 from pathlib import Path
@@ -79,32 +79,6 @@ def cargo_rows(metadata: dict[str, Any], name: str):
                      "problem": None if files else "No packaged license/notice text found; manual review required."})
     return rows
 
-def npm_tree_packages(tree: dict[str, Any]):
-    found = set()
-    def visit(deps):
-        for name, node in (deps or {}).items():
-            if not isinstance(node, dict):
-                continue
-            if node.get("version"):
-                found.add((name, str(node["version"])))
-            visit(node.get("dependencies", {}))
-    visit(tree.get("dependencies", {}))
-    return found
-
-def npm_rows(lock: dict[str, Any], tree: dict[str, Any], root: Path):
-    selected = npm_tree_packages(tree)
-    rows = []
-    for package_path, p in sorted(lock.get("packages", {}).items()):
-        if not package_path.startswith("node_modules/") or not p.get("version"):
-            continue
-        name = p.get("name") or package_path.rsplit("node_modules/", 1)[-1]
-        if (name, str(p["version"])) not in selected:
-            continue
-        files = legal_files(root / package_path)
-        rows.append({"name": name, "version": str(p["version"]), "license": p.get("license") or "UNDECLARED", "files": files,
-                     "problem": None if files else "No packaged license/notice text found; manual review required."})
-    return rows
-
 def render_section(title: str, rows: list[dict[str, Any]]):
     out = [f"## {title}", ""]
     if not rows:
@@ -138,31 +112,23 @@ def render_section(title: str, rows: list[dict[str, Any]]):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cargo-metadata", type=Path, required=True)
-    ap.add_argument("--npm-lock", type=Path, required=True)
-    ap.add_argument("--npm-tree", type=Path, required=True)
-    ap.add_argument("--dashboard-root", type=Path, required=True)
     ap.add_argument("--output", type=Path, required=True)
     a = ap.parse_args()
     metadata = json.loads(a.cargo_metadata.read_text(encoding="utf-8"))
-    lock = json.loads(a.npm_lock.read_text(encoding="utf-8"))
-    npm_tree = json.loads(a.npm_tree.read_text(encoding="utf-8"))
     api, worker = cargo_rows(metadata, "orvex-api"), cargo_rows(metadata, "orvex-worker")
-    dashboard = npm_rows(lock, npm_tree, a.dashboard_root)
     lines = ["# ORVEX third-party notices", "",
-        "Generated from committed Cargo/npm lockfiles and resolved production dependency graphs.",
-        "This file covers API, Worker and Dashboard application dependencies. The Paper plugin has a separate notice embedded in its JAR at META-INF/ORVEX-THIRD-PARTY-NOTICES.md.", "",
+        "Generated from committed Cargo lockfiles and resolved production dependency graphs.",
+        "This file covers API and Worker application dependencies. The Paper plugin has a separate notice embedded in its JAR at META-INF/ORVEX-THIRD-PARTY-NOTICES.md.", "",
         "ORVEX's proprietary license applies only to ORVEX-owned material. It does not replace, narrow or relicense any third-party component license.", "",
         "## Scope", "",
         "- API and Worker use Cargo normal and build dependency edges for each release package. Development-only dependencies are excluded.",
         "- Cargo dependency graphs reflect the Linux CI runner target. Target-specific dependencies for other operating systems or architectures are not included; generate and review notices separately for every supported release target.",
-        "- Dashboard uses the production dependency graph reported by npm ls --omit=dev --all.",
         "- Legal files are copied from the exact resolved package source directories in the build environment. Identical texts are deduplicated within each artifact section.",
         "- Packages without a discoverable legal text are explicitly marked for manual review. Metadata alone does not satisfy a notice requirement.",
-        "- Base-image operating-system packages, Debian/Alpine packages, nginx, ca-certificates, curl and Rust/Node build toolchains are outside this application notice and need a separate container-image SBOM and review.",
+        "- Base-image operating-system packages, Debian packages, ca-certificates, curl and Rust build toolchains are outside this application notice and need a separate container-image SBOM and review.",
         "- This file is a compliance aid, not a legal opinion or release clearance.", ""]
     lines += render_section("API binary dependencies", api)
     lines += render_section("Worker binary dependencies", worker)
-    lines += render_section("Dashboard production dependencies", dashboard)
     a.output.parent.mkdir(parents=True, exist_ok=True)
     a.output.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 

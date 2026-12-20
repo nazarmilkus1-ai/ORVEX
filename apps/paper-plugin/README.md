@@ -7,7 +7,7 @@ The first Paper-side Agent Protocol v1 implementation.
 - Paper 1.21.4
 - Java 21
 - An ORVEX API endpoint reachable over HTTPS (HTTP is allowed only for localhost development)
-- A one-time pairing token generated from the ORVEX Dashboard
+- A one-time pairing token generated through the ORVEX API
 
 ## Setup
 
@@ -16,9 +16,9 @@ The first Paper-side Agent Protocol v1 implementation.
 3. Start the server once, then stop it.
 4. Edit `plugins/ORVEX/config.yml`:
    - Set `api-url` to the ORVEX API base URL.
-   - Set `pairing-token` to the one-time token generated in the Dashboard.
+   - Set `pairing-token` to the one-time token created through `POST /api/v1/servers`.
 5. Start Paper. The plugin exchanges the pairing token for a server-specific credential, clears the pairing token, and stores the credential in its config.
-6. Check the ORVEX Dashboard for the server's connection state and live status.
+6. Check the server's connection state and live status through the ORVEX API (`GET /api/v1/servers`). No operator UI is currently included in the repository.
 
 The plugin makes outbound HTTPS and WebSocket connections. No inbound server port is required for ORVEX connectivity.
 
@@ -38,7 +38,7 @@ The plugin attaches a bounded Log4j2 appender to Paper's root logger and sends I
 - Filtering is best-effort. Third-party plugins can write arbitrary text to the server logger, so server logs should be treated as sensitive.
 - The in-memory queue holds at most 500 records. Batches contain at most 20 entries, and each message is limited to 512 characters.
 - Each record has a stable event UUID. The plugin retains a batch until the API confirms its PostgreSQL commit, then removes acknowledged records. Repeated batches are safe because the API deduplicates event UUIDs per server.
-- The Dashboard displays the latest 100 records and refreshes every two seconds. API retention is seven days and at most 10,000 records per server.
+- API responses return the latest 100 records. API retention is seven days and at most 10,000 records per server.
 
 ## Command delivery guarantees
 
@@ -53,7 +53,7 @@ These rules provide at-most-once dispatch per command ID across reconnects and p
 
 The server-specific credential is stored in `plugins/ORVEX/config.yml` and is never logged or placed in the WebSocket URL. Gson and the Adventure plain-text serializer are bundled into the plugin JAR, so Paper does not need to download these runtime libraries during startup. The plugin attempts to restrict the config file to owner read/write on POSIX filesystems. Keep the entire server directory private and back it up securely.
 
-If the credential is revoked from the Dashboard, the current connection is closed by the API and the plugin must be paired again with a new token.
+If the credential is revoked through `DELETE /api/v1/servers/{server_id}/agent-credential`, the current connection is closed by the API and the plugin must be paired again with a new token.
 
 ## Live player directory
 The plugin publishes the current online-player set through `players.snapshot`. Each snapshot has a unique ID and observation timestamp. The API rejects stale or malformed snapshots, fences writes to the active Agent connection, and marks players absent from the newest snapshot offline. Player presence is retained for up to 30 days after the last observation. The plugin does not collect IP addresses, chat, inventory, or player location.
@@ -69,4 +69,4 @@ The plugin supports typed moderation actions from the ORVEX API. It does not tra
 - If a restart occurs after the pre-execution marker but before the final result is safely stored, the plugin reports `unknown` and never repeats that action ID.
 - The moderation journal is separate from the command journal. Include both files in server backups and do not edit or delete either while actions are pending.
 
-The Dashboard and API require `players.moderate` for mutations and `moderation.read` for history. The plugin accepts only the authenticated Agent Protocol connection. It does not collect player IP addresses, chat, inventory, or location.
+The API requires `players.moderate` for mutations and `moderation.read` for history. The plugin accepts only the authenticated Agent Protocol connection. It does not collect player IP addresses, chat, inventory, or location.

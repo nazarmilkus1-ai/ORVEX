@@ -128,8 +128,7 @@ impl AppConfig {
             db_acquire_timeout: Duration::from_secs(timeout_seconds),
             jwt_secret,
             jwt_issuer: env::var("ORVEX_JWT_ISSUER").unwrap_or_else(|_| "orvex".into()),
-            jwt_audience: env::var("ORVEX_JWT_AUDIENCE")
-                .unwrap_or_else(|_| "orvex-dashboard".into()),
+            jwt_audience: env::var("ORVEX_JWT_AUDIENCE").unwrap_or_else(|_| "orvex".into()),
             cors_allowed_origins,
             trusted_proxy_ips,
             totp_encryption_key,
@@ -281,11 +280,11 @@ mod tests {
 
     #[test]
     fn cors_origins_require_explicit_secure_origins() {
-        assert!(valid_origin("https://dashboard.example.com"));
+        assert!(valid_origin("https://app.example.com"));
         assert!(valid_origin("http://localhost:5173"));
         assert!(valid_origin("http://127.0.0.1:5173"));
         assert!(!valid_origin("*"));
-        assert!(!valid_origin("https://dashboard.example.com/path"));
+        assert!(!valid_origin("https://app.example.com/path"));
         assert!(!valid_origin("http://example.com"));
         assert!(!valid_origin("https://"));
     }

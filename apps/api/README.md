@@ -12,13 +12,13 @@ Copy `.env.example` into the deployment environment and replace every placeholde
 - `ORVEX_DB_MAX_CONNECTIONS`: pool size, default 10.
 - `ORVEX_DB_ACQUIRE_TIMEOUT_SECONDS`: pool acquisition timeout, 1–120 seconds, default 5.
 - `ORVEX_LOG`: tracing filter, default `info`.
-- `ORVEX_CORS_ALLOWED_ORIGINS`: comma-separated explicit HTTPS origins allowed to call the API from a browser. HTTP is accepted only for localhost development origins. Wildcards and URL paths are rejected. Set the exact Dashboard origin even for same-origin deployments. Login, refresh and logout require an exact Origin match to prevent cross-site request forgery.
+- `ORVEX_CORS_ALLOWED_ORIGINS`: comma-separated explicit HTTPS origins allowed to call the API from a browser. HTTP is accepted only for localhost development origins. Wildcards and URL paths are rejected. List each exact client origin even for same-origin deployments. Login, refresh and logout require an exact Origin match to prevent cross-site request forgery.
 
 Do not put real credentials in Git. Use deployment secrets. The API never logs the database URL or JWT key.
 
-Set `ORVEX_CORS_ALLOWED_ORIGINS` to the exact browser origin, for example `https://dashboard.example.com` or `http://localhost:5173` during local development. The API checks the Origin header on login, refresh and logout. Wildcards are not accepted. Credentialed CORS is limited to this allowlist.
+Set `ORVEX_CORS_ALLOWED_ORIGINS` to the exact browser client origin, for example `https://app.example.com` or `http://localhost:5173` during local development. The API checks the Origin header on login, refresh and logout. Wildcards are not accepted. Credentialed CORS is limited to this allowlist.
 
-The refresh token is stored only as a host-only `__Host-orvex_refresh` cookie with `HttpOnly`, `Secure`, `SameSite=Lax`, and `Path=/`. It is never returned in JSON. The Dashboard sends requests with credentials enabled. The Dashboard and API should use the same site (for example, two subdomains of one domain) so the Lax cookie is sent. For unrelated sites, put the API behind a same-origin reverse proxy or BFF.
+The refresh token is stored only as a host-only `__Host-orvex_refresh` cookie with `HttpOnly`, `Secure`, `SameSite=Lax`, and `Path=/`. It is never returned in JSON. Browser-based clients must send requests with credentials enabled. The client and API should use the same site (for example, two subdomains of one domain) so the Lax cookie is sent. For unrelated sites, put the API behind a same-origin reverse proxy or BFF. No client application is included in this repository.
 
 ## Startup and health
 
@@ -126,9 +126,9 @@ The authorization middleware verifies JWT signature, expiry, issuer and audience
 
 Implemented: local email/password registration, email verification and resend requests, password reset request and confirmation, authenticated password change, login, access-token issuance, refresh rotation and revocation, account creation, profile read/update, member directory, member suspension/reactivation/removal with a paginated audit-history endpoint, email invitations and acceptance, Owner role, custom roles, permission catalog, role assignment, role-creation, role-permission and member role-assignment audit events, and live database-backed authorization.
 
-Still required before calling Identity production-complete: configure and deploy the SMTP worker, account invitations and member management endpoints, active-session listing and revocation, 2FA, OAuth providers (Google, Discord, Telegram), and audit events for remaining security and invitation changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
+Still required before calling Identity production-complete: configure and deploy the SMTP worker with real delivery, configure and exercise OAuth providers (Google, Discord, Telegram), complete live verification of 2FA, session management and email change flows, and extend audit coverage for remaining sensitive identity changes. Access JWTs remain valid for up to 15 minutes after logout or password change; immediate access-token revocation is not implemented yet.
 
-Do not expose the HS256 secret to dashboard clients. Supply it only as a deployment secret. Never commit real credentials.
+Do not expose the HS256 secret to client applications. Supply it only as a deployment secret. Never commit real credentials.
 
 
 ### Login throttling and browser-change audit
@@ -174,7 +174,7 @@ Security-relevant identity actions are written to the account audit stream in th
 - `GET /api/v1/account/auth-providers` lists linked identities. `POST /api/v1/account/auth-providers/{provider}/link` begins a linking flow for the authenticated user. One identity per provider is allowed per ORVEX user, and a provider identity cannot be linked to two users.
 - The callback issues a two-minute, single-use login ticket in an HttpOnly cookie. `POST /api/v1/auth/oauth/exchange` exchanges it for a session. Users with multiple active account memberships must select the account. Existing TOTP requirements remain enforced before a session is issued.
 - Social signup, sign-in and identity linking are written to the account audit stream. Provider access tokens are not persisted. OAuth state and login tickets are stored hashed or short-lived in PostgreSQL.
-- Configure each provider with a complete set of environment variables: `ORVEX_{GOOGLE|DISCORD|TELEGRAM}_CLIENT_ID`, `ORVEX_{GOOGLE|DISCORD|TELEGRAM}_CLIENT_SECRET` and `ORVEX_{GOOGLE|DISCORD|TELEGRAM}_REDIRECT_URI`. Register the exact callback URL for each provider. `ORVEX_CORS_ALLOWED_ORIGINS` must include the Dashboard origin whenever any social provider is enabled.
+- Configure each provider with a complete set of environment variables: `ORVEX_{GOOGLE|DISCORD|TELEGRAM}_CLIENT_ID`, `ORVEX_{GOOGLE|DISCORD|TELEGRAM}_CLIENT_SECRET` and `ORVEX_{GOOGLE|DISCORD|TELEGRAM}_REDIRECT_URI`. Register the exact callback URL for each provider. `ORVEX_CORS_ALLOWED_ORIGINS` must include the intended client origin whenever any social provider is enabled.
 - The `.env.example` values are empty by default. No provider credentials are included in the repository. Social sign-in remains disabled until the deployment configures provider credentials and callback URLs.
 ### Active account sessions
 
@@ -193,15 +193,13 @@ Security-relevant identity actions are written to the account audit stream in th
 - `GET /api/v1/account/profile` returns the authenticated user's display name, avatar preset, preferred locale, theme, email verification state and account creation time.
 - `PUT /api/v1/account/profile` updates the display name and optionally accepts `avatar_key` (`emerald`, `ocean`, `violet`, `amber`, `rose`, `slate`), `locale` (`uk`, `en`, `ru`) and `theme` (`dark`, `light`, `system`).
 - Profile preferences are stored on the user record in PostgreSQL and follow the user across account memberships.
-- Avatar selection currently uses a built-in initials badge with a selectable color preset. User image uploads are not enabled.
-- Theme selection is applied by the Dashboard. System mode follows the operating system color preference.
-- Locale preference is stored and applied to the document language metadata. Full translation of all Dashboard screens is a separate localization stage.
+- Avatar, theme and locale values are stored for API clients. No client interface, image upload flow or translation catalog is included in this repository; the API error message remains an English fallback.
 - Migration `0020_profile_preferences.sql` adds constrained defaults and prevents unsupported preference values.
 
 
-### Stable API error codes and Dashboard localization
+### Stable API error codes and client localization
 
-All API errors use the JSON envelope `{ "error": { "code": "...", "message": "..." } }`. The `code` field is the stable machine-readable contract. Clients must branch on this code, not parse the human-readable message. The API message remains a safe English fallback for clients that do not ship translations. The Dashboard maps known codes to Ukrainian, English or Russian text using its local catalog. Unknown codes retain the API fallback message.
+All API errors use the JSON envelope `{ "error": { "code": "...", "message": "..." } }`. The `code` field is the stable machine-readable contract. Clients must branch on this code, not parse the human-readable message. The API message remains a safe English fallback for clients that do not ship translations. Clients can map known codes to their own localized text; unknown codes retain the API fallback message. No localization catalog is included in this repository.
 
 Current stable codes include `invalid_input`, `invalid_or_expired_token`, `unauthorized`, `forbidden`, `not_found`, `service_unavailable`, and the documented identity conflict codes. HTTP status remains authoritative for transport-level handling. Do not place secrets, credentials, tokens or personal data in error messages.
 
@@ -258,7 +256,7 @@ This is an automated PostgreSQL-backed API integration test. The Container Build
 - Retention is bounded to seven days and the latest 10,000 records per server. The plugin keeps at most 500 unsent records in memory and sends batches of up to 20 entries.
 - Each message is limited to 2 KiB. The plugin captures INFO and higher records from the Bukkit server logger, suppresses common chat-line formats, and masks IPv4 addresses and common credential-shaped values before transmission.
 - Chat filtering is best-effort because third-party plugins may write arbitrary text to the server logger. Treat server logs as sensitive operational data and grant `logs.read` only to trusted staff.
-- The Dashboard displays the latest 100 records and refreshes the snapshot every two seconds. This is a bounded history view, not host-file access or a complete copy of every file under the server directory.
+- `GET /api/v1/servers/{server_id}/logs?limit=100` returns the latest 100 log records. This is a bounded history view, not host-file access or a complete copy of every file under the server directory.
 
 ## Remote Minecraft commands
 
@@ -278,7 +276,7 @@ This is an automated PostgreSQL-backed API integration test. The Container Build
 - Ingestion prunes samples older than 30 days for the reporting server.
 - `GET /api/v1/servers/{server_id}/metrics?range=24h` returns account-scoped five-minute buckets. `range=7d` returns 30-minute buckets.
 - The endpoint requires `servers.read`, returns averages and sample counts, and responds with not found for servers outside the active account.
-- The dashboard refreshes historical data every 60 seconds. Current status continues to refresh every 10 seconds.
+- The historical metrics endpoint and current server status are separate so clients can poll them at different intervals.
 - The staging smoke test verifies that a real Paper plugin status update appears in the historical metrics endpoint.
 
 

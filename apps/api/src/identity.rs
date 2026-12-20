@@ -2534,12 +2534,12 @@ async fn social_callback(
     if let Some(link_user_id) = oauth_state.link_user_id {
         match link_social_identity(&state.pool, link_user_id, &provider, &social_user).await {
             Ok(()) => {
-                let path = format!("/dashboard?social_linked={provider}");
+                let path = format!("/?social_linked={provider}");
                 return social_redirect(&state, &path, true);
             }
             Err(error) => {
                 tracing::warn!(error, provider, "social identity could not be linked");
-                return social_redirect(&state, "/dashboard?social_link_error=1", true);
+                return social_redirect(&state, "/?social_link_error=1", true);
             }
         }
     }
@@ -4076,11 +4076,11 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             ORIGIN,
-            "https://dashboard.example.com"
+            "https://app.example.com"
                 .parse()
                 .expect("test origin should be valid"),
         );
-        let allowed = vec!["https://dashboard.example.com".to_owned()];
+        let allowed = vec!["https://app.example.com".to_owned()];
         assert!(is_allowed_origin(&headers, &allowed));
         assert!(!is_allowed_origin(
             &headers,
@@ -4204,8 +4204,8 @@ mod tests {
             pool.clone(),
             b"orvex-test-secret-long-enough-for-hmac",
             "orvex-test",
-            "orvex-dashboard",
-            vec!["https://dashboard.example.com".to_owned()],
+            "orvex",
+            vec!["https://app.example.com".to_owned()],
             Vec::new(),
             [7_u8; 32],
             Vec::new(),
@@ -4213,7 +4213,7 @@ mod tests {
         let mut origin_headers = HeaderMap::new();
         origin_headers.insert(
             ORIGIN,
-            "https://dashboard.example.com"
+            "https://app.example.com"
                 .parse()
                 .expect("test origin should be valid"),
         );
@@ -4722,8 +4722,8 @@ mod tests {
             pool.clone(),
             b"orvex-test-secret-long-enough-for-hmac",
             "orvex-test",
-            "orvex-dashboard",
-            vec!["https://dashboard.example.com".to_owned()],
+            "orvex",
+            vec!["https://app.example.com".to_owned()],
             Vec::new(),
             [7_u8; 32],
             Vec::new(),

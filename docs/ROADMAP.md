@@ -4,13 +4,17 @@
 > Last reviewed: 2026-12-20  
 > Scope: product, platform, Paper agent, operations and release readiness.
 
-This roadmap records intended direction and acceptance gates. It is not a delivery-date commitment. Status describes repository evidence and open pull requests, not production deployment.
+This roadmap records repository evidence, existing implementation work and acceptance gates. It is not a delivery-date commitment. On 2026-12-20 the project owner confirmed the directional concept that ORVEX is a modular operations overlay above Pelican, not a replacement for Pelican; see [PRODUCT_CONCEPT.md](PRODUCT_CONCEPT.md). The owner also selected **fleet health + alerts + incident timeline** as the first slice and a **thin web UI** as the surface for planning. The read-only [Pelican integration contract](PELICAN_INTEGRATION_CONTRACT.md) is proposed but not yet approved; no module or interface implementation has started.
 
-## Product direction
+## Product direction — modular overlay on Pelican (directional)
 
-ORVEX is a control plane for owners and staff who operate one or more Minecraft Paper servers. It brings server connectivity, health, player activity, team access, supported operations, audit history and recovery workflows into one product.
+The old standalone browser application was removed in Draft PR #22. The recorded direction is that ORVEX complements Pelican:
 
-ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or replacement for in-game permission plugins.
+- **Pelican stays the source of truth** for server lifecycle, console, files, plugins, configuration, server backups and base user/server management.
+- **ORVEX adds cross-server and Paper-aware modules** such as fleet health and alerts, player moderation, incident/audit correlation, notifications and safe approved operations.
+- **ORVEX does not clone Pelican** — no second console, file manager, plugin manager, server-backup manager or server lifecycle UI — and does not provide a general-purpose remote shell.
+
+The retained technical foundation includes the Rust API and Worker, PostgreSQL persistence, the outbound Paper plugin agent, and the reproducible build/audit pipeline. No product Pelican adapter or replacement operator interface exists yet; the `server-control` MCP service is agent/VPS tooling, not product integration. The selected first slice and thin UI scope require approval of the proposed Pelican integration contract before coding.
 
 ## Status legend
 
@@ -26,16 +30,18 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 | Track | Current state | Next acceptance gate |
 |---|---|---|
-| Identity and access | Done in development line | Release-chain review and regression checks |
-| Paper connectivity and telemetry | Done in development line | Live acceptance on Paper 26.3 / Java 25 |
-| Command operations | Done in development line | Retry, timeout, restart and reconnect tests |
-| Player moderation | In review | Live kick/ban/unban test with connected client |
-| Reproducible builds and SBOM | In review | Review exact-head artifacts and dependency policy |
-| PostgreSQL backup/restore | In review | External restore drill on isolated recovery host |
-| Production deployment and monitoring | In review | Host baseline, TLS, secrets, alerts and rollback |
-| SMTP and OAuth | In progress | Real email delivery and browser-based OAuth tests |
+| Identity and access | Merged in `main` | Release-chain review and regression checks |
+| Paper connectivity and telemetry | Merged in `main` | Live acceptance on Paper 26.3 / Java 25 |
+| Command operations | Merged in `main` | Retry, timeout, restart and reconnect tests |
+| Player moderation | Merged in PR #6; live client kick acceptance open | Live kick/ban/unban test with connected client |
+| Reproducible builds and SBOM | Merged in PR #7; runtime license review open | Review exact-head artifacts and dependency policy |
+| PostgreSQL backup/restore | In review (open Draft PRs) | External restore drill on isolated recovery host |
+| Production deployment and monitoring | In review (open Draft PRs) | Host baseline, TLS, secrets, alerts and rollback |
+| SMTP and OAuth | In progress | Real email delivery and OAuth tests |
 | Security and legal assurance | In progress | Runtime license review and independent assessment |
-| Product expansion | Planned | Prioritize from operator feedback after stable Paper release |
+| Pelican product integration | Contract proposed; not implemented | Approve the read-only Client API contract, auth/credential scope, polling, mapping and retention |
+| Operator surface | Thin web UI selected for planning; not implemented | Approve section 9 of the contract; no console/files/lifecycle/Pelican clone |
+| Product expansion | First slice selected for planning: fleet health + alerts + incident timeline | Approve integration contract before any implementation |
 
 ## Phase 0 — Stabilize the release foundation
 
@@ -44,15 +50,15 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 ### 0.1 Release-chain integrity
 
 - [x] Moderation foundation merged into the development line (PR #6).
-- [x] Reproducible dependency and container-audit work prepared in PR #7.
-- [x] PostgreSQL backup/restore built on PR #7 in PR #8.
-- [x] Production hardening and backup safeguards integrated in PR #16.
-- [ ] Review the complete stacked diff from main through PR #7 → PR #8 → PR #16.
+- [x] Reproducible dependency and container-audit work merged into `main` (PR #7).
+- [x] PostgreSQL backup/restore prepared in open Draft PR #8.
+- [x] Production hardening and backup safeguards prepared in open Draft PR #16.
+- [ ] Review the remaining release stack from `main` through the open backup and deployment Draft PRs.
 - [ ] Resolve review feedback and confirm migration ordering.
 - [ ] Re-run exact-head CI after every base update or merge.
 - [ ] Retire superseded branches only after confirming no unique work is lost.
 
-**Acceptance:** one unambiguous dependency order; reviewed changes against correct bases; Rust, Dashboard, Paper Plugin and Container Build pass on the final candidate SHA; staging passes on that same SHA; no undocumented migration dependency remains.
+**Acceptance:** one unambiguous dependency order; reviewed changes against correct bases; Rust, Paper Plugin and Container Build pass on the final candidate SHA; staging passes on that same SHA; no undocumented migration dependency remains.
 
 ### 0.2 Paper agent acceptance
 
@@ -71,8 +77,8 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 ### 0.3 Build and dependency integrity
 
-- [x] Pin production container base images by digest in the release-hardening branch.
-- [x] Generate SPDX SBOMs and runtime audit bundles for API, Worker and Dashboard.
+- [x] Pin API and Worker runtime and builder base images by digest.
+- [x] Generate SPDX SBOMs and runtime audit bundles for API and Worker.
 - [x] Add reproducibility and audit parser tests.
 - [ ] Review remaining dependency and runtime-package findings.
 - [ ] Document a repeatable dependency update policy.
@@ -87,8 +93,8 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 ### 1.1 Deployment and secrets
 
-- [x] Production Compose and preflight contracts added in PR #16.
-- [x] File-backed secret handling and private service-network design added.
+- [x] Production Compose and preflight contracts prepared in open Draft PR #16.
+- [x] File-backed secret handling and private service-network design prepared in open Draft PRs.
 - [ ] Verify a real host against the production host checklist.
 - [ ] Configure DNS, HTTPS, certificate renewal and firewall policy.
 - [ ] Verify image digests and secret ownership/modes on the target host.
@@ -99,9 +105,9 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 ### 1.2 Backup, restore and disaster recovery
 
-- [x] Encrypted PostgreSQL backup/restore and retention checks in CI.
-- [x] Backup failure notification service contract.
-- [x] Backup freshness watchdog and systemd timer contract.
+- [x] Encrypted PostgreSQL backup/restore and retention checks prepared in open Draft PR #8.
+- [x] Backup failure notification service contract prepared in open Draft PRs.
+- [x] Backup freshness watchdog and systemd timer contract prepared in open Draft PRs.
 - [ ] Configure a protected notification endpoint and test delivery.
 - [ ] Install backup and freshness timers on the approved host.
 - [ ] Configure independent monitoring for host/timer failure.
@@ -134,15 +140,14 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 - [ ] Verify account linking and unlinking.
 - [ ] Add provider outage and retry tests.
 
-**Acceptance:** real verification/recovery emails arrive; OAuth login and account linking pass browser tests; provider secrets never enter source control or the Dashboard.
+**Acceptance:** real verification/recovery emails arrive; OAuth login and account linking pass flow tests; provider secrets never enter source control or client applications.
 
 ### 1.5 Security and legal assurance
 
 - [x] Password hashing, session rotation, TOTP and recovery codes.
 - [x] Account/server-scoped authorization and audit for supported operations.
 - [x] Rate limits and bounded command handling.
-- [ ] Complete Debian runtime package license review.
-- [ ] Complete Alpine/NGINX/tzdata runtime package review.
+- [ ] Complete Debian runtime package license review for API and Worker.
 - [ ] Validate notice obligations and SPDX expressions with evidence.
 - [ ] Complete an independent security assessment.
 - [ ] Triage findings, fix blockers and repeat affected tests.
@@ -150,39 +155,43 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 **Acceptance:** no critical/high security finding is accepted without a documented decision; third-party license conclusions are evidence-based; reviews are not described as complete before sign-off.
 
-## Phase 2 — Stable Paper operations product
+## Phase 2 — Pelican-overlay modules (provisional)
 
-**Goal:** make owner and staff workflows coherent and dependable across multiple servers.
+**Goal:** deliver the selected first module and thin operator surface above Pelican after the Pelican integration contract is approved, without duplicating Pelican infrastructure surfaces. The first slice is selected for planning; implementation is not approved yet.
 
-### 2.1 Server fleet experience
+The repository ships no operator interface. Pelican remains authoritative for lifecycle, console, files, plugins, configuration, server backups and base user/server management. Raw operations should link to Pelican; ORVEX must not scrape the Pelican UI or store Pelican credentials in the Paper plugin.
 
-- [ ] Multi-server overview with connection and health state.
-- [ ] Server grouping, labels and operator notes.
-- [ ] Server detail views for performance, players, logs and recent actions.
-- [ ] Maintenance state and planned maintenance notices.
-- [ ] Safe, actionable connection diagnostics.
-- [ ] Paper agent compatibility checks.
-- [ ] Guided first-server onboarding.
+### 2.1 Pelican integration contract (proposed, approval required)
 
-**Acceptance:** an owner connects and identifies multiple servers from one account; disconnected and unhealthy states are distinguishable; setup errors offer safe next steps.
+- [ ] Approve the proposed [read-only Client API contract](PELICAN_INTEGRATION_CONTRACT.md): dedicated Pelican read-only service subuser with `activity.read` and `backup.read`, Client API key encrypted server-side, no Application API key by default.
+- [ ] Verify the supported Pelican version range and endpoint/field compatibility against the target panel.
+- [ ] Approve server UUID mapping and allowlisted field extraction; no raw payload, SFTP, variable, allocation or IP storage.
+- [ ] Approve polling cadence, retry/backoff, activity deduplication, staleness semantics and retention.
+- [x] Select operator surface: thin web UI for planning only; not implemented.
+- [ ] Approve keeping ORVEX identity/memberships/roles standalone for the first slice, with Pelican user/role mapping deferred.
+- [ ] Approve the write boundary: ORVEX-local configuration and alert acknowledgement only; zero Pelican writes in the first slice.
+- [ ] Approve in-app alerts only for the first slice and defer webhook receivers and external notification providers.
+- [ ] Record trust boundary, SSRF controls, secret storage, self-hosted/hosted model and data ownership in an approved contract and threat model.
 
-### 2.2 Team administration
+**Acceptance:** an approved boundary document and threat model exist before adapter code; the contract does not duplicate Pelican state or expose broader credentials than the selected module needs.
 
-- [x] Multiple account memberships and owner-managed roles.
-- [x] API-enforced permission checks.
-- [x] Staff invitation and membership foundations.
-- [ ] Review permission coverage for every new operation.
-- [ ] Publish a permission matrix.
-- [ ] Add role preview and safe role editing.
-- [ ] Add invitation expiry, resend and revocation UX.
-- [ ] Add staff activity views and session revocation controls.
-- [ ] Prevent removal of the last owner.
+### 2.2 Fleet health, alerts and incident timeline (selected first slice — contract approval pending)
 
-**Acceptance:** owners delegate without sharing credentials; staff cannot cross account boundaries; sensitive role and membership changes are auditable.
+- [ ] Multi-server overview combining Pelican server state with Paper agent health.
+- [ ] TPS/MSPT, memory, players, connection freshness and backup-freshness signals where available.
+- [ ] Labels/groups and operator notes for servers owned by the same team.
+- [ ] Durable in-app alerts for the first slice; Telegram, Discord, email or webhooks only after provider and delivery approval.
+- [ ] Maintenance state, explicit source freshness and planned maintenance context.
+- [ ] Safe connection diagnostics and Paper agent compatibility checks.
+- [ ] Guided first-server integration and mapping after the contract is approved.
+- [ ] Incident timeline correlating normalized Pelican activity with Paper telemetry, moderation and ORVEX state transitions.
+- [ ] Thin web UI limited to sign-in, fleet, server health, alerts, timeline and integration settings with deep links to Pelican.
 
-### 2.3 Moderation and player operations
+**Acceptance:** an owner can distinguish healthy, degraded, offline, disconnected and stale state across servers in one approved surface; alerts contain source context and do not claim unsupported certainty; setup errors offer safe next steps; no excluded Pelican operation is duplicated.
 
-- [x] Kick, ban and unban implementation in review.
+### 2.3 Moderation and player operations (existing foundation)
+
+- [x] Kick, ban and unban implementation merged in PR #6.
 - [ ] Complete live Paper client acceptance.
 - [ ] Searchable moderation history and filters.
 - [ ] UUID-first player identity views and name history where available.
@@ -190,19 +199,32 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 - [ ] Clear handling for bans managed by external plugins.
 - [ ] Define appeal workflow requirements before implementation.
 
-**Acceptance:** every action records actor, target UUID, server, reason, time and outcome; failed or externally overridden actions are visible; UI does not claim success before server confirmation.
+**Acceptance:** every action records actor, target UUID, server, reason, time and outcome; failed or externally overridden actions are visible; no surface claims success before server confirmation.
 
-### 2.4 Logs, events and diagnostics
+### 2.4 Incident timeline and audit correlation
 
 - [x] Live log ingestion and permission-checked history.
+- [ ] Correlate Pelican lifecycle/user events with Paper logs, command, moderation and connection history.
 - [ ] Filters by server, time, severity and source.
-- [ ] Correlation across command, moderation and connection history.
 - [ ] Export with explicit time range and permission checks.
 - [ ] Retention and deletion controls.
 - [ ] Diagnostics bundles that redact tokens, secrets and sensitive player data.
 - [ ] Request IDs and trace correlation in operator-facing errors.
 
-**Acceptance:** operators investigate incidents without unrestricted host access; exports follow permissions and retention; sensitive values are excluded by default.
+**Acceptance:** operators investigate incidents across Pelican and Paper context without unrestricted host access; exports follow permissions and retention; sensitive values are excluded by default.
+
+### 2.5 Access and approval model (decision required)
+
+- [x] Multiple account memberships and owner-managed roles.
+- [x] API-enforced permission checks.
+- [x] Staff invitation and membership foundations.
+- [ ] Decide whether ORVEX identity/roles remain standalone, map to Pelican users/roles, or both; avoid duplicate account administration without justification.
+- [ ] Review permission coverage for every new operation and publish a permission matrix.
+- [ ] Add role preview, safe editing, invitation expiry/resend/revocation and staff activity views after the surface is approved.
+- [ ] Prevent removal of the last owner.
+- [ ] Define explicit approval and audit requirements for disruptive actions requested through Pelican or the Paper agent.
+
+**Acceptance:** owners delegate without sharing credentials; staff cannot cross account boundaries; identity is not duplicated unless explicitly approved; sensitive changes are auditable.
 
 ## Phase 3 — Automation and ecosystem
 
@@ -210,6 +232,7 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 ### 3.1 Operational automation
 
+- [ ] Route infrastructure actions only through an approved Pelican API contract or typed Paper operations; no panel scraping or second console.
 - [ ] Design scheduled and event-triggered workflows.
 - [ ] Define approval requirements for disruptive actions.
 - [ ] Add dry-run/preview for supported bulk operations.
@@ -231,7 +254,7 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 ### 3.3 C.M.C. — future AI-assisted server operations
 
-**Status: concept only.** C.M.C. is a future capability for connecting an AI assistant to a server. Its interaction model and implementation are not designed or committed.
+**Status: concept only.** C.M.C. (`c.m.c.`) is an unapproved placeholder name for a possible AI assistant connected to a Minecraft server. Its interaction model, permissions, requirements and implementation are not designed or committed.
 
 - [ ] Define supported read-only information sources.
 - [ ] Define a permission model separate from ordinary chat.
@@ -285,17 +308,24 @@ Until these gates are signed off, ORVEX remains pre-release and must not be desc
 
 ## Current release dependency chain
 
-GitHub state checked on 2026-12-20:
+GitHub state checked on 2026-12-20 (`main` at `aaa90410ce0e1f02f049fff2af7d524312b4341747007f8b33937241930bbfa3`):
 
 | Pull request | Scope | Base | State |
 |---|---|---|---|
-| [#7](https://github.com/nazarmilkus1-ai/ORVEX/pull/7) | Reproducible dependency locks and container audit | main | Open · Draft |
-| [#8](https://github.com/nazarmilkus1-ai/ORVEX/pull/8) | Encrypted PostgreSQL backup/restore | PR #7 branch | Open · Draft |
-| [#16](https://github.com/nazarmilkus1-ai/ORVEX/pull/16) | Production hardening and backup safeguards | PR #8 branch | Open · Draft |
+| [#6](https://github.com/nazarmilkus1-ai/ORVEX/pull/6) | Audited player moderation | main | Merged 2026-12-17 |
+| [#7](https://github.com/nazarmilkus1-ai/ORVEX/pull/7) | Reproducible dependency locks and container audit | main | Merged 2026-12-19 |
+| [#13](https://github.com/nazarmilkus1-ai/ORVEX/pull/13) | Owner-triggered PR rebase workflow | main | Merged 2026-12-17 |
+| [#8](https://github.com/nazarmilkus1-ai/ORVEX/pull/8) | Encrypted PostgreSQL backup/restore | dependency-lock branch | Open · Draft |
+| [#9](https://github.com/nazarmilkus1-ai/ORVEX/pull/9) | Production deployment hardening and secrets | PR #8 branch | Open · Draft |
+| [#14](https://github.com/nazarmilkus1-ai/ORVEX/pull/14) | Production hardening, monitoring and release workflow | PR #8 branch | Open · Draft |
+| [#15](https://github.com/nazarmilkus1-ai/ORVEX/pull/15) | Backup credentials and libpq service integration | PR #8 branch | Open · Draft |
+| [#16](https://github.com/nazarmilkus1-ai/ORVEX/pull/16) | Production hardening with backup safeguards | PR #8 branch | Open · Draft |
+| [#12](https://github.com/nazarmilkus1-ai/ORVEX/pull/12) | Paper 26.3 and Java 25 compatibility | PR #9 branch | Open · Draft |
+| [#22](https://github.com/nazarmilkus1-ai/ORVEX/pull/22) | Remove old browser application and hand off development | main | Open · Draft |
 
-All four CI workflows passed on PR #16 HEAD 4b41d9a42b76309082b76b643c5a939993e7a97d8945fbef8634ebf8dfc685ee. Container Build completed 8/8 jobs and its disposable Paper staging lifecycle passed. This is CI/staging evidence, not production acceptance or legal clearance.
+Open Draft PRs #10 and #11 add private VPS diagnostics and admin tooling; they are outside the ORVEX release path. PR #21 targets the removed browser application and is obsolete relative to PR #22.
 
-The PRs remain unmerged. Do not merge out of order. Recheck GitHub before acting because branch state can change.
+PRs #6, #7 and #13 are merged; the remaining stack is unmerged. Do not merge stacked pull requests out of order. Recheck exact heads and CI on GitHub before acting because branch state can change. Passing CI on another head or branch is not acceptance evidence for a later candidate.
 
 ## Active acceptance issues
 
@@ -306,7 +336,7 @@ The following GitHub issues turn the highest-priority release gates into indepen
 | [#17 Live Paper acceptance](https://github.com/nazarmilkus1-ai/ORVEX/issues/17) | Integration | Verify pairing, telemetry, moderation and revocation with a real connected client on Paper 26.3 / Java 25. |
 | [#18 External PostgreSQL recovery drill](https://github.com/nazarmilkus1-ai/ORVEX/issues/18) | Recovery | Restore an exact encrypted off-host snapshot on a separate isolated host and measure RPO/RTO. |
 | [#19 SMTP and OAuth acceptance](https://github.com/nazarmilkus1-ai/ORVEX/issues/19) | Providers | Verify real email delivery and browser-based OAuth flows using dedicated test identities. |
-| [#20 Runtime container license review](https://github.com/nazarmilkus1-ai/ORVEX/issues/20) | Legal | Review Debian and Alpine runtime packages, notice obligations and unresolved SPDX identifiers. |
+| [#20 Runtime container license review](https://github.com/nazarmilkus1-ai/ORVEX/issues/20) | Legal | Review Debian runtime packages, notice obligations and unresolved SPDX identifiers. |
 
 These issues are open work items, not completed capabilities. Close each only after its acceptance criteria and evidence are recorded.
 
@@ -321,4 +351,4 @@ These issues are open work items, not completed capabilities. Close each only af
 
 ---
 
-**Roadmap principle:** secure, verifiable server operations first; automation and expansion after the core Paper product is dependable.
+**Roadmap principle:** secure, verifiable server operations first; automation and expansion after the selected overlay modules are dependable. ORVEX complements Pelican and must not become a second hosting panel.

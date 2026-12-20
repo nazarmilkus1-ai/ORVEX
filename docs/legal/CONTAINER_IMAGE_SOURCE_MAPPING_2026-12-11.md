@@ -1,7 +1,8 @@
 # ORVEX runtime package-to-license evidence map
 
 Date: 2026-12-11
-Evidence: final runtime SBOMs and extracted legal-text files from Container Build run [48873022868](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48873022868), commit `fcf4f0bcaf8528caa628bda2bd982cd9cff23c08d52d1b3154bb812b93fd5159`.
+Scope: API and Worker Debian Bookworm runtime images.
+Evidence: final runtime SBOMs and extracted legal-text files from Container Build run [48873022868](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48873022868), commit `fcf4f0bcaf8528caa628bda2bd982cd9cff23c08d52d1b3154bb812b93fd5159`. Later refreshes are recorded in [CONTAINER_IMAGE_LICENSE_AUDIT.md](CONTAINER_IMAGE_LICENSE_AUDIT.md).
 
 ## How to read this map
 
@@ -29,13 +30,9 @@ Do not replace the original `LicenseRef` or `NOASSERTION` fields in the SBOM wit
 
 The same Debian package versions and source families appear in both API and Worker runtime SBOMs. API additionally contains `curl` and its runtime dependencies; those require their own package-level review.
 
-## Dashboard. Alpine runtime
-
-The Dashboard SBOM and image audit are retained in artifact `orvex-container-audit-dashboard`. The image audit extracted five Nginx-related copyright files. The prior triage identifies Nginx and its packaged modules at Alpine version `1.27.5-r1` (njs `1.27.5.0.8.10-r1`) as BSD-2-Clause candidates for the covered code. The exact module-to-source-file mapping remains open. Alpine `tzdata 2025b-r0` has no matching extracted copyright file and remains unresolved.
-
 ## Outstanding exact mapping work
 
-1. Obtain the exact Debian and Alpine source package archives matching the installed binary package versions.
+1. Obtain the exact Debian source package archives matching the installed binary package versions.
 2. Compare source manifests and copyright `Files:` patterns with the installed files from each image.
 3. Record every installed file, owning binary package, source package/version, applicable copyright stanza, and license text hash.
 4. Check whether the corresponding source and notice obligations apply to ORVEX's planned distribution model.
