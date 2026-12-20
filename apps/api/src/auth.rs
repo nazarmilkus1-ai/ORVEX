@@ -140,7 +140,7 @@ mod tests {
             session_id: Uuid::nil(),
             exp: 1,
             iss: "orvex".into(),
-            aud: "orvex-dashboard".into(),
+            aud: "orvex".into(),
             permissions: vec!["servers.read".into()],
         };
         assert!(claims.has_permission("servers.read"));

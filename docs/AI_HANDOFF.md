@@ -9,13 +9,13 @@ The user wants the primary implementation and technical decisions for ORVEX to b
 Repository: https://github.com/nazarmilkus1-ai/ORVEX  
 Default branch: `main`  
 Project workspace in Notion: https://app.notion.com/4397a299674c814c88ccf4e46f253d54  
-Dashboard/UX history: https://app.notion.com/4397a299674c81c29a0df223203a30e8
+Earlier UX history: https://app.notion.com/4397a299674c81c29a0df223203a30e8
 
-The user has rejected the existing Dashboard concept and explicitly approved deleting the entire `apps/dashboard` application, including login and registration pages. Do not redesign or rebuild a website until the user defines a new product direction. A removal branch has been created: `chore/remove-dashboard-handoff`. Finish the removal as a reviewed PR, including all CI, Compose, docs, image-build and dependency-audit references. Do not merge without the user's approval.
+The user rejected the earlier browser application concept and explicitly approved deleting the entire old application, including login and registration pages. Removal is implemented on branch `chore/remove-dashboard-handoff` and tracked as Draft PR #22. Do not redesign or rebuild a website until the user defines and approves a new product direction. Do not merge PR #22 without the user's approval.
 
 ## Product status and direction
 
-ORVEX began as a Paper-first Minecraft server operations/control plane. The old proposition was a web dashboard for accounts, teams, server health, logs, player activity and remote operations. The user now questions whether this is a useful product at all and considers simpler approaches. Product concept is therefore **under reconsideration**. Do not assume the old Dashboard or old product proposition remains approved.
+ORVEX began as a Paper-first Minecraft server operations/control plane. The old proposition centred on a browser-based account portal for server health, logs, player activity and remote operations. The user now questions whether this is a useful product at all and considers simpler approaches. Product concept is therefore **under reconsideration**. Do not assume the old browser interface or old product proposition remains approved.
 
 Future feature placeholder: `c.m.c.`, an AI connected to a Minecraft server. No interaction model or implementation has been decided.
 
@@ -26,8 +26,8 @@ Future feature placeholder: `c.m.c.`, an AI connected to a Minecraft server. No 
 - PostgreSQL with SQLx migrations.
 - Paper plugin in Java/Gradle.
 - Authenticated outbound WebSocket agent protocol.
-- Docker Compose for staging and planned production.
-- GitHub Actions for Rust, Paper plugin, container build, dashboard and dependency checks (some workflows will need cleanup after Dashboard removal).
+- Docker Compose for staging and planned production (production stacks remain in open Draft PRs).
+- GitHub Actions for Rust, Paper plugin, container build/parser tests, dependency locks and the PR rebase helper.
 
 Implemented backend capabilities include registration/login, email verification and password recovery, sessions and refresh rotation, TOTP 2FA, accounts/memberships, owner-defined roles and permissions, invitations, server pairing, authenticated agent connections, heartbeat, telemetry, player snapshots, logs, durable command queue and execution results. Moderation exists in the release workstream. Verify exact merged state and open PR status before relying on any feature.
 
@@ -46,7 +46,7 @@ A real ETERIA Paper server was paired successfully with the staging ORVEX API on
 - No player session or remote command acceptance had yet been verified in the last recorded check.
 - Keep the live ETERIA server running. Do not restart it, mutate its world, or run disruptive commands without explicit user approval.
 
-Staging Dashboard/API stack was at `/opt/orvex/source`, with Compose in `deploy/staging/compose.yml`. Dashboard URL previously used: `https://eteria-node-01.tail7e27ac.ts.net:10000`. API readiness endpoint: `/health/ready`. Do not assume these services still match the repo after Dashboard removal. Inspect before changing them.
+Earlier live staging inspection used `/opt/orvex/source` with `deploy/staging/compose.yml`. The old browser-interface endpoint from earlier notes is retired from the repository; do not assume it still serves a UI. The API readiness endpoint is `/health/ready`. The live stack was not changed during the cleanup, so do not assume the running host matches the cleaned branch. Inspect read-only before changing anything.
 
 The Paper plugin jar SHA-256 at deployment time was `5bf1484a6d073f3629159d205dfddb4a98309452d717599530b3f0fb03d39f5d`. The plugin config contains a server credential. Never print or transmit secrets from config files or environment files.
 
@@ -84,8 +84,10 @@ Important distinction: MCP access is available to the agent process that actuall
 9. Update Notion's project center and work log when decisions or project state materially change.
 10. Recheck actual GitHub and VPS state. This handoff is a snapshot, not a substitute for live verification.
 
-## Immediate task
+## Immediate task and current state
 
-Complete the approved removal of `apps/dashboard` and its login/registration UI in branch `chore/remove-dashboard-handoff`. Remove or update all references that would leave CI, staging Compose, container builds, dependency locks, legal audit scripts, README and deployment docs broken. Keep API, Worker, PostgreSQL, Paper plugin and the live ETERIA integration intact. Open a Draft PR with a clear summary and passing CI where feasible. Do not merge it without user approval.
+The approved removal of the old browser application and its login/registration UI is implemented in Draft PR #22. All workflows, staging Compose, container builds, dependency locks, legal audit scripts, README and deployment docs have been updated for the API/Worker/Paper-only repository. Keep API, Worker, PostgreSQL, Paper plugin and the live ETERIA integration intact. Do not merge PR #22 without explicit user approval.
 
-After this cleanup, stop product implementation and help the user decide what ORVEX should actually do, what simpler alternatives exist, and whether the existing backend/agent is worth keeping.
+Exact head SHA and CI state are recorded in the project center and work journal on Notion after each push (see the PR and Notion links above).
+
+After this cleanup, stop product implementation and help the user decide what ORVEX should actually do, what simpler alternatives exist, and whether the existing backend/agent is worth keeping. Do not start a replacement UI or new product direction without approval.

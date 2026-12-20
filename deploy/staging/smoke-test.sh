@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-BASE_URL="${ORVEX_SMOKE_BASE_URL:-http://127.0.0.1:8088}"
+BASE_URL="${ORVEX_SMOKE_BASE_URL:-http://127.0.0.1:18080}"
 ORIGIN="${ORVEX_SMOKE_ORIGIN:-$(sed -n 's/^ORVEX_PUBLIC_BASE_URL=//p' .env | tail -n 1)}"
 PAPER_JAR="${ORVEX_PAPER_JAR:-}"
 PLUGIN_JAR="${ORVEX_PLUGIN_JAR:-}"
@@ -406,10 +406,6 @@ expect_status "$status" 200 "moderation history"
 jq -e --arg ban_id "$ban_action_id" --arg unban_id "$unban_action_id" \
   'any(.[]; .id == $ban_id and .status == "succeeded") and
    any(.[]; .id == $unban_id and .status == "succeeded")' "$TMP_DIR/response.json" >/dev/null
-
-status="$(request_status "$TMP_DIR/monitoring.html" "$BASE_URL/dashboard/monitoring")"
-expect_status "$status" 200 "monitoring dashboard route"
-grep -q '<div id="root"></div>' "$TMP_DIR/monitoring.html"
 
 status="$(request_status "$TMP_DIR/response.json" \
   --request DELETE "$BASE_URL/api/v1/servers/$server_id/agent-credential" \

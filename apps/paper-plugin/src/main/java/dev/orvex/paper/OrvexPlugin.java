@@ -169,7 +169,7 @@ public final class OrvexPlugin extends JavaPlugin implements Listener {
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
-                getLogger().severe("Pairing failed with HTTP " + response.statusCode() + ". Generate a new token in the ORVEX dashboard.");
+                getLogger().severe("Pairing failed with HTTP " + response.statusCode() + ". Generate a new token in ORVEX.");
                 return;
             }
 

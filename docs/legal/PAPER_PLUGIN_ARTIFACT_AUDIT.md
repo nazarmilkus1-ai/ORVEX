@@ -153,7 +153,7 @@ This is a technical packaging and dependency audit, not a legal clearance. Befor
 4. Improve machine-readable license metadata for the seven runtime SBOM components.
 5. Regenerate and inspect the SBOM and JAR for the exact release commit.
 
-PR #7 remains Draft and unmerged. No changes were made to `main`; no production deployment was performed.
+At the time of this audit, PR #7 was Draft and unmerged. PR #7 was later merged into `main` on 2026-12-19. No production deployment was performed.
 
 
 ## 7. Reproducible build and Paper API checksum guard
@@ -171,7 +171,7 @@ Verified Paper API checksums:
 
 The exact trusted-artifact rule is documented in `apps/paper-plugin/gradle/verification-metadata.xml`. Gradle's trusted-artifact rule bypasses its own verification for the matched component, so the custom checksum guard is mandatory and runs before the offline build. It is intentionally scoped to the exact Paper API group, name, and SNAPSHOT version. It is not a general trust rule.
 
-The lock-generation workflow [48628114472](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48628114472) also passed, including Rust locked checks, Dashboard clean install/tests/build, Paper API checksum guard, Gradle lock generation, and artifact inspection.
+The lock-generation workflow [48628114472](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48628114472) also passed, including Rust locked checks, Paper API checksum guard, Gradle lock generation, and artifact inspection.
 
 
 ## Latest PR #7 artifact revalidation (2026-12-11)

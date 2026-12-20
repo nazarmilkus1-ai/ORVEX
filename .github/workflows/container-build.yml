@@ -6,15 +6,12 @@ on:
     paths:
       - "apps/api/**"
       - "apps/worker/**"
-      - "apps/dashboard/**"
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
       - "scripts/audit_container_image.py"
-      - "scripts/collect_apk_doc_notices.sh"
-      - "scripts/install_apk_doc_packages.sh"
       - "tests/**"
       - "docs/legal/**"
       - "apps/paper-plugin/**"
@@ -24,14 +21,12 @@ on:
     paths:
       - "apps/api/**"
       - "apps/worker/**"
-      - "apps/dashboard/**"
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".dockerignore"
       - "deploy/staging/**"
       - "scripts/audit_container_image.py"
-      - "scripts/collect_apk_doc_notices.sh"
       - "docs/legal/**"
       - "apps/paper-plugin/**"
       - ".github/workflows/paper-plugin.yml"
@@ -108,8 +103,6 @@ jobs:
             dockerfile: apps/api/Dockerfile
           - image: worker
             dockerfile: apps/worker/Dockerfile
-          - image: dashboard
-            dockerfile: apps/dashboard/Dockerfile
     steps:
       - name: Download source archive
         env:
@@ -199,9 +192,6 @@ jobs:
           ORVEX_TOTP_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n')
           ORVEX_CORS_ALLOWED_ORIGINS=https://staging.invalid
           ORVEX_PUBLIC_BASE_URL=https://staging.invalid
-          ORVEX_STAGING_SUBNET=172.30.0.0/24
-          ORVEX_DASHBOARD_IP=172.30.0.10
-          ORVEX_TRUSTED_PROXY_IPS=172.30.0.10
           EOF
       - name: Validate staging configuration
         working-directory: deploy/staging
@@ -209,24 +199,22 @@ jobs:
       - name: Build and start staging stack
         working-directory: deploy/staging
         run: docker compose --env-file .env -f compose.yml up --build -d
-      - name: Verify API readiness through Dashboard
+      - name: Verify API readiness and database migrations
+        working-directory: deploy/staging
         run: |
           ready=false
           for attempt in $(seq 1 90); do
-            if curl --fail --silent --show-error http://127.0.0.1:8088/health/ready; then
+            if curl --fail --silent --show-error http://127.0.0.1:18080/health/ready; then
               ready=true
               break
             fi
             sleep 2
           done
           if [ "$ready" != true ]; then
-            docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml logs
+            docker compose --env-file .env -f compose.yml logs
             exit 1
           fi
-      - name: Verify Dashboard and database migrations
-        run: |
-          curl --fail --silent http://127.0.0.1:8088/ | grep -qi '<html'
-          migration_count="$(docker compose --env-file deploy/staging/.env -f deploy/staging/compose.yml exec -T postgres psql -U orvex -d orvex -Atc 'SELECT COUNT(*) FROM _sqlx_migrations;')"
+          migration_count="$(docker compose --env-file .env -f compose.yml exec -T postgres psql -U orvex -d orvex -Atc 'SELECT COUNT(*) FROM _sqlx_migrations;')"
           test "$migration_count" -ge 1
       - name: Exercise identity and server lifecycle
         working-directory: deploy/staging

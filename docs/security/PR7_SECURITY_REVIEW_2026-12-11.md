@@ -6,7 +6,7 @@ Remediation commit: `5147eb6b2de72b40002a2d0baba04e3e634405e4c962e77aea3baba2f05
 
 ## Scope
 
-Reviewed the PR workflows, container build definitions, staging Compose/preflight/smoke scripts, Paper artifact verification scripts, runtime image audit script, dependency notice generator, and the latest API/Worker/Dashboard runtime SBOM artifacts.
+Reviewed the PR workflows, container build definitions, staging Compose/preflight/smoke scripts, Paper artifact verification scripts, runtime image audit script, dependency notice generator, and the latest API and Worker runtime SBOM artifacts.
 
 This is a focused static review. It is not a penetration test, full source-code audit, or security certification.
 

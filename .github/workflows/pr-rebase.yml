@@ -120,7 +120,6 @@ jobs:
               normalized_head = normalized_head.replace(new, marker)
           required = (
               "docs/legal/THIRD_PARTY_NOTICES.md",
-              "docs/legal/CONTAINER_IMAGE_LICENSE_TRIAGE.md",
           )
           if not all(link in base and link in head for link in required):
               raise SystemExit(1)

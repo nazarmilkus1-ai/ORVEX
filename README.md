@@ -9,19 +9,18 @@
 
 ### One control plane. Every Paper server.
 
-**A unified operations platform for Minecraft server owners.**
+**A server operations backend and Paper agent for Minecraft server owners.**
 
-Connect Paper servers to one dashboard. Manage access, inspect live server health, review activity, and deliver approved operations through a secure outbound connection.
+Connect Paper servers to a central API, manage access, inspect live server health, review activity, and deliver approved operations through a secure outbound connection.
 
 <p>
   <a href="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/rust.yml"><img alt="Rust CI" src="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/rust.yml/badge.svg"></a>
-  <a href="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/dashboard.yml"><img alt="Dashboard CI" src="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/dashboard.yml/badge.svg"></a>
   <a href="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/paper-plugin.yml"><img alt="Paper Plugin CI" src="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/paper-plugin.yml/badge.svg"></a>
+  <a href="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/container-build.yml"><img alt="Container Build" src="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/container-build.yml/badge.svg"></a>
 </p>
 
 <p>
   <img alt="Backend" src="https://img.shields.io/badge/backend-Rust-orange?logo=rust">
-  <img alt="Dashboard" src="https://img.shields.io/badge/dashboard-React%20%2B%20TypeScript-3178C6?logo=typescript">
   <img alt="Database" src="https://img.shields.io/badge/database-PostgreSQL-4169E1?logo=postgresql">
   <img alt="Minecraft" src="https://img.shields.io/badge/platform-Paper-2D2D2D">
   <img alt="License" src="https://img.shields.io/badge/license-proprietary-8B5CF6">
@@ -34,7 +33,7 @@ Connect Paper servers to one dashboard. Manage access, inspect live server healt
 > [!WARNING]
 > **Active development. Not production-ready.**
 >
-> ORVEX has a working development and disposable staging foundation. Several major release changes are still open Draft pull requests. External provider setup, operational recovery tests, independent security review, and commercial license review remain incomplete. Do not use this repository as a production hosting panel yet.
+> ORVEX has a working development and disposable staging foundation for its Rust API, Worker, PostgreSQL database and Paper plugin. The earlier browser application is removed in Draft PR #22, and the product direction is under review. Several release changes remain in open Draft pull requests. External provider setup, operational recovery tests, independent security review, and commercial license review remain incomplete. Do not use this repository as a production operations platform yet.
 
 ---
 
@@ -42,16 +41,16 @@ Connect Paper servers to one dashboard. Manage access, inspect live server healt
 
 Minecraft server owners often need several separate tools for server status, player activity, moderation, team access, logs, and infrastructure operations.
 
-ORVEX is being developed to bring those workflows into one product:
+ORVEX is being developed as a Paper-first backend and agent that can bring those capabilities together:
 
-- **One dashboard** for multiple Paper servers.
+- **One API** for multiple Paper servers.
 - **One account** with access to multiple server workspaces.
 - **Team access** with owner-managed roles and granular permissions.
 - **A dedicated Paper agent** that connects to ORVEX over an authenticated outbound channel.
 - **A central API and database** for identity, server state, events, and audit history.
 - **A separate Worker** for background processing and email delivery.
 
-ORVEX is a server management and operations platform. It is not a Minecraft hosting provider, a VPS provider, or a replacement for the server's permission plugin.
+ORVEX is a server management and operations platform. It is not a Minecraft hosting provider, a VPS provider, a replacement for the server's permission plugin, or a general-purpose remote shell. The product direction is currently under reconsideration after removal of the earlier browser application; no operator interface is included in the repository.
 
 ### Product principles
 
@@ -76,37 +75,25 @@ ORVEX is in active pre-release development. The repository has no production rel
 | Rust API foundation | Implemented | Axum runtime, PostgreSQL pool, migrations, health/readiness and tracing. |
 | Identity and sessions | Implemented | Registration, login, password recovery, session rotation and account membership. |
 | Authorization | Implemented | Account-scoped membership, roles and permission checks. |
-| Dashboard | Implemented | React/TypeScript application for account and server workflows. |
 | Paper connection | Implemented | Pairing, server credentials and authenticated WebSocket protocol. |
 | Server telemetry | Implemented | Heartbeat, status, players, TPS/MSPT and memory metrics. |
 | Logs and command delivery | Implemented | Ingestion, permission checks, durable command journal and result history. |
 | Player directory | Implemented | Current online/offline presence and account-scoped records. |
-| Player moderation | In review | PR #6 adds audited kick, ban and unban workflows. Not merged into main. |
-| Reproducible dependencies | In review | PR #7 adds lock verification, SBOMs and dependency/license evidence. |
-| PostgreSQL backup/restore | In review | PR #8 adds encrypted Restic backup and non-destructive restore. |
-| Production deployment hardening | In review | PR #9 adds production Compose, secrets, TLS and monitoring configuration. |
+| Player moderation | Merged | PR #6 adds audited kick, ban and unban workflows. Live connected-client acceptance remains open. |
+| Reproducible dependencies | Merged | PR #7 adds lock verification, SBOMs and dependency/license evidence. Runtime license review remains open. |
+| PostgreSQL backup/restore | In review | Open Draft PRs add encrypted Restic backup and non-destructive restore. |
+| Production deployment hardening | In review | Open Draft PRs add production Compose, secrets, TLS and monitoring configuration. |
 | External OAuth and SMTP | Configuration pending | Real provider credentials and end-to-end delivery tests are still required. |
 | Production operations | Not verified | No production infrastructure or recovery drill has been approved. |
 | Independent security review | Pending | Automated tests and focused reviews are not a certification. |
 
-### Open release pull requests
+### Open pull requests
 
-The current release work is intentionally split into a dependent sequence:
-
-| PR | Scope | Base | State |
-|---|---|---|---|
-| [#6](https://github.com/nazarmilkus1-ai/ORVEX/pull/6) | Audited player moderation | `main` | Draft · Open |
-| [#7](https://github.com/nazarmilkus1-ai/ORVEX/pull/7) | Reproducible dependency state and SBOM | `main` | Draft · Open |
-| [#8](https://github.com/nazarmilkus1-ai/ORVEX/pull/8) | Encrypted PostgreSQL backup and restore | PR #7 branch | Draft · Open |
-| [#9](https://github.com/nazarmilkus1-ai/ORVEX/pull/9) | Production deployment and secrets hardening | PR #8 branch | Draft · Open |
-
-**Required release order:** PR #6 → PR #7 → PR #8 → PR #9.
-
-PR #8 and PR #9 are stacked on their preceding branches. Their base branches must be updated only after the previous PR is merged and reviewed. Do not merge this chain out of order.
+The repository still has several open Draft pull requests, including backup/restore, production hardening, Paper 26.3 / Java 25 compatibility, and VPS diagnostics work. Check the [pull request list](https://github.com/nazarmilkus1-ai/ORVEX/pulls) for exact bases and current status before acting. Do not merge stacked pull requests out of order. PR #21 targets the removed browser application and is obsolete relative to PR #22.
 
 ### Verification snapshot
 
-The latest completed full staging verification on PR #9 exercised a disposable environment with:
+The latest recorded full staging verification, before removal of the earlier browser application, exercised a disposable environment with:
 
 - PostgreSQL migrations and API readiness.
 - Identity and authorization.
@@ -117,9 +104,9 @@ The latest completed full staging verification on PR #9 exercised a disposable e
 - Command queue, execution and result handling.
 - Single-use pairing and credential revocation.
 
-This proves the tested CI scenario on its recorded commit. It does not prove production readiness.
+The cleaned staging configuration in PR #22 removes the browser proxy and keeps API, Worker, PostgreSQL and Paper verification. This proves the tested CI scenario on its recorded commit. It does not prove production readiness.
 
-The latest README branch update is being validated by CI. Check the workflow badges above and the [Actions page](https://github.com/nazarmilkus1-ai/ORVEX/actions) for current results.
+Check the workflow badges above and the [Actions page](https://github.com/nazarmilkus1-ai/ORVEX/actions) for current results.
 
 ## ✦ Capabilities
 
@@ -164,7 +151,7 @@ External OAuth and SMTP flows require real provider configuration and end-to-end
 - JVM memory information.
 - TPS and MSPT telemetry.
 - Historical telemetry for supported metrics.
-- Live server log ingestion and Dashboard history.
+- Live server log ingestion and permission-checked API history.
 
 Log collection uses the Paper logging pipeline. Filtering is best-effort and cannot guarantee that every third-party plugin message is free of sensitive information.
 
@@ -179,9 +166,9 @@ Log collection uses the Paper logging pipeline. Filtering is best-effort and can
 
 The plugin is not a remote operating-system shell. ORVEX does not provide unrestricted host command execution or arbitrary host-file access through the Paper agent.
 
-### Player moderation — PR #6, in review
+### Player moderation — PR #6, merged
 
-The open moderation change adds:
+The moderation implementation adds:
 
 - Kick online players.
 - Ban and unban players by Minecraft UUID.
@@ -191,11 +178,11 @@ The open moderation change adds:
 - Durable action journal and replay protection.
 - Protection against overwriting bans created by other systems.
 
-A live kick still needs an end-to-end test with a connected Minecraft client. This feature is not part of the merged main line while PR #6 remains open.
+A live kick still needs an end-to-end test with a connected Minecraft client.
 
-### Backup and restore — PR #8, in review
+### Backup and restore — open Draft PRs
 
-The open backup change adds:
+The open backup changes add:
 
 - Encrypted Restic repositories.
 - PostgreSQL logical backup.
@@ -206,17 +193,17 @@ The open backup change adds:
 
 Production use still requires off-site storage, secure Restic password recovery, encrypted temporary storage, and a restore drill on the target infrastructure.
 
-### Deployment and observability — PR #9, in review
+### Deployment and observability — open Draft PRs
 
-The open deployment change adds:
+The open deployment changes add:
 
 - Production Docker Compose topology.
 - Caddy-managed HTTPS and certificate renewal.
 - File-backed Docker secrets.
 - Private PostgreSQL and backend network.
 - API and Worker health and metrics endpoints.
-- Optional Prometheus, Alertmanager and Grafana.
-- Operational dashboard and alert rules.
+- Optional Prometheus, Alertmanager and Grafana provisioning.
+- Operational monitoring views and alert rules.
 - Preflight checks for image digests and secret files.
 
 Real OAuth, SMTP and Alertmanager credentials are not included. The full monitoring runtime and external alert delivery still need verification.
@@ -227,8 +214,7 @@ ORVEX uses a modular backend organized around domain, application, and infrastru
 
 ```mermaid
 flowchart TB
-    Owner[Server owner or staff] --> Web[React Dashboard]
-    Web -->|HTTPS REST| API[Rust API]
+    Operator[Server owner or staff] -->|HTTPS REST| API[Rust API]
     API <--> DB[(PostgreSQL)]
     API <--> Queue[Outbox and Inbox]
     Queue <--> Worker[Rust Worker]
@@ -247,7 +233,6 @@ flowchart TB
 | Application | Rust | Use cases and application ports. |
 | Persistence | PostgreSQL 17, SQLx | Accounts, sessions, servers, events, metrics and audit data. |
 | Worker | Rust | Outbox processing and background delivery. |
-| Dashboard | React, TypeScript, Vite | Browser interface for owners and staff. |
 | Paper plugin | Java 21, Paper API, Gradle | Server-side agent and supported game operations. |
 | Agent transport | WebSocket over TLS | Authenticated server-to-platform communication. |
 | CI | GitHub Actions | Tests, builds, dependency verification and staging checks. |
@@ -260,29 +245,28 @@ ORVEX/
 ├── apps/
 │   ├── api/                       # Rust HTTP API and Agent Gateway
 │   ├── worker/                    # Background jobs and email delivery
-│   ├── dashboard/                 # React + TypeScript application
 │   └── paper-plugin/              # Paper server integration
 ├── crates/
 │   ├── domain/                    # Domain models and rules
 │   ├── application/               # Use cases and ports
 │   └── infrastructure-postgres/   # SQLx adapters and migrations
 ├── deploy/
-│   ├── staging/                   # Disposable staging environment
-│   ├── production/                # Production deployment templates
-│   └── backup/                    # Backup and restore tooling
+│   └── staging/                   # Disposable staging environment
 ├── docs/
 │   ├── security/                  # Security and migration notes
 │   └── legal/                     # License and dependency evidence
+├── scripts/                       # Dependency, notice and container-audit tooling
+├── tests/                         # Container-audit parser tests
 ├── .github/
 │   └── workflows/                 # CI pipelines
 └── README.md
 ```
 
-Some deployment and backup directories are introduced by open stacked pull requests. Their presence in those branches does not mean they are deployed or production-approved.
+Additional production deployment and backup tooling is introduced by open stacked Draft pull requests. Their presence in those branches does not mean they are deployed or production-approved.
 
 ## ✦ Connection lifecycle
 
-1. An owner creates a server entry in the Dashboard.
+1. An owner creates a server entry through `POST /api/v1/servers`.
 2. ORVEX creates a short-lived, single-use pairing token.
 3. The operator configures the Paper plugin with the API address and pairing token.
 4. The plugin exchanges the token for a server-specific credential.
@@ -303,7 +287,6 @@ These steps are intended for contributors and local testing. They are not a prod
 |---|---|
 | Rust | Stable toolchain, `rustfmt`, `clippy` |
 | PostgreSQL | 17 |
-| Node.js | 22 |
 | Java | 21 |
 | Gradle | 8.10.2 |
 | Minecraft server | Paper 1.21.4 for current integration tests |
@@ -318,7 +301,7 @@ cd ORVEX
 
 ### 2. Start PostgreSQL
 
-Create a development database and configure the API environment using [apps/api/.env.example](apps/api/.env.example). Set a local database URL, strong development-only signing secrets, TOTP encryption key, and allowed Dashboard origins.
+Create a development database and configure the API environment using [apps/api/.env.example](apps/api/.env.example). Set a local database URL, strong development-only signing secrets, TOTP encryption key, and allowed browser origins.
 
 Never reuse development secrets in staging or production.
 
@@ -334,27 +317,7 @@ The API validates its configuration, connects to PostgreSQL, applies embedded mi
 
 See [API documentation](apps/api/README.md) for environment variables and endpoint details.
 
-### 4. Run the Dashboard
-
-```bash
-cd apps/dashboard
-npm ci
-npm run dev
-```
-
-Configure `VITE_ORVEX_API_BASE_URL` when the API is not served from the same origin. Add the exact Dashboard origin to `ORVEX_CORS_ALLOWED_ORIGINS`.
-
-Useful checks:
-
-```bash
-npm run typecheck
-npm run build
-npm test
-```
-
-See [Dashboard documentation](apps/dashboard/README.md).
-
-### 5. Run the Worker
+### 4. Run the Worker
 
 Configure [apps/worker/.env.example](apps/worker/.env.example) with the database and SMTP settings.
 
@@ -364,7 +327,7 @@ cargo run -p orvex-worker
 
 A real SMTP relay is required for actual email delivery. Use a test mailbox and disposable credentials during development.
 
-### 6. Build the Paper plugin
+### 5. Build the Paper plugin
 
 ```bash
 gradle -p apps/paper-plugin clean build
@@ -372,7 +335,7 @@ gradle -p apps/paper-plugin clean build
 
 Follow [Paper plugin setup](apps/paper-plugin/README.md) to configure a test server and pairing flow.
 
-### 7. Run staging checks
+### 6. Run staging checks
 
 The disposable Compose environment and functional smoke scripts are maintained in [deploy/staging](deploy/staging/).
 
@@ -418,29 +381,23 @@ Do not publish credentials, tokens, private server data, or exploitable vulnerab
 
 ## ✦ Roadmap
 
-The product roadmap now lives in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
+The product roadmap lives in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
-It covers five delivery stages:
-
-1. Release foundation and Paper agent acceptance.
-2. Production deployment, monitoring, backups, provider integrations, security and legal review.
-3. Stable multi-server Paper operations, team administration, moderation and diagnostics.
-4. Automation, integrations and the future C.M.C. concept.
-5. Scale, resilience and ecosystem maturity.
-
-Each stage includes acceptance criteria. Planned capabilities are clearly separated from implemented work. The roadmap also records the current PR dependency chain and public production release gates.
+It records repository evidence, existing implementation work and acceptance gates; the product direction is under reconsideration and later phases are provisional. Planned capabilities are clearly separated from implemented work. The roadmap also lists open release pull requests and public production release gates.
 
 ## ✦ Documentation
 
 | Document | Description |
 |---|---|
 | [API README](apps/api/README.md) | API setup and configuration. |
-| [Dashboard README](apps/dashboard/README.md) | Frontend setup and development. |
+| [Worker README](apps/worker/README.md) | Worker setup and SMTP delivery. |
 | [Paper plugin README](apps/paper-plugin/README.md) | Plugin build and connection setup. |
 | [Staging guide](deploy/staging/README.md) | Disposable staging environment. |
-| [Migration release order](docs/security/MIGRATION_RELEASE_ORDER.md) | Required database migration sequence. |
+| [AI handoff](docs/AI_HANDOFF.md) | Current project context and operating rules. |
 | [Dependency license audit](docs/legal/DEPENDENCY_LICENSE_AUDIT.md) | Application dependency license evidence. |
-| [Container license triage](docs/legal/CONTAINER_IMAGE_LICENSE_TRIAGE.md) | Runtime image package review and unresolved items. |
+| [Container image license audit](docs/legal/CONTAINER_IMAGE_LICENSE_AUDIT.md) | Runtime image package audit history. |
+| [Third-party notices](docs/legal/THIRD_PARTY_NOTICES.md) | Generated API and Worker notices. |
+| [Dependency license inventory](docs/legal/DEPENDENCY_LICENSE_INVENTORY.md) | Generated Cargo and Gradle metadata inventory. |
 
 ## ✦ Contributing
 
@@ -452,12 +409,12 @@ Before submitting a change:
 2. Keep the change focused and explain its purpose.
 3. Add tests for behavior changes.
 4. Preserve account and server tenant isolation.
-5. Enforce permissions in the API and protocol, not only in the UI.
+5. Enforce permissions in the API and protocol, not only in a client.
 6. Never commit credentials, private keys, tokens, passwords, or production configuration.
 7. Run the relevant formatting, lint, test and build checks.
 8. Document operational limitations and migration ordering when applicable.
 
-For changes that affect database migrations, preserve the release order documented in [MIGRATION_RELEASE_ORDER.md](docs/security/MIGRATION_RELEASE_ORDER.md).
+For changes that affect database migrations, preserve safe migration ordering and document any dependency between changes.
 
 ## License and usage
 
@@ -472,7 +429,7 @@ Third-party dependency information is maintained in:
 - [Third-party notices](docs/legal/THIRD_PARTY_NOTICES.md)
 - [Dependency license inventory](docs/legal/DEPENDENCY_LICENSE_INVENTORY.md)
 - [Dependency license audit](docs/legal/DEPENDENCY_LICENSE_AUDIT.md)
-- [Container image license triage](docs/legal/CONTAINER_IMAGE_LICENSE_TRIAGE.md)
+- [Container image license audit](docs/legal/CONTAINER_IMAGE_LICENSE_AUDIT.md)
 
 Container operating-system packages require separate review. Their presence in an SBOM or notice archive is not, by itself, commercial distribution clearance.
 

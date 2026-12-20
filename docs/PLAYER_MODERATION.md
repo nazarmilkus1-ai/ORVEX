@@ -1,7 +1,7 @@
 # Player Moderation Architecture
 
-Status: implementation in progress for Issue #5  
-Target: Paper 1.21.4, Java 21, Agent Protocol v1
+Status: Implemented and merged in PR #6 (2026-12-17). Live connected-client kick acceptance remains outstanding.
+Target at implementation: Paper 1.21.4, Java 21, Agent Protocol v1. Compatibility work for Paper 26.3 and Java 25 is tracked separately in open Draft PR #12.
 
 ## Product boundary
 
@@ -21,7 +21,7 @@ Moderation actions are structured domain operations. They must never be translat
 - History reads require a dedicated `moderation.read` permission.
 - The authenticated session supplies actor and account IDs. Client-supplied actor/account IDs are ignored or rejected.
 - The API verifies that the server belongs to the active account before every read or write.
-- The API performs the permission check even when the Dashboard hides the control.
+- The API performs the permission check even when a client hides the control.
 - Owner protection and live permission resolution remain unchanged.
 
 ## API contract
@@ -89,30 +89,33 @@ All Bukkit/Paper mutations run on the server main thread.
 - Temporary bans use an absolute UTC expiry. The plugin must not silently convert an invalid or past expiry into a permanent ban.
 - The plugin does not collect or transmit IP addresses, chat, inventory, or player location.
 
-## Dashboard behavior
+## Client behavior
 
-The server moderation form is visible only with `players.moderate`. Recent history is visible only with `moderation.read`. The Dashboard accepts a UUID, action, reason, and optional ban expiry. Kick and ban require explicit browser confirmation.
+ORVEX does not currently ship a browser client; API clients call the documented endpoints directly.
 
-Before submitting an action, the Dashboard displays the selected server, player UUID, action, reason, and expiry for explicit confirmation. The Dashboard shows queued, running, succeeded, failed, expired, and unknown states distinctly.
+If a client presents moderation controls, it should:
 
-A player leaving the server between selection and execution is handled by the API/plugin result, not assumed to be a successful kick.
+- show mutation controls only for actors with `players.moderate` and history only for actors with `moderation.read`, while treating the API permission check as authoritative;
+- accept a player UUID, action, reason, and optional ban expiry;
+- require explicit confirmation for kick and ban, displaying the selected server, player UUID, action, reason, and expiry before submission;
+- distinguish queued, running, succeeded, failed, expired, and unknown states rather than assuming success before the API confirms it;
+- rely on the API/plugin result if a player leaves between selection and execution.
 
 ## Test requirements
 
 - API: permission denial, account isolation, server isolation, input validation, atomic queue/audit writes, atomic result/audit writes, and action expiry.
 - Agent: active-connection fencing, receipt vs result semantics, redelivery, duplicate IDs, stale messages, and reconnect behavior.
 - Paper: online kick, offline kick failure, permanent ban, temporary ban, unban, main-thread execution, and duplicate action handling.
-- Dashboard: role-based visibility, explicit confirmation, reason validation, and every action state.
-- Full Rust, Dashboard, Paper Plugin, and staging Container Build checks must pass before the feature is considered complete. The staging smoke test must exercise the real Paper plugin, including moderation operations.
+- Client contract: role-based control visibility, explicit confirmation, reason validation, and representation of every action state when a client is implemented.
+- Full Rust, Paper Plugin, container-build and staging checks must pass before a related change is considered complete. The staging smoke test must exercise the real Paper plugin, including moderation operations.
 
 ## Current validation
 
-- Rust CI passed: formatting, strict Clippy, and the full workspace test suite.
+- PR #6 merged into `main` on 2026-12-17 after Rust CI passed: formatting, strict Clippy, and the full workspace test suite.
 - PostgreSQL-backed API integration coverage verifies action creation, permission checks, account isolation, WebSocket delivery, receipt acknowledgement, final result persistence, and audit records.
-- Dashboard CI passed.
-- Paper Plugin CI passed.
-- Container Build passed on the latest PR head. Disposable Compose startup, API/Dashboard readiness, database migrations, identity lifecycle, and the real Paper 1.21.4 integration all passed.
-- The latest staging smoke test passed end to end. It issued UUID ban and unban requests through the API, Agent WebSocket, and Paper plugin, verified the local Paper ban list, and checked moderation history.
+- Paper Plugin CI passed, including shading, SBOM generation, and artifact inspection.
+- Container Build and disposable staging checks passed on the tested PR head. Disposable Compose startup, API readiness, database migrations, identity lifecycle, and the real Paper 1.21.4 integration all passed.
+- The staging smoke test exercised UUID ban and unban requests through the API, Agent WebSocket, and Paper plugin, verified the local Paper ban list, and checked moderation history.
 - A live-player kick is not yet covered by the staging smoke test because it requires a connected test client. Kick behavior remains covered by API validation and plugin-level execution paths, but full live-player verification is outstanding.
 
 ## Release boundary

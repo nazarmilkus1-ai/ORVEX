@@ -4,13 +4,13 @@
 > Last reviewed: 2026-12-20  
 > Scope: product, platform, Paper agent, operations and release readiness.
 
-This roadmap records intended direction and acceptance gates. It is not a delivery-date commitment. Status describes repository evidence and open pull requests, not production deployment.
+This roadmap records repository evidence, existing implementation work and acceptance gates. It is not a delivery-date commitment and does not approve a new product concept: the product direction is under reconsideration after removal of the old browser application. Phases 2–4 are provisional ideas pending a user-approved direction.
 
-## Product direction
+## Product direction — under reconsideration
 
-ORVEX is a control plane for owners and staff who operate one or more Minecraft Paper servers. It brings server connectivity, health, player activity, team access, supported operations, audit history and recovery workflows into one product.
+The previous direction framed ORVEX as a control plane for owners and staff who operate one or more Minecraft Paper servers, bringing server connectivity, health, player activity, team access, supported operations, audit history and recovery workflows into one browser product. The browser application that embodied that direction has been removed in Draft PR #22, and no replacement interface or product concept is approved.
 
-ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or replacement for in-game permission plugins.
+The retained technical work includes the Rust API and Worker, PostgreSQL persistence, the outbound Paper plugin agent, and the reproducible build/audit pipeline. ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or replacement for in-game permission plugins.
 
 ## Status legend
 
@@ -26,16 +26,16 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 | Track | Current state | Next acceptance gate |
 |---|---|---|
-| Identity and access | Done in development line | Release-chain review and regression checks |
-| Paper connectivity and telemetry | Done in development line | Live acceptance on Paper 26.3 / Java 25 |
-| Command operations | Done in development line | Retry, timeout, restart and reconnect tests |
-| Player moderation | In review | Live kick/ban/unban test with connected client |
-| Reproducible builds and SBOM | In review | Review exact-head artifacts and dependency policy |
-| PostgreSQL backup/restore | In review | External restore drill on isolated recovery host |
-| Production deployment and monitoring | In review | Host baseline, TLS, secrets, alerts and rollback |
-| SMTP and OAuth | In progress | Real email delivery and browser-based OAuth tests |
+| Identity and access | Merged in `main` | Release-chain review and regression checks |
+| Paper connectivity and telemetry | Merged in `main` | Live acceptance on Paper 26.3 / Java 25 |
+| Command operations | Merged in `main` | Retry, timeout, restart and reconnect tests |
+| Player moderation | Merged in PR #6; live client kick acceptance open | Live kick/ban/unban test with connected client |
+| Reproducible builds and SBOM | Merged in PR #7; runtime license review open | Review exact-head artifacts and dependency policy |
+| PostgreSQL backup/restore | In review (open Draft PRs) | External restore drill on isolated recovery host |
+| Production deployment and monitoring | In review (open Draft PRs) | Host baseline, TLS, secrets, alerts and rollback |
+| SMTP and OAuth | In progress | Real email delivery and OAuth tests |
 | Security and legal assurance | In progress | Runtime license review and independent assessment |
-| Product expansion | Planned | Prioritize from operator feedback after stable Paper release |
+| Product expansion | Planned; direction under review | Define an approved product direction before implementation |
 
 ## Phase 0 — Stabilize the release foundation
 
@@ -44,15 +44,15 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 ### 0.1 Release-chain integrity
 
 - [x] Moderation foundation merged into the development line (PR #6).
-- [x] Reproducible dependency and container-audit work prepared in PR #7.
-- [x] PostgreSQL backup/restore built on PR #7 in PR #8.
-- [x] Production hardening and backup safeguards integrated in PR #16.
-- [ ] Review the complete stacked diff from main through PR #7 → PR #8 → PR #16.
+- [x] Reproducible dependency and container-audit work merged into `main` (PR #7).
+- [x] PostgreSQL backup/restore prepared in open Draft PR #8.
+- [x] Production hardening and backup safeguards prepared in open Draft PR #16.
+- [ ] Review the remaining release stack from `main` through the open backup and deployment Draft PRs.
 - [ ] Resolve review feedback and confirm migration ordering.
 - [ ] Re-run exact-head CI after every base update or merge.
 - [ ] Retire superseded branches only after confirming no unique work is lost.
 
-**Acceptance:** one unambiguous dependency order; reviewed changes against correct bases; Rust, Dashboard, Paper Plugin and Container Build pass on the final candidate SHA; staging passes on that same SHA; no undocumented migration dependency remains.
+**Acceptance:** one unambiguous dependency order; reviewed changes against correct bases; Rust, Paper Plugin and Container Build pass on the final candidate SHA; staging passes on that same SHA; no undocumented migration dependency remains.
 
 ### 0.2 Paper agent acceptance
 
@@ -71,8 +71,8 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 ### 0.3 Build and dependency integrity
 
-- [x] Pin production container base images by digest in the release-hardening branch.
-- [x] Generate SPDX SBOMs and runtime audit bundles for API, Worker and Dashboard.
+- [x] Pin API and Worker runtime and builder base images by digest.
+- [x] Generate SPDX SBOMs and runtime audit bundles for API and Worker.
 - [x] Add reproducibility and audit parser tests.
 - [ ] Review remaining dependency and runtime-package findings.
 - [ ] Document a repeatable dependency update policy.
@@ -87,8 +87,8 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 ### 1.1 Deployment and secrets
 
-- [x] Production Compose and preflight contracts added in PR #16.
-- [x] File-backed secret handling and private service-network design added.
+- [x] Production Compose and preflight contracts prepared in open Draft PR #16.
+- [x] File-backed secret handling and private service-network design prepared in open Draft PRs.
 - [ ] Verify a real host against the production host checklist.
 - [ ] Configure DNS, HTTPS, certificate renewal and firewall policy.
 - [ ] Verify image digests and secret ownership/modes on the target host.
@@ -99,9 +99,9 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 ### 1.2 Backup, restore and disaster recovery
 
-- [x] Encrypted PostgreSQL backup/restore and retention checks in CI.
-- [x] Backup failure notification service contract.
-- [x] Backup freshness watchdog and systemd timer contract.
+- [x] Encrypted PostgreSQL backup/restore and retention checks prepared in open Draft PR #8.
+- [x] Backup failure notification service contract prepared in open Draft PRs.
+- [x] Backup freshness watchdog and systemd timer contract prepared in open Draft PRs.
 - [ ] Configure a protected notification endpoint and test delivery.
 - [ ] Install backup and freshness timers on the approved host.
 - [ ] Configure independent monitoring for host/timer failure.
@@ -134,15 +134,14 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 - [ ] Verify account linking and unlinking.
 - [ ] Add provider outage and retry tests.
 
-**Acceptance:** real verification/recovery emails arrive; OAuth login and account linking pass browser tests; provider secrets never enter source control or the Dashboard.
+**Acceptance:** real verification/recovery emails arrive; OAuth login and account linking pass flow tests; provider secrets never enter source control or client applications.
 
 ### 1.5 Security and legal assurance
 
 - [x] Password hashing, session rotation, TOTP and recovery codes.
 - [x] Account/server-scoped authorization and audit for supported operations.
 - [x] Rate limits and bounded command handling.
-- [ ] Complete Debian runtime package license review.
-- [ ] Complete Alpine/NGINX/tzdata runtime package review.
+- [ ] Complete Debian runtime package license review for API and Worker.
 - [ ] Validate notice obligations and SPDX expressions with evidence.
 - [ ] Complete an independent security assessment.
 - [ ] Triage findings, fix blockers and repeat affected tests.
@@ -150,9 +149,11 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 **Acceptance:** no critical/high security finding is accepted without a documented decision; third-party license conclusions are evidence-based; reviews are not described as complete before sign-off.
 
-## Phase 2 — Stable Paper operations product
+## Phase 2 — Stable Paper operations product (provisional)
 
-**Goal:** make owner and staff workflows coherent and dependable across multiple servers.
+**Goal:** if a new product direction is approved, make owner and staff workflows coherent and dependable across multiple servers. Items below are provisional and are not approved requirements.
+
+The repository currently ships no browser interface. Any replacement interface requires a separately approved product direction.
 
 ### 2.1 Server fleet experience
 
@@ -182,7 +183,7 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 ### 2.3 Moderation and player operations
 
-- [x] Kick, ban and unban implementation in review.
+- [x] Kick, ban and unban implementation merged in PR #6.
 - [ ] Complete live Paper client acceptance.
 - [ ] Searchable moderation history and filters.
 - [ ] UUID-first player identity views and name history where available.
@@ -231,7 +232,7 @@ ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or 
 
 ### 3.3 C.M.C. — future AI-assisted server operations
 
-**Status: concept only.** C.M.C. is a future capability for connecting an AI assistant to a server. Its interaction model and implementation are not designed or committed.
+**Status: concept only.** C.M.C. (`c.m.c.`) is an unapproved placeholder name for a possible AI assistant connected to a Minecraft server. Its interaction model, permissions, requirements and implementation are not designed or committed.
 
 - [ ] Define supported read-only information sources.
 - [ ] Define a permission model separate from ordinary chat.
@@ -285,17 +286,24 @@ Until these gates are signed off, ORVEX remains pre-release and must not be desc
 
 ## Current release dependency chain
 
-GitHub state checked on 2026-12-20:
+GitHub state checked on 2026-12-20 (`main` at `aaa90410ce0e1f02f049fff2af7d524312b4341747007f8b33937241930bbfa3`):
 
 | Pull request | Scope | Base | State |
 |---|---|---|---|
-| [#7](https://github.com/nazarmilkus1-ai/ORVEX/pull/7) | Reproducible dependency locks and container audit | main | Open · Draft |
-| [#8](https://github.com/nazarmilkus1-ai/ORVEX/pull/8) | Encrypted PostgreSQL backup/restore | PR #7 branch | Open · Draft |
-| [#16](https://github.com/nazarmilkus1-ai/ORVEX/pull/16) | Production hardening and backup safeguards | PR #8 branch | Open · Draft |
+| [#6](https://github.com/nazarmilkus1-ai/ORVEX/pull/6) | Audited player moderation | main | Merged 2026-12-17 |
+| [#7](https://github.com/nazarmilkus1-ai/ORVEX/pull/7) | Reproducible dependency locks and container audit | main | Merged 2026-12-19 |
+| [#13](https://github.com/nazarmilkus1-ai/ORVEX/pull/13) | Owner-triggered PR rebase workflow | main | Merged 2026-12-17 |
+| [#8](https://github.com/nazarmilkus1-ai/ORVEX/pull/8) | Encrypted PostgreSQL backup/restore | dependency-lock branch | Open · Draft |
+| [#9](https://github.com/nazarmilkus1-ai/ORVEX/pull/9) | Production deployment hardening and secrets | PR #8 branch | Open · Draft |
+| [#14](https://github.com/nazarmilkus1-ai/ORVEX/pull/14) | Production hardening, monitoring and release workflow | PR #8 branch | Open · Draft |
+| [#15](https://github.com/nazarmilkus1-ai/ORVEX/pull/15) | Backup credentials and libpq service integration | PR #8 branch | Open · Draft |
+| [#16](https://github.com/nazarmilkus1-ai/ORVEX/pull/16) | Production hardening with backup safeguards | PR #8 branch | Open · Draft |
+| [#12](https://github.com/nazarmilkus1-ai/ORVEX/pull/12) | Paper 26.3 and Java 25 compatibility | PR #9 branch | Open · Draft |
+| [#22](https://github.com/nazarmilkus1-ai/ORVEX/pull/22) | Remove old browser application and hand off development | main | Open · Draft |
 
-All four CI workflows passed on PR #16 HEAD 4b41d9a42b76309082b76b643c5a939993e7a97d8945fbef8634ebf8dfc685ee. Container Build completed 8/8 jobs and its disposable Paper staging lifecycle passed. This is CI/staging evidence, not production acceptance or legal clearance.
+Open Draft PRs #10 and #11 add private VPS diagnostics and admin tooling; they are outside the ORVEX release path. PR #21 targets the removed browser application and is obsolete relative to PR #22.
 
-The PRs remain unmerged. Do not merge out of order. Recheck GitHub before acting because branch state can change.
+PRs #6, #7 and #13 are merged; the remaining stack is unmerged. Do not merge stacked pull requests out of order. Recheck exact heads and CI on GitHub before acting because branch state can change. Passing CI on another head or branch is not acceptance evidence for a later candidate.
 
 ## Active acceptance issues
 
@@ -306,7 +314,7 @@ The following GitHub issues turn the highest-priority release gates into indepen
 | [#17 Live Paper acceptance](https://github.com/nazarmilkus1-ai/ORVEX/issues/17) | Integration | Verify pairing, telemetry, moderation and revocation with a real connected client on Paper 26.3 / Java 25. |
 | [#18 External PostgreSQL recovery drill](https://github.com/nazarmilkus1-ai/ORVEX/issues/18) | Recovery | Restore an exact encrypted off-host snapshot on a separate isolated host and measure RPO/RTO. |
 | [#19 SMTP and OAuth acceptance](https://github.com/nazarmilkus1-ai/ORVEX/issues/19) | Providers | Verify real email delivery and browser-based OAuth flows using dedicated test identities. |
-| [#20 Runtime container license review](https://github.com/nazarmilkus1-ai/ORVEX/issues/20) | Legal | Review Debian and Alpine runtime packages, notice obligations and unresolved SPDX identifiers. |
+| [#20 Runtime container license review](https://github.com/nazarmilkus1-ai/ORVEX/issues/20) | Legal | Review Debian runtime packages, notice obligations and unresolved SPDX identifiers. |
 
 These issues are open work items, not completed capabilities. Close each only after its acceptance criteria and evidence are recorded.
 

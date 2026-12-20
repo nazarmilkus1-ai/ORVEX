@@ -81,17 +81,6 @@ def cargo_inventory(path: Path) -> tuple[list[tuple[str, str, str]], int]:
     return sorted(set(rows)), workspace_count
 
 
-def npm_inventory(path: Path) -> list[tuple[str, str, str]]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    rows = []
-    for package_path, package in data.get("packages", {}).items():
-        if not package_path.startswith("node_modules/") or not package.get("version"):
-            continue
-        name = package.get("name") or package_path.removeprefix("node_modules/")
-        rows.append((name, package["version"], license_value(package.get("license"))))
-    return sorted(set(rows))
-
-
 def gradle_inventory(path: Path) -> list[tuple[str, str, str]]:
     data = json.loads(path.read_text(encoding="utf-8"))
     rows = []
@@ -124,17 +113,15 @@ def render_table(rows: list[tuple[str, str, str]]) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--cargo-metadata", type=Path, required=True)
-    parser.add_argument("--npm-lock", type=Path, required=True)
     parser.add_argument("--gradle-sbom", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
-    for path in (args.cargo_metadata, args.npm_lock, args.gradle_sbom):
+    for path in (args.cargo_metadata, args.gradle_sbom):
         if not path.is_file():
             raise SystemExit(f"Required inventory input is missing: {path}")
 
     cargo_rows, workspace_count = cargo_inventory(args.cargo_metadata)
-    npm_rows = npm_inventory(args.npm_lock)
     gradle_rows = gradle_inventory(args.gradle_sbom)
 
     sections = [
@@ -146,12 +133,11 @@ def main() -> None:
         "## Summary",
         "",
         f"- Cargo third-party packages: {len(cargo_rows)} ({workspace_count} local workspace packages excluded).",
-        f"- npm packages: {len(npm_rows)}.",
         f"- Gradle runtime SBOM components: {len(gradle_rows)}.",
         "",
     ]
 
-    for ecosystem, rows in (("Cargo", cargo_rows), ("npm", npm_rows), ("Gradle runtime", gradle_rows)):
+    for ecosystem, rows in (("Cargo", cargo_rows), ("Gradle runtime", gradle_rows)):
         counts = Counter(license_text for _, _, license_text in rows)
         missing = counts.get("UNDECLARED", 0)
         sections.extend([
@@ -174,13 +160,11 @@ def main() -> None:
         "## Lockfile and component inventory digests",
         "",
         f"- Cargo.lock SHA-256: `{sha256(Path('Cargo.lock'))}`",
-        f"- Dashboard package-lock.json SHA-256: `{sha256(args.npm_lock)}`",
         f"- Paper runtime component inventory SHA-256: `{gradle_sbom_digest(args.gradle_sbom)}`",
         "",
         "## Scope and limitations",
         "",
         "- Cargo entries are third-party packages in the resolved Cargo metadata graph. Local ORVEX workspace packages are counted separately and omitted from the third-party table.",
-        "- npm entries are the resolved packages recorded in package-lock.json.",
         "- Gradle entries come from the Paper plugin runtime CycloneDX SBOM. Build-time Gradle plugins and compile-only server APIs require separate review.",
         "- An SPDX expression or license label in package metadata is a discovery aid, not proof that the exact license text, copyright notices, or distribution conditions have been satisfied.",
         "- Missing or ambiguous metadata must be reviewed against upstream source and the exact resolved artifact. Do not infer a license from a package name.",

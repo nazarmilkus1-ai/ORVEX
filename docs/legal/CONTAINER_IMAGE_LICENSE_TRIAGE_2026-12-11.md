@@ -1,14 +1,15 @@
-# Container image license triage. Fresh audit 2026-12-11
+# Container image license triage — API and Worker, fresh audit 2026-12-11
+
+> Historical snapshot. Later exact-head API/Worker refreshes are recorded in [CONTAINER_IMAGE_LICENSE_AUDIT.md](CONTAINER_IMAGE_LICENSE_AUDIT.md). This page covers only the API and Worker Debian runtime images.
 
 ## Scope
 
-This report reviews the final-runtime SPDX 2.3 SBOMs, package inventories, and extracted legal texts from Container Build workflow run [48860104258](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48860104258), commit `e24beedbaed57e70bb7ee748518cf074eed650574ded18f283b995efd76abcc6`.
+This report reviews the final-runtime SPDX 2.3 SBOMs, package inventories, and extracted legal texts for the API and Worker images from Container Build workflow run [48860104258](https://github.com/nazarmilkus1-ai/ORVEX/actions/runs/48860104258), commit `e24beedbaed57e70bb7ee748518cf074eed650574ded18f283b995efd76abcc6`.
 
 | Image | Runtime packages | No usable expression | Packages with unresolved LicenseRef | Audit review flags | Extracted legal texts | Artifact |
 |---|---:|---:|---:|---:|---:|---:|
 | API | 106 | 21 | 79 | 103 | 105 | `16561778022` |
 | Worker | 91 | 15 | 68 | 89 | 90 | `16560699088` |
-| Dashboard | 68 | 6 | 9 | 41 | 5 | `16561468815` |
 
 The counts are scanner findings, not counts of incompatible packages. In particular, the broad `MANUAL REVIEW` bucket includes package metadata that combines licenses for many source files and non-SPDX identifiers. It does not mean that all flagged packages are prohibited or that all their files are under every listed license.
 
@@ -16,7 +17,7 @@ The audit inspected the final runtime filesystems. It did not infer license gran
 
 ## Evidence-backed candidates
 
-These candidates are supported by copyright/license texts extracted from the same package versions in the current runtime audit bundles or by the previously recorded exact-version review. They remain candidates until installed-file scope is mapped.
+These candidates are supported by copyright/license texts extracted from the same package versions in the current runtime audit bundles. They remain candidates until installed-file scope is mapped.
 
 | Image/package | Current version | Evidence and candidate | Limitation |
 |---|---|---|---|
@@ -33,7 +34,6 @@ These candidates are supported by copyright/license texts extracted from the sam
 | API + Worker: `libc6`, `libc-bin` | `2.36-9+deb12u14` | glibc notice identifies LGPL-2.1-or-later for the main C library and separate terms for utilities and individual files. | Package-wide blanket mapping is unsafe. |
 | API + Worker: `libgnutls30` | `3.7.9-2+deb12u7` | Debian notice identifies LGPL-2.1-or-later for the main library and separate terms for GnuTLS Extra, utilities, and other components. | Confirm installed binary contents against component boundaries. |
 | API: MIT Kerberos runtime packages | `1.20.1-2+deb12u5` | Extracted copyright notices contain an MIT-style grant and additional source-file terms. | Applies only to files covered by the grant; map each installed shared object to its source section. |
-| Dashboard: `nginx` and four packaged modules | `1.27.5-r1`; njs `1.27.5.0.8.10-r1` | Five extracted Alpine COPYRIGHT files contain two-condition BSD-style redistribution terms. Candidate: BSD-2-Clause for covered code. | Confirm exact Alpine source package and file-level scope, including bundled components. |
 
 ## Exact entries still requiring source-to-binary review
 
@@ -85,19 +85,6 @@ The current inventory has 15 package records without a usable expression:
 - `libtasn1-6 4.19.0-2+deb12u1`
 - `tzdata 2026f-0+deb12u1`
 
-### Dashboard
-
-The six package records without a usable expression are:
-
-- `nginx 1.27.5-r1`
-- `nginx-module-geoip 1.27.5-r1`
-- `nginx-module-image-filter 1.27.5-r1`
-- `nginx-module-njs 1.27.5.0.8.10-r1`
-- `nginx-module-xslt 1.27.5-r1`
-- `tzdata 2025b-r0`
-
-The extracted Nginx copyright files support a BSD-2-Clause candidate for the covered code. The Alpine tzdata record still lacks an extracted matching copyright notice. Dashboard also has unresolved custom identifiers for `aom-libs`, `libmd`, and `xz-libs`; the exact source-package versions and file-level terms need evidence. The five legal texts extracted from this image are the Nginx copyright files only.
-
 ## Release controls
 
 1. Do not replace `LicenseRef` or `NOASSERTION` values with guessed SPDX identifiers.
@@ -105,7 +92,7 @@ The extracted Nginx copyright files support a BSD-2-Clause candidate for the cov
 3. Complete file-level source mapping for the unresolved packages and record the exact evidence and source version.
 4. Check required notices, attribution, source-offer, and corresponding-source obligations for each license actually applying to distributed files.
 5. Re-run final-image SBOM and notice extraction after any base image, package set, or Dockerfile change.
-6. Keep all three images uncleared for proprietary commercial distribution until the file-level review and required-notice checks are complete.
+6. Keep both images uncleared for proprietary commercial distribution until the file-level review and required-notice checks are complete.
 
 ## Disposition
 
