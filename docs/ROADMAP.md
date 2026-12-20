@@ -4,13 +4,17 @@
 > Last reviewed: 2026-12-20  
 > Scope: product, platform, Paper agent, operations and release readiness.
 
-This roadmap records repository evidence, existing implementation work and acceptance gates. It is not a delivery-date commitment and does not approve a new product concept: the product direction is under reconsideration after removal of the old browser application. Phases 2–4 are provisional ideas pending a user-approved direction.
+This roadmap records repository evidence, existing implementation work and acceptance gates. It is not a delivery-date commitment. On 2026-12-20 the project owner confirmed the directional concept that ORVEX is a modular operations overlay above Pelican, not a replacement for Pelican; see [PRODUCT_CONCEPT.md](PRODUCT_CONCEPT.md). First modules, Pelican integration details and any operator interface are not yet approved, so Phases 2–4 remain provisional and implementation must not start without a selected module.
 
-## Product direction — under reconsideration
+## Product direction — modular overlay on Pelican (directional)
 
-The previous direction framed ORVEX as a control plane for owners and staff who operate one or more Minecraft Paper servers, bringing server connectivity, health, player activity, team access, supported operations, audit history and recovery workflows into one browser product. The browser application that embodied that direction has been removed in Draft PR #22, and no replacement interface or product concept is approved.
+The old standalone browser application was removed in Draft PR #22. The recorded direction is that ORVEX complements Pelican:
 
-The retained technical work includes the Rust API and Worker, PostgreSQL persistence, the outbound Paper plugin agent, and the reproducible build/audit pipeline. ORVEX is not a game-server host, VPS provider, general-purpose remote shell, or replacement for in-game permission plugins.
+- **Pelican stays the source of truth** for server lifecycle, console, files, plugins, configuration, server backups and base user/server management.
+- **ORVEX adds cross-server and Paper-aware modules** such as fleet health and alerts, player moderation, incident/audit correlation, notifications and safe approved operations.
+- **ORVEX does not clone Pelican** — no second console, file manager, plugin manager, server-backup manager or server lifecycle UI — and does not provide a general-purpose remote shell.
+
+The retained technical foundation includes the Rust API and Worker, PostgreSQL persistence, the outbound Paper plugin agent, and the reproducible build/audit pipeline. No product Pelican adapter or replacement operator interface exists yet; the `server-control` MCP service is agent/VPS tooling, not product integration. Selecting the first module and defining the Pelican integration boundary are pending user decisions.
 
 ## Status legend
 
@@ -35,7 +39,9 @@ The retained technical work includes the Rust API and Worker, PostgreSQL persist
 | Production deployment and monitoring | In review (open Draft PRs) | Host baseline, TLS, secrets, alerts and rollback |
 | SMTP and OAuth | In progress | Real email delivery and OAuth tests |
 | Security and legal assurance | In progress | Runtime license review and independent assessment |
-| Product expansion | Planned; direction under review | Define an approved product direction before implementation |
+| Pelican product integration | Not started; concept only | Approve supported API/auth/webhook contract and server/user mapping |
+| Operator surface | Not implemented; not selected | Approve a thin module surface only after module selection; do not clone Pelican |
+| Product expansion | Directional concept recorded: modular overlay above Pelican | Select first module and integration boundary before implementation |
 
 ## Phase 0 — Stabilize the release foundation
 
@@ -149,39 +155,36 @@ The retained technical work includes the Rust API and Worker, PostgreSQL persist
 
 **Acceptance:** no critical/high security finding is accepted without a documented decision; third-party license conclusions are evidence-based; reviews are not described as complete before sign-off.
 
-## Phase 2 — Stable Paper operations product (provisional)
+## Phase 2 — Pelican-overlay modules (provisional)
 
-**Goal:** if a new product direction is approved, make owner and staff workflows coherent and dependable across multiple servers. Items below are provisional and are not approved requirements.
+**Goal:** if the project owner selects a first module and approves the Pelican integration contract, deliver cohesive modules above Pelican without duplicating its infrastructure surfaces. Every item below is provisional and requires explicit selection; no operator interface is approved.
 
-The repository currently ships no browser interface. Any replacement interface requires a separately approved product direction.
+The repository ships no operator interface. Pelican remains authoritative for lifecycle, console, files, plugins, configuration, server backups and base user/server management. Raw operations should link to Pelican; ORVEX must not scrape the Pelican UI or store Pelican credentials in the Paper plugin.
 
-### 2.1 Server fleet experience
+### 2.1 Pelican integration contract (decision required)
 
-- [ ] Multi-server overview with connection and health state.
-- [ ] Server grouping, labels and operator notes.
-- [ ] Server detail views for performance, players, logs and recent actions.
+- [ ] Confirm supported Pelican versions and authentication model (application vs server API keys, least privilege, rotation).
+- [ ] Define mapping between ORVEX servers and Pelican server UUIDs, and between Pelican users/roles and ORVEX actors.
+- [ ] Inventory available webhooks/events and define polling fallback, retries, idempotency and rate limits.
+- [ ] Define which infrastructure actions ORVEX may request through the Pelican API and which remain deep links to Pelican.
+- [ ] Select operator surface (thin module UI, Pelican extension/embed, CLI, chat bot or combination) before any interface work.
+- [ ] Document trust boundary, secret storage, self-hosted/hosted model, retention and data ownership.
+
+**Acceptance:** an approved boundary document and threat model exist before adapter code; the contract does not duplicate Pelican state or expose broader credentials than the selected module needs.
+
+### 2.2 Fleet health, alerts and summaries (proposed first module)
+
+- [ ] Multi-server overview combining Pelican server state with Paper agent health.
+- [ ] TPS/MSPT, memory, players, connection freshness and stale-backup signals where available.
+- [ ] Labels/groups and operator notes for servers owned by the same team.
+- [ ] Actionable alerts and summaries through Telegram, Discord, email or webhooks after provider review.
 - [ ] Maintenance state and planned maintenance notices.
-- [ ] Safe, actionable connection diagnostics.
-- [ ] Paper agent compatibility checks.
-- [ ] Guided first-server onboarding.
+- [ ] Safe connection diagnostics and Paper agent compatibility checks.
+- [ ] Guided first-server onboarding after the module and surface are approved.
 
-**Acceptance:** an owner connects and identifies multiple servers from one account; disconnected and unhealthy states are distinguishable; setup errors offer safe next steps.
+**Acceptance:** an owner can distinguish healthy, degraded, disconnected and stale state across servers in one approved surface; alerts contain context and do not claim unsupported certainty; setup errors offer safe next steps.
 
-### 2.2 Team administration
-
-- [x] Multiple account memberships and owner-managed roles.
-- [x] API-enforced permission checks.
-- [x] Staff invitation and membership foundations.
-- [ ] Review permission coverage for every new operation.
-- [ ] Publish a permission matrix.
-- [ ] Add role preview and safe role editing.
-- [ ] Add invitation expiry, resend and revocation UX.
-- [ ] Add staff activity views and session revocation controls.
-- [ ] Prevent removal of the last owner.
-
-**Acceptance:** owners delegate without sharing credentials; staff cannot cross account boundaries; sensitive role and membership changes are auditable.
-
-### 2.3 Moderation and player operations
+### 2.3 Moderation and player operations (existing foundation)
 
 - [x] Kick, ban and unban implementation merged in PR #6.
 - [ ] Complete live Paper client acceptance.
@@ -191,19 +194,32 @@ The repository currently ships no browser interface. Any replacement interface r
 - [ ] Clear handling for bans managed by external plugins.
 - [ ] Define appeal workflow requirements before implementation.
 
-**Acceptance:** every action records actor, target UUID, server, reason, time and outcome; failed or externally overridden actions are visible; UI does not claim success before server confirmation.
+**Acceptance:** every action records actor, target UUID, server, reason, time and outcome; failed or externally overridden actions are visible; no surface claims success before server confirmation.
 
-### 2.4 Logs, events and diagnostics
+### 2.4 Incident timeline and audit correlation
 
 - [x] Live log ingestion and permission-checked history.
+- [ ] Correlate Pelican lifecycle/user events with Paper logs, command, moderation and connection history.
 - [ ] Filters by server, time, severity and source.
-- [ ] Correlation across command, moderation and connection history.
 - [ ] Export with explicit time range and permission checks.
 - [ ] Retention and deletion controls.
 - [ ] Diagnostics bundles that redact tokens, secrets and sensitive player data.
 - [ ] Request IDs and trace correlation in operator-facing errors.
 
-**Acceptance:** operators investigate incidents without unrestricted host access; exports follow permissions and retention; sensitive values are excluded by default.
+**Acceptance:** operators investigate incidents across Pelican and Paper context without unrestricted host access; exports follow permissions and retention; sensitive values are excluded by default.
+
+### 2.5 Access and approval model (decision required)
+
+- [x] Multiple account memberships and owner-managed roles.
+- [x] API-enforced permission checks.
+- [x] Staff invitation and membership foundations.
+- [ ] Decide whether ORVEX identity/roles remain standalone, map to Pelican users/roles, or both; avoid duplicate account administration without justification.
+- [ ] Review permission coverage for every new operation and publish a permission matrix.
+- [ ] Add role preview, safe editing, invitation expiry/resend/revocation and staff activity views after the surface is approved.
+- [ ] Prevent removal of the last owner.
+- [ ] Define explicit approval and audit requirements for disruptive actions requested through Pelican or the Paper agent.
+
+**Acceptance:** owners delegate without sharing credentials; staff cannot cross account boundaries; identity is not duplicated unless explicitly approved; sensitive changes are auditable.
 
 ## Phase 3 — Automation and ecosystem
 
@@ -211,6 +227,7 @@ The repository currently ships no browser interface. Any replacement interface r
 
 ### 3.1 Operational automation
 
+- [ ] Route infrastructure actions only through an approved Pelican API contract or typed Paper operations; no panel scraping or second console.
 - [ ] Design scheduled and event-triggered workflows.
 - [ ] Define approval requirements for disruptive actions.
 - [ ] Add dry-run/preview for supported bulk operations.
@@ -329,4 +346,4 @@ These issues are open work items, not completed capabilities. Close each only af
 
 ---
 
-**Roadmap principle:** secure, verifiable server operations first; automation and expansion after the core Paper product is dependable.
+**Roadmap principle:** secure, verifiable server operations first; automation and expansion after the selected overlay modules are dependable. ORVEX complements Pelican and must not become a second hosting panel.

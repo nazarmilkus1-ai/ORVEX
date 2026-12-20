@@ -11,13 +11,20 @@ Default branch: `main`
 Project workspace in Notion: https://app.notion.com/4397a299674c814c88ccf4e46f253d54  
 Earlier UX history: https://app.notion.com/4397a299674c81c29a0df223203a30e8
 
-The user rejected the earlier browser application concept and explicitly approved deleting the entire old application, including login and registration pages. Removal is implemented on branch `chore/remove-dashboard-handoff` and tracked as Draft PR #22. Do not redesign or rebuild a website until the user defines and approves a new product direction. Do not merge PR #22 without the user's approval.
+The user rejected the earlier standalone browser application concept and explicitly approved deleting the entire old application, including login and registration pages. Removal is implemented on branch `chore/remove-dashboard-handoff` and tracked as Draft PR #22. The user has since confirmed the directional concept that ORVEX is a **modular operations overlay above Pelican, not a replacement for Pelican**. First modules, Pelican integration details and any operator interface are not yet approved. Do not redesign or rebuild a website or clone Pelican until the user selects the scope. Do not merge PR #22 without the user's approval.
 
 ## Product status and direction
 
-ORVEX began as a Paper-first Minecraft server operations/control plane. The old proposition centred on a browser-based account portal for server health, logs, player activity and remote operations. The user now questions whether this is a useful product at all and considers simpler approaches. Product concept is therefore **under reconsideration**. Do not assume the old browser interface or old product proposition remains approved.
+ORVEX began as a Paper-first Minecraft server operations/control plane. The old standalone browser application was removed in Draft PR #22. On 2026-12-20 the user confirmed the directional concept recorded in `docs/PRODUCT_CONCEPT.md`:
 
-Future feature placeholder: `c.m.c.`, an AI connected to a Minecraft server. No interaction model or implementation has been decided.
+- **Pelican remains the source of truth** for hosted server lifecycle, console, files, plugins, configuration, server backups and base user/server management.
+- **ORVEX is a modular overlay** that adds cross-server and Paper-aware capabilities: fleet health and alerts, player moderation, incident/audit correlation, notifications and safe approved operations.
+- **No duplication:** ORVEX must not build its own console, file manager, plugin manager, server-backup manager, lifecycle UI or full duplicate identity panel without a separate decision. Raw operations should deep-link to Pelican.
+- **No product Pelican integration exists yet.** No Pelican API client, webhook receiver or server/user mapping is implemented. The VPS `server-control` MCP is agent/VPS tooling, not a product integration.
+
+Product concept is **recorded but not implemented**. First module selection, Pelican integration contract, identity mapping and operator surface are pending user decisions. Do not assume the old browser interface or any new module/interface is approved for implementation.
+
+Future feature placeholder: `c.m.c.`, an AI connected to a Minecraft server. No interaction model or implementation has been decided; it is deferred and would need read-only scope, allowlisted tools, explicit approval for changes and a prompt-injection threat model.
 
 ## Existing technical architecture
 
@@ -75,7 +82,7 @@ Important distinction: MCP access is available to the agent process that actuall
 
 1. Read this file, the current README, `docs/ROADMAP.md`, recent Notion decision logs, open GitHub PRs and issues before planning.
 2. Keep the user informed with concrete changes, test results and commit/PR links. Avoid vague progress messages.
-3. Do not silently redefine the product. Ask the user to approve a new product direction before building a replacement interface or major feature.
+3. Do not silently redefine the product. Respect the recorded Pelican-overlay boundary and ask the user to approve a module, integration boundary or interface before building it; never clone Pelican surfaces.
 4. Preserve useful backend and Paper-agent work until the user explicitly decides to remove it.
 5. Never apply destructive changes directly to `main` or the live ETERIA server. Use branches and PRs.
 6. Never print secrets. Read only what is required and redact all credentials from output.
@@ -88,6 +95,8 @@ Important distinction: MCP access is available to the agent process that actuall
 
 The approved removal of the old browser application and its login/registration UI is implemented in Draft PR #22. All workflows, staging Compose, container builds, dependency locks, legal audit scripts, README and deployment docs have been updated for the API/Worker/Paper-only repository. Keep API, Worker, PostgreSQL, Paper plugin and the live ETERIA integration intact. Do not merge PR #22 without explicit user approval.
 
+On 2026-12-20 the directional concept of ORVEX as a modular operations overlay above Pelican was recorded in `docs/PRODUCT_CONCEPT.md`, `README.md`, `docs/ROADMAP.md` and Notion. This was a documentation-only change; no adapter, module or operator interface was added.
+
 Exact head SHA and CI state are recorded in the project center and work journal on Notion after each push (see the PR and Notion links above).
 
-After this cleanup, stop product implementation and help the user decide what ORVEX should actually do, what simpler alternatives exist, and whether the existing backend/agent is worth keeping. Do not start a replacement UI or new product direction without approval.
+Next: help the user choose the first module and approve the Pelican integration boundary. Candidate first modules are fleet health/alerts (read-first Pelican API/webhooks + existing Paper telemetry), incident timeline/audit correlation, and player moderation (existing foundation). Do not start implementation or a replacement UI until the user selects the first module and integration contract.

@@ -1,17 +1,17 @@
 <!--
   ORVEX
-  A server operations platform for Minecraft Paper.
+  A modular operations overlay for Pelican and Minecraft Paper.
 -->
 
 <div align="center">
 
 # ORVEX
 
-### One control plane. Every Paper server.
+### A modular operations layer above Pelican.
 
-**A server operations backend and Paper agent for Minecraft server owners.**
+**A Paper-aware companion for Pelican, not a replacement for it.**
 
-Connect Paper servers to a central API, manage access, inspect live server health, review activity, and deliver approved operations through a secure outbound connection.
+ORVEX is being shaped as a modular overlay that adds cross-server game telemetry, alerts, moderation, incident history and integrations on top of Pelican. Raw server infrastructure operations stay in Pelican. No replacement operator interface is implemented.
 
 <p>
   <a href="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/rust.yml"><img alt="Rust CI" src="https://github.com/nazarmilkus1-ai/ORVEX/actions/workflows/rust.yml/badge.svg"></a>
@@ -33,35 +33,35 @@ Connect Paper servers to a central API, manage access, inspect live server healt
 > [!WARNING]
 > **Active development. Not production-ready.**
 >
-> ORVEX has a working development and disposable staging foundation for its Rust API, Worker, PostgreSQL database and Paper plugin. The earlier browser application is removed in Draft PR #22, and the product direction is under review. Several release changes remain in open Draft pull requests. External provider setup, operational recovery tests, independent security review, and commercial license review remain incomplete. Do not use this repository as a production operations platform yet.
+> ORVEX has a working development and disposable staging foundation for its Rust API, Worker, PostgreSQL database and Paper plugin. The old standalone browser application is removed in Draft PR #22. The recorded product direction is a modular overlay above Pelican ([product concept](docs/PRODUCT_CONCEPT.md)); first modules and the Pelican integration are not approved or implemented. Several release changes remain in open Draft pull requests. External provider setup, operational recovery tests, independent security review, and commercial license review remain incomplete. Do not use this repository as a production operations platform yet.
 
 ---
 
 ## ✦ Product overview
 
-Minecraft server owners often need several separate tools for server status, player activity, moderation, team access, logs, and infrastructure operations.
+Minecraft server owners already use a panel such as Pelican for infrastructure work: creating and starting servers, console access, files, plugins, configuration and server backups. ORVEX is intended to sit above that foundation rather than duplicate it.
 
-ORVEX is being developed as a Paper-first backend and agent that can bring those capabilities together:
+The recorded direction is a modular operations overlay:
 
-- **One API** for multiple Paper servers.
-- **One account** with access to multiple server workspaces.
-- **Team access** with owner-managed roles and granular permissions.
-- **A dedicated Paper agent** that connects to ORVEX over an authenticated outbound channel.
-- **A central API and database** for identity, server state, events, and audit history.
-- **A separate Worker** for background processing and email delivery.
+- **Pelican stays the source of truth** for server lifecycle, console, files, plugins, configuration, server backups and base user/server management.
+- **ORVEX adds game-aware and cross-server modules** using the Paper agent and future Pelican API/webhook integration.
+- **Retained foundation:** Rust API, Worker, PostgreSQL, outbound Paper agent, and typed operations with audit history.
+- **No replacement panel:** console, file manager, plugin manager, server-backup UI and server lifecycle UI are not planned as ORVEX screens. Raw operations belong in Pelican.
 
-ORVEX is a server management and operations platform. It is not a Minecraft hosting provider, a VPS provider, a replacement for the server's permission plugin, or a general-purpose remote shell. The product direction is currently under reconsideration after removal of the earlier browser application; no operator interface is included in the repository.
+The repository currently contains the retained backend, Worker, Paper plugin and development/staging tooling. The Pelican product integration and any operator interface are concepts, not implemented features. ORVEX is not a Minecraft hosting provider, a VPS provider, a replacement for Pelican, a general-purpose remote shell, or a replacement for the server's permission plugin.
 
 ### Product principles
 
 | Principle | What it means |
 |---|---|
+| Complement Pelican | ORVEX adds cross-server and in-game capabilities above Pelican instead of copying its screens. |
+| Single source of truth | Pelican remains authoritative for server infrastructure operations; ORVEX does not mirror them as a second control panel. |
 | Tenant isolation | Every account and server operation is scoped and authorized by the API. |
 | Least privilege | Team members receive only the permissions assigned to their role. |
 | Outbound connectivity | The Paper plugin initiates its connection. ORVEX does not require an inbound Minecraft-server port for its agent channel. |
 | Durable operations | Important commands and events have persistent state, bounded retries, and explicit outcomes. |
 | Observable behavior | Server telemetry, operational logs, request tracing, and metrics support diagnosis. |
-| Incremental releases | New capabilities are introduced behind tested, reviewable changes. |
+| Incremental releases | New capabilities are introduced behind tested, reviewable changes after module scope is approved. |
 
 ## ✦ Project status
 
@@ -72,6 +72,7 @@ ORVEX is in active pre-release development. The repository has no production rel
 
 | Area | Current status | Notes |
 |---|---|---|
+| Product direction | Recorded concept | Modular overlay above Pelican; first modules, integration contract and interface are not approved. |
 | Rust API foundation | Implemented | Axum runtime, PostgreSQL pool, migrations, health/readiness and tracing. |
 | Identity and sessions | Implemented | Registration, login, password recovery, session rotation and account membership. |
 | Authorization | Implemented | Account-scoped membership, roles and permission checks. |
@@ -210,11 +211,14 @@ Real OAuth, SMTP and Alertmanager credentials are not included. The full monitor
 
 ## ✦ Architecture
 
-ORVEX uses a modular backend organized around domain, application, and infrastructure boundaries. PostgreSQL is the persistent source of truth. The API enforces authorization for protected operations.
+ORVEX uses a modular backend organized around domain, application, and infrastructure boundaries. PostgreSQL is the persistent source of truth for ORVEX data. The recorded product direction places ORVEX above Pelican: Pelican remains authoritative for hosted server infrastructure, while ORVEX would add cross-server and game-aware modules. The Pelican adapter and operator surface in the diagram are conceptual and not implemented.
 
 ```mermaid
 flowchart TB
-    Operator[Server owner or staff] -->|HTTPS REST| API[Rust API]
+    Pelican[Pelican panel<br/>lifecycle, console, files, plugins, server backups]
+    Operator[Operator surface<br/>not implemented] -->|HTTPS REST| API[Rust API]
+    API -.->|Future Pelican API calls| Pelican
+    Pelican -.->|Future webhooks| API
     API <--> DB[(PostgreSQL)]
     API <--> Queue[Outbox and Inbox]
     Queue <--> Worker[Rust Worker]
@@ -235,6 +239,8 @@ flowchart TB
 | Worker | Rust | Outbox processing and background delivery. |
 | Paper plugin | Java 21, Paper API, Gradle | Server-side agent and supported game operations. |
 | Agent transport | WebSocket over TLS | Authenticated server-to-platform communication. |
+| Pelican integration (planned) | Pelican API and webhooks | Read server state/events and request approved infrastructure actions; not implemented. |
+| Operator surface (not implemented) | Not selected | Thin module surface with deep links to Pelican for raw operations. |
 | CI | GitHub Actions | Tests, builds, dependency verification and staging checks. |
 | Deployment | Docker Compose | Development, staging and planned production topology. |
 
@@ -253,6 +259,7 @@ ORVEX/
 ├── deploy/
 │   └── staging/                   # Disposable staging environment
 ├── docs/
+│   ├── PRODUCT_CONCEPT.md         # Recorded Pelican-overlay direction (concept only)
 │   ├── security/                  # Security and migration notes
 │   └── legal/                     # License and dependency evidence
 ├── scripts/                       # Dependency, notice and container-audit tooling
@@ -383,12 +390,13 @@ Do not publish credentials, tokens, private server data, or exploitable vulnerab
 
 The product roadmap lives in **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
-It records repository evidence, existing implementation work and acceptance gates; the product direction is under reconsideration and later phases are provisional. Planned capabilities are clearly separated from implemented work. The roadmap also lists open release pull requests and public production release gates.
+It records repository evidence, existing implementation work and acceptance gates. The product direction is recorded in **[docs/PRODUCT_CONCEPT.md](docs/PRODUCT_CONCEPT.md)** as a modular overlay above Pelican, but first modules, Pelican integration details and any operator interface remain unapproved. Planned capabilities are clearly separated from implemented work. The roadmap also lists open release pull requests and public production release gates.
 
 ## ✦ Documentation
 
 | Document | Description |
 |---|---|
+| [Product concept](docs/PRODUCT_CONCEPT.md) | Recorded direction: modular operations overlay above Pelican (concept only). |
 | [API README](apps/api/README.md) | API setup and configuration. |
 | [Worker README](apps/worker/README.md) | Worker setup and SMTP delivery. |
 | [Paper plugin README](apps/paper-plugin/README.md) | Plugin build and connection setup. |
