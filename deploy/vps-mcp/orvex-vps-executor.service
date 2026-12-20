@@ -1,0 +1,26 @@
+[Unit]
+Description=ORVEX VPS Privileged Executor
+Documentation=https://github.com/nazarmilkus1-ai/ORVEX
+After=local-fs.target
+Before=orvex-vps-mcp.service
+
+[Service]
+Type=simple
+User=root
+Group=orvex-mcp
+RuntimeDirectory=orvex-admin-executor
+RuntimeDirectoryMode=0750
+Environment=ORVEX_EXECUTOR_SOCKET=/run/orvex-admin-executor/control.sock
+EnvironmentFile=-/etc/orvex-admin-executor/executor.env
+Environment=RUST_LOG=info
+UMask=0117
+ExecStart=/usr/local/bin/orvex-vps-executor
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=1024
+
+# This service intentionally requires host-wide administrative privileges.
+# Do not copy the read-only Gateway sandbox settings into this unit.
+
+[Install]
+WantedBy=multi-user.target
