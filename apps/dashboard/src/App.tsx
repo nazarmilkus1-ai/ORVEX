@@ -302,18 +302,6 @@ function AuthCard({ title, subtitle, children }: { title: string; subtitle: stri
   );
 }
 
-function Home() {
-  return (
-    <AuthCard title="ORVEX Dashboard" subtitle="Панель керування серверами готується до першого запуску.">
-      <div className="home-links">
-        <a className="primary-link" href="/auth/login">Увійти <span>→</span></a>
-        <a className="secondary-link" href="/auth/register">Створити акаунт</a>
-        <a className="text-link" href="/auth/forgot-password">Забув пароль?</a>
-      </div>
-    </AuthCard>
-  );
-}
-
 type TokenResponse = {
   access_token: string;
   expires_in: number;
@@ -2053,6 +2041,7 @@ export default function App() {
     case "/auth/forgot-password":
       page = <PasswordReset />;
       break;
+    case "/":
     case "/auth/login":
       page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <LoginForm onLogin={setSession} />;
       break;
@@ -2070,7 +2059,7 @@ export default function App() {
       page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <LoginForm onLogin={setSession} />;
       break;
     default:
-      page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <Home />;
+      page = session ? <DashboardHome session={session} onLogout={() => setSession(null)} onSessionUpdate={setSession} /> : <LoginForm onLogin={setSession} />;
     }
   }
   return <Shell>{page}</Shell>;
