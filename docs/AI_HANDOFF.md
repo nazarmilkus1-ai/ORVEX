@@ -1,0 +1,91 @@
+# ORVEX — Handoff for the primary coding agent
+
+Last updated: 2026-12-20
+
+## Mission and ownership
+
+The user wants the primary implementation and technical decisions for ORVEX to be handled by the coding AI connected through OpenCode, not by ChatGPT. Treat this file as the starting context, then inspect the live repository, GitHub PRs, Notion project pages, staging host, and connected MCP tools before making changes.
+
+Repository: https://github.com/nazarmilkus1-ai/ORVEX  
+Default branch: `main`  
+Project workspace in Notion: https://app.notion.com/4397a299674c814c88ccf4e46f253d54  
+Dashboard/UX history: https://app.notion.com/4397a299674c81c29a0df223203a30e8
+
+The user has rejected the existing Dashboard concept and explicitly approved deleting the entire `apps/dashboard` application, including login and registration pages. Do not redesign or rebuild a website until the user defines a new product direction. A removal branch has been created: `chore/remove-dashboard-handoff`. Finish the removal as a reviewed PR, including all CI, Compose, docs, image-build and dependency-audit references. Do not merge without the user's approval.
+
+## Product status and direction
+
+ORVEX began as a Paper-first Minecraft server operations/control plane. The old proposition was a web dashboard for accounts, teams, server health, logs, player activity and remote operations. The user now questions whether this is a useful product at all and considers simpler approaches. Product concept is therefore **under reconsideration**. Do not assume the old Dashboard or old product proposition remains approved.
+
+Future feature placeholder: `c.m.c.`, an AI connected to a Minecraft server. No interaction model or implementation has been decided.
+
+## Existing technical architecture
+
+- Rust API: Axum, Tokio, Tower.
+- Rust Worker for background processing and email.
+- PostgreSQL with SQLx migrations.
+- Paper plugin in Java/Gradle.
+- Authenticated outbound WebSocket agent protocol.
+- Docker Compose for staging and planned production.
+- GitHub Actions for Rust, Paper plugin, container build, dashboard and dependency checks (some workflows will need cleanup after Dashboard removal).
+
+Implemented backend capabilities include registration/login, email verification and password recovery, sessions and refresh rotation, TOTP 2FA, accounts/memberships, owner-defined roles and permissions, invitations, server pairing, authenticated agent connections, heartbeat, telemetry, player snapshots, logs, durable command queue and execution results. Moderation exists in the release workstream. Verify exact merged state and open PR status before relying on any feature.
+
+Security work includes Argon2id, short-lived access tokens, hashed rotating refresh tokens, TOTP secret encryption, recovery codes, rate limits, account/server authorization, audit events, bounded command handling, hardened containers and encrypted backup/restore work. This is not an independent security certification.
+
+## Live integration: ETERIA
+
+A real ETERIA Paper server was paired successfully with the staging ORVEX API on 2026-12-20.
+
+- Paper 26.3-277, Java 25.0.5.1.
+- ORVEX plugin 0.1.0 installed.
+- Authenticated WebSocket handshake completed.
+- Database showed the server online and metrics persisted every 15 seconds.
+- Latest observed telemetry was approximately 20 TPS and low MSPT.
+- Logs were ingested.
+- No player session or remote command acceptance had yet been verified in the last recorded check.
+- Keep the live ETERIA server running. Do not restart it, mutate its world, or run disruptive commands without explicit user approval.
+
+Staging Dashboard/API stack was at `/opt/orvex/source`, with Compose in `deploy/staging/compose.yml`. Dashboard URL previously used: `https://eteria-node-01.tail7e27ac.ts.net:10000`. API readiness endpoint: `/health/ready`. Do not assume these services still match the repo after Dashboard removal. Inspect before changing them.
+
+The Paper plugin jar SHA-256 at deployment time was `5bf1484a6d073f3629159d205dfddb4a98309452d717599530b3f0fb03d39f5d`. The plugin config contains a server credential. Never print or transmit secrets from config files or environment files.
+
+## OpenCode and MCP access
+
+OpenCode runs on the user's Windows PC. The local MCP endpoint configured for OpenCode is:
+
+`http://127.0.0.1:8787/mcp`
+
+A Windows Scheduled Task named `ORVEX MCP SSH Tunnel` starts the SSH tunnel at login. Supporting scripts are under:
+
+`D:\Projects\ORVEX\ssh-tunnel\`
+
+The tunnel exposes two VPS-local MCP services to OpenCode:
+
+1. `orvex-vps-mcp`: Streamable HTTP, local VPS port 8787, authenticated with an internal header. It provides 5 host/VPS administration tools. The associated executor has privileged/root-level host access.
+2. `server-control`: Streamable HTTP, local VPS port 3001, Bearer authentication, 154 Pelican/server-control tools.
+
+The tunnel is intended to be local-only. Do not expose VPS MCP ports publicly. Do not reveal internal auth headers, bearer tokens, private keys, pairing tokens, server credentials, environment values, or config secrets.
+
+OpenCode was also configured with hosted MCP integrations including GitHub, Notion, Supabase, Vercel, Render, Cloudflare, Canva and Sentry. Verify current connection state inside OpenCode rather than assuming every integration is available in every agent session.
+
+Important distinction: MCP access is available to the agent process that actually runs inside the configured OpenCode environment. Another AI product or separate chat does not automatically inherit these connections. Verify the target agent can list and invoke the required MCP tools before assigning it production work.
+
+## Operating rules for the coding agent
+
+1. Read this file, the current README, `docs/ROADMAP.md`, recent Notion decision logs, open GitHub PRs and issues before planning.
+2. Keep the user informed with concrete changes, test results and commit/PR links. Avoid vague progress messages.
+3. Do not silently redefine the product. Ask the user to approve a new product direction before building a replacement interface or major feature.
+4. Preserve useful backend and Paper-agent work until the user explicitly decides to remove it.
+5. Never apply destructive changes directly to `main` or the live ETERIA server. Use branches and PRs.
+6. Never print secrets. Read only what is required and redact all credentials from output.
+7. Require explicit approval before destructive database changes, deleting server data, restarting live services, revoking live credentials, or running disruptive Minecraft commands.
+8. For each change, run the relevant tests and report the exact commit SHA and CI status.
+9. Update Notion's project center and work log when decisions or project state materially change.
+10. Recheck actual GitHub and VPS state. This handoff is a snapshot, not a substitute for live verification.
+
+## Immediate task
+
+Complete the approved removal of `apps/dashboard` and its login/registration UI in branch `chore/remove-dashboard-handoff`. Remove or update all references that would leave CI, staging Compose, container builds, dependency locks, legal audit scripts, README and deployment docs broken. Keep API, Worker, PostgreSQL, Paper plugin and the live ETERIA integration intact. Open a Draft PR with a clear summary and passing CI where feasible. Do not merge it without user approval.
+
+After this cleanup, stop product implementation and help the user decide what ORVEX should actually do, what simpler alternatives exist, and whether the existing backend/agent is worth keeping.
