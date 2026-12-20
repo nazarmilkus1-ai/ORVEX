@@ -1,0 +1,28 @@
+ORVEX VPS MCP INSTALLER
+
+1. Download the "orvex-vps-mcp-ol9-aarch64" artifact from a successful VPS MCP CI run.
+2. Extract the downloaded GitHub Actions artifact ZIP.
+3. Extract "orvex-vps-mcp-installer.zip" into a separate folder.
+4. Open PowerShell in that folder.
+5. Run the installer with your SSH destination and key path:
+
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\install-orvex-vps-mcp.ps1 -RemoteHost opc@YOUR_VPS_HOST -SshKeyPath "$env:USERPROFILE\.ssh\YOUR_SSH_KEY"
+
+The installer:
+- verifies the archive SHA256 on Windows and again on the VPS;
+- confirms the VPS architecture is aarch64 and GLIBC is at least 2.34;
+- installs only the read-only ORVEX VPS MCP systemd service;
+- binds the MCP service to 127.0.0.1:8787;
+- checks the systemd service and /health/live endpoint.
+
+The installer does not install the OpenAI tunnel client, create a tunnel, store API credentials, expose a public listener, or open firewall ports.
+
+Requirements:
+- Windows OpenSSH client (ssh.exe and scp.exe) is available in PATH.
+- SSH access to the target host works with the specified private key.
+- The SSH account has passwordless sudo for the required install/systemctl commands.
+
+Security:
+- Never share your private SSH key or runtime API key.
+- The MCP has no shell tool, root execution, arbitrary file reader, process command-line output, or write operations.
+- The OpenAI tunnel must be configured separately with a dedicated runtime key limited to Tunnels Read and Use.
